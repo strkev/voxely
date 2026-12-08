@@ -11,6 +11,11 @@ Thumbs.db
 # ── Dependencies ──────────────────────────────────
 node_modules/
 
+# ── Local development ─────────────────────────────
+.env.development
+.dev/
+/bin/
+
 # ── Environment files ─────────────────────────────
 .env
 .env.local
@@ -31,7 +36,15 @@ ecosystem.config.cjs
 
 # ── Build artifacts ───────────────────────────────
 dist/
+!web/dist/
+# vendored third-party packages ship their code in dist/ – must be committed
+!web/vendor/pkgs/**/dist/
+web/dist/*
+!web/dist/.keep
 .next/
 out/
 build/
 livekit.yaml
+# Local config of the old Node version (kept, never commit)
+.legacy-env/
+.tools/

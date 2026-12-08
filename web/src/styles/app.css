@@ -1,0 +1,43 @@
+@import "tailwindcss" source("../");
+@import "./livekit-components.css";
+@import "./fonts.css";
+@import "./toast.css";
+@import "./animations.css";
+@import "./utilities.css";
+@import "./livekit.css";
+@import "./chat.css";
+@import "./friends-sidebar.css";
+@import "./friend-modal.css";
+@import "./room-invite-banner.css";
+@import "./dark-mode.css";
+@import "./mobile.css";
+@import "./mascot.css";
+
+@theme {
+  --color-background: #F7F7F7;
+  --color-surface: #FFFFFF;
+  --color-app-background: #F7F7F7;
+  --color-app-surface: #FFFFFF;
+  --color-primary: #FF5A5F;
+  --color-text-main: #222222;
+  --color-text-muted: #5E5E5E;
+
+  --font-sans: var(--font-inter);
+
+  --radius-card: 12px;
+  --radius-video: 16px;
+
+  --shadow-flat: 0 1px 3px rgba(0, 0, 0, 0.02);
+  --shadow-active-speaker: 0 8px 24px rgba(255, 90, 95, 0.15);
+}
+
+[data-lk-theme] {
+  --lk-bg: var(--color-background) !important;
+  outline: none !important;
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-text-main);
+  font-family: var(--font-sans);
+}

@@ -1,0 +1,63 @@
+/* Toasts (replaces react-hot-toast; same look: top-center, one at a time) */
+.vx-toaster {
+  position: fixed;
+  z-index: 9999;
+  top: 16px;
+  left: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.vx-toast-slot {
+  display: flex;
+  justify-content: center;
+  pointer-events: auto;
+}
+.vx-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 350px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff;
+  color: #363636;
+  line-height: 1.3;
+  font-size: 14px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.1), 0 3px 3px rgba(0, 0, 0, 0.05);
+}
+.vx-toast-message {
+  margin: 4px 10px;
+  flex: 1 1 auto;
+  white-space: pre-line;
+}
+.vx-toast-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.vx-toast-icon--success { background: #61d345; }
+.vx-toast-icon--error { background: #ff4b4b; }
+.vx-toast-enter { animation: vx-toast-in 0.35s cubic-bezier(0.21, 1.02, 0.73, 1) forwards; }
+.vx-toast-exit { animation: vx-toast-out 0.4s cubic-bezier(0.06, 0.71, 0.55, 1) forwards; }
+@keyframes vx-toast-in {
+  from { transform: translate3d(0, -200%, 0) scale(0.6); opacity: 0.5; }
+  to { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+}
+@keyframes vx-toast-out {
+  from { transform: translate3d(0, 0, -1px) scale(1); opacity: 1; }
+  to { transform: translate3d(0, -150%, -1px) scale(0.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vx-toast-enter, .vx-toast-exit { animation: none; }
+}

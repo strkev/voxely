@@ -1,320 +1,201 @@
 # Voxely
 
-Sichere Echtzeit-Kommunikationsplattform für Audio, Video und Text mit integrierter Ende-zu-Ende-Verschlüsselung und Progressive-Web-App-Unterstützung (PWA).
+Sichere Echtzeit-Kommunikation für Audio, Video, Bildschirmfreigabe und Text – mit
+Ende-zu-Ende-Verschlüsselung auch in Gruppen, flüchtigem Chat und PWA-Unterstützung.
 
-Detaillierte Architektur- und Schnittstellendokumentation: [ARCHITECTURE.md](./ARCHITECTURE.md)
+Voxely ist **ein einzelnes Go-Programm** (API, Echtzeit-Hub, Frontend, automatisches HTTPS),
+das neben PostgreSQL und einem eigenen LiveKit-Server auf demselben Host läuft.
+Kein Node.js, kein Docker, kein nginx und kein Redis im Betrieb.
 
----
-
-## Funktionsübersicht
-
-* **Sicherheit und Datenschutz:** Authentifizierung über JWT mit Redis-basiertem Token-Blacklisting beim Logout, Feldverschlüsselung auf Datenbankebene via Prisma Field Encryption, automatisches HTML-Sanitizing gegen XSS und API-Rate-Limiting.
-* **Echtzeit-Medien:** Hochperformantes WebRTC-Streaming für Audio-, Video- und Bildschirmübertragung über LiveKit mit KI-gestützter Rauschunterdrückung (RNNoise) und virtuellen Hintergründen.
-* **Echtzeit-Messaging:** Raumbezogene Chat-Kommunikation und Präsenzanzeige über Socket.IO.
-* **Progressive Web App (PWA):** Vollständige Desktop- und Mobilgeräte-Installierbarkeit mit Offline-Caching über Service Worker.
-* **Benutzerführung & Onboarding:** Integriertes interaktives Tutorial-System ("Voxy") zur geführten Vorstellung der Plattformfunktionen.
-* **Moderne Benutzeroberfläche:** Responsives, minimalistisches Design auf Basis von Next.js, Tailwind CSS v4 und Framer Motion.
+Architektur, Protokolle und Sicherheitsmodell: [ARCHITECTURE.md](./ARCHITECTURE.md)
 
 ---
 
-## Systemvoraussetzungen
+## Funktionen
 
-| Komponente | Version | Zweck |
+* **Ende-zu-Ende-Verschlüsselung für alle Teilnehmer:** Audio, Video, Bildschirm, Chat und
+  Dateien werden im Browser verschlüsselt. Jedes Gerät hat ein eigenes Schlüsselpaar, der
+  Raumschlüssel wird pro Teilnehmer verschlüsselt verteilt und rotiert, sobald jemand den Raum
+  verlässt. Der Server sieht nie einen Raumschlüssel. Sicherheitsnummern im Raum (Schild-Symbol)
+  erlauben den Abgleich gegen Man-in-the-Middle.
+* **Flüchtiger Chat:** Nachrichten existieren nur im Speicher der Teilnehmer und werden nie auf
+  dem Server gespeichert.
+* **Freunde, Anrufe, Einladungen:** Freundesliste mit Online-Status, Direktanrufe,
+  Raumeinladungen.
+* **Medien:** WebRTC über LiveKit, Rauschunterdrückung, virtuelle Hintergründe (lokal, MediaPipe).
+* **PWA:** installierbar auf Desktop und Mobilgeräten.
+* **Interne Administration:** `voxely-admin` auf dem Server (Benutzer auflisten, exportieren,
+  löschen, abmelden) – ohne Admin-Schnittstelle im Netz.
+
+---
+
+## Server einrichten (Produktion)
+
+Voraussetzungen: Debian 12+/Ubuntu 22.04+ (amd64 oder arm64), root-Zugang, eine Domain, deren
+A/AAAA-Eintrag auf den Server zeigt, freie Ports 80/443.
+
+### Umzug von der alten Node/Docker-Version (Konten bleiben erhalten)
+
+Läuft auf dem Server noch die alte Version, ersetzt **ein** Skript die Schritte 1 und 3: es
+sichert die alte Datenbank, entfernt die alte Installation, richtet alles neu ein und übernimmt
+die Konten. Zuerst das Release herunterladen (Schritt 2), dann:
+
+```bash
+sudo ./deploy/migrate-from-legacy.sh --export-only --app-dir /pfad/zum/alten/voxely
+```
+
+(Probelauf: exportiert nur und zeigt, wie viele Konten übernommen würden – ändert nichts.)
+
+```bash
+sudo ./deploy/migrate-from-legacy.sh --domain voxely.example.com --email admin@example.com --binary ./voxely-linux-amd64 --app-dir /pfad/zum/alten/voxely
+```
+
+* **Übernommen:** Benutzer-ID, Name, Passwort, Avatarfarbe, Freundschaften, offene
+  Freundschaftsanfragen, die Einladungscodes aus der alten `backend/.env`.
+* **Passwörter:** Die alten bcrypt-Hashes werden übernommen; beim ersten Login prüft Voxely das
+  Passwort und speichert es dann als Argon2id. Niemand muss ein neues Passwort setzen.
+* **Einmal neu anmelden:** alte Sitzungen gelten nicht mehr – Name und Passwort bleiben gleich.
+* **Nicht übernommen:** Chatverlauf (die neue Version speichert keinen Chat) und alte Raum-Links.
+* **Namen, die sich nur in Groß-/Kleinschreibung unterscheiden** („Kevin“/„kevin“): das ältere
+  Konto behält den Namen, das jüngere heißt danach z. B. `kevin-2`. Das Skript listet das auf.
+* Vollständige Sicherung der alten Datenbank und der Bericht liegen unter
+  `/root/voxely-migration-<Zeitpunkt>/`. Bricht etwas nach dem Entfernen ab, nennt das Skript
+  die Befehle zum Fortsetzen (`--import <Ordner>` ist beliebig oft wiederholbar).
+
+### 1. Alte Installation entfernen (ohne Datenübernahme)
+
+```bash
+sudo ./deploy/cleanup-legacy.sh --app-dir /pfad/zum/alten/voxely
+```
+
+Entfernt pm2-Prozesse, Docker-Container und -Volumes (`voxely-postgres`, `voxely-redis`,
+`voxely-livekit`, **inklusive der alten Datenbank**), die nginx-Site und das
+certbot-Zertifikat, alte Cron-Einträge und Firewall-Regeln und auf Wunsch das alte Verzeichnis.
+Fragt vorher nach (`delete` eintippen).
+
+### 2. Release herunterladen
+
+Von der GitHub-Release-Seite `voxely-linux-amd64` (bzw. `-arm64`), `voxely-deploy.tar.gz` und
+`SHA256SUMS` herunterladen, dann prüfen und entpacken:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+```bash
+gh attestation verify voxely-linux-amd64 --repo strkev/voxely
+```
+
+```bash
+tar -xzf voxely-deploy.tar.gz
+```
+
+(Alternativ selbst bauen: `make release`, siehe unten.)
+
+### 3. Einrichten
+
+```bash
+sudo ./deploy/setup-server.sh --domain voxely.example.com --email admin@example.com --binary ./voxely-linux-amd64
+```
+
+Das Skript installiert und konfiguriert (idempotent, kann erneut ausgeführt werden):
+
+1. PostgreSQL lokal, Zugriff nur über den Unix-Socket (Peer-Auth, kein Datenbank-Passwort).
+2. LiveKit in der gepinnten Version (SHA-256 geprüft), Signalisierung nur auf `127.0.0.1`.
+3. Voxely nach `/usr/local/bin/voxely`, Konfiguration in `/etc/voxely/voxely.env`.
+4. Gehärtete systemd-Units `voxely` und `livekit`.
+5. Firewall (ufw): 22, 80, 443, 7881/tcp, 50000–60000/udp.
+6. `voxely-admin` und `voxely-update`.
+
+Das TLS-Zertifikat holt Voxely beim ersten HTTPS-Aufruf selbst von Let's Encrypt. Am Ende wird
+der **Einladungscode** ausgegeben (zufällig erzeugt; eigener mit `--invite-code`, offene
+Registrierung mit `--open-registration`).
+
+### Betrieb
+
+| Aufgabe | Befehl |
+|---|---|
+| Status | `systemctl status voxely livekit` |
+| Logs | `journalctl -u voxely -f` |
+| Neustart nach Konfig-Änderung | `sudo systemctl restart voxely` |
+| Update (mit Healthcheck + automatischem Rollback) | `sudo voxely-update --binary ./voxely-linux-amd64` |
+| Benutzer auflisten | `sudo voxely-admin users list` |
+| DSGVO-Auskunft (Art. 15) | `sudo voxely-admin users export <name> export.json` |
+| Benutzer löschen (Art. 17) | `sudo voxely-admin users delete <name>` |
+| Alle Sitzungen eines Benutzers beenden | `sudo voxely-admin users logout <name>` |
+| Datenbank-Backup | `sudo -u postgres pg_dump voxely > voxely.sql` |
+
+Datenbank-Migrationen laufen beim Start automatisch.
+
+### Automatisches Deployment (optional)
+
+`.github/workflows/deploy.yml` spielt ein Release manuell per „Run workflow“ auf den Server ein
+(Prüfsumme und Build-Provenance werden vorher verifiziert). Einrichtung – Secrets, Environment
+`production` mit Reviewern und die eingeschränkte sudoers-Regel – steht oben in der Workflow-Datei.
+
+---
+
+## Konfiguration
+
+`/etc/voxely/voxely.env` (bzw. `.env.development` lokal):
+
+| Variable | Standard | Bedeutung |
 |---|---|---|
-| **Node.js** | >= 20.x (LTS empfohlen) | Laufzeitumgebung für Frontend und Backend |
-| **npm** | >= 10.x | Paketverwaltung |
-| **PostgreSQL** | >= 14 | Relationale Datenbank für Benutzer, Räume und Nachrichten |
-| **Redis** | >= 7 | In-Memory-Speicher für JWT-Blacklisting und Session-Invalidierung |
-| **LiveKit Server** | >= 1.5 | WebRTC-SFU-Server für Audio- und Video-Streaming |
+| `VOXELY_ENV` | `production` | `production` oder `development` |
+| `VOXELY_DOMAIN` | – | Domain; aktiviert HTTPS auf :443 mit Let's Encrypt und Redirect auf :80 |
+| `VOXELY_ACME_EMAIL` | – | Kontakt für Let's Encrypt |
+| `VOXELY_TLS_CACHE_DIR` | `/var/lib/voxely/acme` | Zertifikatsspeicher |
+| `VOXELY_HTTP_ADDR` | `127.0.0.1:8080` | HTTP-Adresse ohne `VOXELY_DOMAIN` (Entwicklung / eigener Proxy) |
+| `VOXELY_PUBLIC_ORIGIN` | `https://$VOXELY_DOMAIN` | Öffentliche URL (CSRF-/Origin-Prüfung) |
+| `VOXELY_TRUST_PROXY` | `false` | `X-Forwarded-For` vertrauen (nur hinter eigenem Proxy) |
+| `VOXELY_SESSION_TTL` | `336h` (14 Tage) | Gültigkeit einer Sitzung |
+| `DATABASE_URL` | – | PostgreSQL-URL |
+| `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | – | Müssen zu `/etc/livekit/livekit.yaml` passen (Secret ≥ 32 Zeichen) |
+| `LIVEKIT_INTERNAL_URL` | `http://127.0.0.1:7880` | LiveKit-Signalisierung (wird unter `/rtc` durchgereicht) |
+| `LIVEKIT_PUBLIC_URL` | aus Origin abgeleitet | Nur setzen, wenn LiveKit unter einer anderen URL erreichbar ist |
+| `INVITE_CODES` | leer | Kommagetrennte Einladungscodes; leer = offene Registrierung |
+| `VOXELY_WEB_DIR` | – | Nur Entwicklung: Frontend von der Platte statt aus dem Binary |
 
 ---
 
-## Bereitstellung
+## Entwicklung
 
-### Option A: Automatisierte Einrichtung (Empfohlen)
-
-Für Linux- und macOS-Umgebungen steht ein interaktives Einrichtungsskript zur Verfügung, welches Systemprüfungen, Containerbereitstellung, Secret-Generierung und Build-Prozesse bündelt:
-
-```bash
-chmod +x setup.sh
-./setup.sh
-```
-
-Das Skript führt folgende Schritte automatisiert durch:
-1. Validierung der installierten Werkzeuge (Node.js, Docker).
-2. Optionale Bereitstellung von PostgreSQL, Redis und LiveKit über Docker.
-3. Sichere Zufallsgenerierung aller kryptografischen Schlüssel (JWT, Admin-Secret, Field Encryption Key).
-4. Erstellung der Konfigurationsdateien (`.env` und `.env.local`) inklusive automatischer Sicherung bestehender Dateien.
-5. Installation aller Abhängigkeiten und Kompilierung von Frontend und Backend.
-6. Optionale Einrichtung des PM2-Prozessmanagers für den Hintergrundbetrieb.
-
----
-
-### Option B: Manuelle Einrichtung
-
-#### 1. Repository klonen
+Benötigt: Go (Version in `go.mod`), PostgreSQL, `livekit-server`, `esbuild` und `tailwindcss`
+in den Versionen aus [deploy/versions.env](./deploy/versions.env) (macOS: `brew install go
+postgresql livekit esbuild tailwindcss`; Linux x64: `make tools`).
 
 ```bash
-git clone https://github.com/strkev/voxely.git
-cd voxely
+make dev
 ```
 
-#### 2. Infrastruktur-Dienste starten
+Startet LiveKit und Voxely auf http://localhost:8080 und baut das Frontend bei Änderungen neu.
+Beim ersten Start wird `.env.development` angelegt – dort ggf. `DATABASE_URL` anpassen.
 
-Beispielhafte Initialisierung via Docker:
+| Befehl | Zweck |
+|---|---|
+| `make` | Frontend + Binary für diesen Rechner (`bin/voxely`) |
+| `make test` | Go-Tests; Integrationstest mit `VOXELY_TEST_DATABASE_URL=postgres://…` (löscht diese DB!) |
+| `make check` | `go vet`, staticcheck, govulncheck, TypeScript-Typprüfung |
+| `make release` | Linux amd64/arm64-Binaries + `SHA256SUMS` in `bin/` |
+
+### Frontend-Abhängigkeiten
+
+Es gibt kein `npm install`. Die Pakete liegen versioniert in `web/vendor/pkgs`, jede Datei ist in
+`web/vendor/CHECKSUMS` erfasst und wird vor jedem Build geprüft. Ein Update ist bewusst manuell:
+neue Version herunterladen, Änderungen lesen, Dateien ersetzen, dann
 
 ```bash
-# PostgreSQL
-docker run -d --name voxely-postgres \
-  -e POSTGRES_USER=postgres \
-  -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=voxely \
-  -p 127.0.0.1:5432:5432 \
-  -v voxely-postgres-data:/var/lib/postgresql/data \
-  postgres:16
-
-# Redis
-docker run -d --name voxely-redis \
-  -p 127.0.0.1:6379:6379 \
-  redis:7-alpine
-
-# LiveKit Server (Entwicklungsmodus)
-docker run -d --name voxely-livekit \
-  -p 7880:7880 \
-  -p 7881:7881 \
-  -p 7882:7882/udp \
-  -e LIVEKIT_KEYS="voxely_dev_key: voxely_dev_secret_key_with_sufficient_entropy_12345" \
-  livekit/livekit-server \
-  --dev
+cd web && find vendor/pkgs public/vendor public/fonts -type f | LC_ALL=C sort | xargs shasum -a 256 > vendor/CHECKSUMS
 ```
 
-#### 3. Backend konfigurieren und starten
+### CI / Releases
 
-```bash
-cd backend
-npm install
-```
-
-Erstellen Sie eine `.env`-Datei im Verzeichnis `backend/`:
-
-*Für lokale Entwicklung (`localhost`):*
-```env
-DATABASE_URL="postgresql://postgres:postgres@localhost:5432/voxely?schema=public"
-JWT_SECRET="ein-sicherer-mindestens-32-zeichen-langer-schluessel"
-PORT=4000
-LIVEKIT_API_KEY="voxely_dev_key"
-LIVEKIT_API_SECRET="voxely_dev_secret_key_with_sufficient_entropy_12345"
-LIVEKIT_WS_URL="ws://localhost:7880"
-ALLOWED_ORIGINS="http://localhost:3000"
-INVITE_CODES="standard-einladungscode"
-ADMIN_SECRET="ein-sicheres-admin-passwort"
-PRISMA_FIELD_ENCRYPTION_KEY="k3:ein-32-byte-base64-schluessel"
-```
-
-*Für Produktivbetrieb (Eigene Domain):*
-```env
-DATABASE_URL="postgresql://postgres:postgres@localhost:5432/voxely?schema=public"
-JWT_SECRET="echter-kryptografisch-starker-zufallsschluessel"
-PORT=4000
-LIVEKIT_API_KEY="voxely_prod_key"
-LIVEKIT_API_SECRET="voxely_prod_secret_mit_hoher_entropie"
-LIVEKIT_WS_URL="ws://localhost:7880"
-ALLOWED_ORIGINS="https://voxely.example.com"
-INVITE_CODES="ihr-einladungscode"
-ADMIN_SECRET="ein-sehr-sicheres-admin-passwort"
-PRISMA_FIELD_ENCRYPTION_KEY="k3:ihr-32-byte-base64-schluessel"
-```
-
-Datenbankschema synchronisieren und Backend starten:
-
-```bash
-npm run db:generate     # Prisma Client generieren
-npm run db:push         # Schema auf Datenbank anwenden
-
-# Für Entwicklung:
-npm run dev             # Backend-Dev-Server auf Port 4000
-
-# Für Produktion:
-npm run build && npm run start
-```
-
-#### 4. Frontend konfigurieren und starten
-
-```bash
-cd ../frontend
-npm install
-```
-
-Erstellen Sie eine `.env.local`-Datei im Verzeichnis `frontend/`:
-
-*Für lokale Entwicklung (`localhost`):*
-```env
-NEXT_PUBLIC_API_URL=http://localhost:4000
-NEXT_PUBLIC_LIVEKIT_URL=ws://localhost:7880
-```
-
-*Für Produktivbetrieb (Eigene Domain mit HTTPS/WSS über Reverse Proxy):*
-```env
-NEXT_PUBLIC_API_URL=https://voxely.example.com
-NEXT_PUBLIC_LIVEKIT_URL=wss://voxely.example.com
-```
-
-Frontend starten:
-
-```bash
-# Für Entwicklung:
-npm run dev             # Next.js Dev-Server auf Port 3000
-
-# Für Produktion:
-npm run build           # Optimierten Produktions-Build erstellen
-npm run start           # Produktions-Server starten
-```
-
-Die Anwendung ist anschließend erreichbar:
-* Lokal unter [http://localhost:3000](http://localhost:3000)
-* Im Produktivbetrieb unter Ihrer konfigurierten Domain (z. B. `https://voxely.example.com`)
-
----
-
-## Konfigurationsreferenz
-
-### Backend (`backend/.env`)
-
-| Variable | Beschreibung | Pflicht |
-|---|---|---|
-| `DATABASE_URL` | PostgreSQL-Verbindungs-URI | Ja |
-| `JWT_SECRET` | Kryptografischer Schlüssel zur Signierung von JSON Web Tokens | Ja |
-| `PORT` | HTTP-Port des Express-Servers (Standard: `4000`) | Nein |
-| `LIVEKIT_API_KEY` | API-Key zur Kommunikation mit dem LiveKit-Server | Ja |
-| `LIVEKIT_API_SECRET` | Shared Secret zur Token-Generierung für LiveKit-Räume | Ja |
-| `LIVEKIT_WS_URL` | WebSocket-Adresse des LiveKit-Servers | Ja |
-| `ALLOWED_ORIGINS` | Kommagetrennte Liste erlaubter CORS-Ursprünge | Ja |
-| `INVITE_CODES` | Kommagetrennte Liste gültiger Registrierungscodes | Nein |
-| `ADMIN_SECRET` | Authentifizierungsschlüssel für administrative API-Endpunkte | Ja |
-| `REDIS_URL` | Verbindungs-URI für Redis (Standard: `redis://localhost:6379`) | Nein |
-| `PRISMA_FIELD_ENCRYPTION_KEY` | Schlüssel zur transparenten Verschlüsselung von Chat-Inhalten | Nein |
-
-### Frontend (`frontend/.env.local`)
-
-| Variable | Beschreibung | Pflicht |
-|---|---|---|
-| `NEXT_PUBLIC_API_URL` | URL des Backend-API-Servers | Ja |
-| `NEXT_PUBLIC_LIVEKIT_URL` | Öffentliche WebSocket-URL des LiveKit-Servers | Ja |
-
----
-
-## Zugriff im lokalen Netzwerk (LAN)
-
-Für den geräteübergreifenden Zugriff innerhalb des lokalen Netzwerks:
-
-1. Lokale IP-Adresse des Host-Systems ermitteln (z. B. `192.168.1.100`).
-2. In `backend/.env` den Parameter `ALLOWED_ORIGINS` erweitern:
-   ```env
-   ALLOWED_ORIGINS="http://localhost:3000,http://192.168.1.100:3000"
-   ```
-3. In `frontend/.env.local` die Host-IP hinterlegen:
-   ```env
-   NEXT_PUBLIC_API_URL=http://192.168.1.100:4000
-   NEXT_PUBLIC_LIVEKIT_URL=ws://192.168.1.100:7880
-   ```
-4. Der Zugriff erfolgt netzwerkweit über `http://192.168.1.100:3000`.
-
-> [!NOTE]
-> WebRTC-Funktionen (Zugriff auf Kamera und Mikrofon) setzen in modernen Webbrowsern aus Sicherheitsgründen entweder eine `localhost`-Verbindung oder ein valides HTTPS-Zertifikat voraus.
-
----
-
-## Produktionsbetrieb und Sicherheit
-
-### Sicherheitsrichtlinien (Hardening)
-
-Vor dem produktiven Einsatz sind folgende Sicherheitsmaßnahmen zwingend umzusetzen:
-
-* **Geheimschlüssel erneuern:** Standardwerte für `JWT_SECRET`, `ADMIN_SECRET`, `LIVEKIT_API_SECRET` und `PRISMA_FIELD_ENCRYPTION_KEY` durch kryptografisch sichere Zufallswerte (mindestens 32 Bytes / 256 Bit Entropie) ersetzen.
-* **CORS-Einschränkung:** `ALLOWED_ORIGINS` ausschließlich auf die produktive FQDN (z. B. `https://voxely.example.com`) beschränken.
-* **Vollständige TLS-Terminierung:** HTTPS für Web- und API-Verkehr sowie WSS (`wss://`) für LiveKit und Socket.IO konfigurieren.
-* **Netzwerkisolation:** Datenbankports (PostgreSQL 5432, Redis 6379) dürfen nicht öffentlich exponiert werden. Container und Dienste ausschließlich an `127.0.0.1` binden.
-* **Firewall-Regeln:** Ausschließlich Port 80 (HTTP), Port 443 (HTTPS), Port 7443 (LiveKit TLS Signal) sowie Port 7882/udp (LiveKit WebRTC Media) extern freigeben.
-
-### Produktions-Build
-
-```bash
-# Backend kompilieren und starten
-cd backend
-npm run build
-npm run start
-
-# Frontend kompilieren und starten
-cd ../frontend
-npm run build
-npm run start
-```
-
-### Beispiel: Nginx Reverse-Proxy-Konfiguration
-
-```nginx
-server {
-    listen 443 ssl http2;
-    server_name voxely.example.com;
-
-    ssl_certificate     /etc/letsencrypt/live/voxely.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/voxely.example.com/privkey.pem;
-
-    # Frontend (Next.js)
-    location / {
-        proxy_pass http://127.0.0.1:3000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_cache_bypass $http_upgrade;
-    }
-
-    # Backend REST-API
-    location /api/ {
-        proxy_pass http://127.0.0.1:4000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }
-
-    # Socket.IO WebSocket
-    location /socket.io/ {
-        proxy_pass http://127.0.0.1:4000;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection 'upgrade';
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    }
-}
-```
-
----
-
-## Qualitätssicherung und Tests
-
-```bash
-# Umfassendes Sicherheits- und Qualitäts-Audit (Linting, TypeScript, Secret-Scans, Tests)
-./security-test.sh
-
-# Frontend-Tests ausführen (Vitest)
-cd frontend && npm run test
-
-# Frontend-Linter ausführen
-cd frontend && npm run lint
-
-# Backend-Tests ausführen
-cd backend && npm run test
-
-# Datenbank-Schema grafisch einsehen (Prisma Studio)
-cd backend && npm run db:studio
-```
+* `ci.yml` – bei Push/PR: gepinnte Tools (Prüfsumme), Vendor-Prüfung, Build, Typprüfung,
+  vet, staticcheck, govulncheck, Tests gegen PostgreSQL, shellcheck.
+* `release.yml` – bei Tag `v*`: Binaries, `voxely-deploy.tar.gz`, `SHA256SUMS`, Build-Attestierung.
+* `deploy.yml` – manuell, siehe oben.
+* Dependabot öffnet nur Pull Requests (Go-Module, Actions); gemergt wird von Hand. Auto-Merge
+  ist in den Repository-Einstellungen ausgeschaltet.
 
 ---
 

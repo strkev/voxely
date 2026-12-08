@@ -1,0 +1,86 @@
+// Package validate contains strict allow-list validation for all user input.
+//
+// Voxely never interprets user input as HTML: the frontend renders every
+// string as text. Validation therefore focuses on shape and length rather
+// than "sanitising" markup.
+package validate
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"regexp"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+var (
+	uuidRE   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	roomIDRE = regexp.MustCompile(`^[A-Za-z0-9_-]{22}$`)
+	colorRE  = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
+)
+
+// UUID reports whether s is a lower-case canonical UUID.
+func UUID(s string) bool { return uuidRE.MatchString(s) }
+
+// RoomID reports whether s is a 128-bit base64url room id.
+func RoomID(s string) bool { return roomIDRE.MatchString(s) }
+
+// NewRoomID returns a fresh unguessable room id (128 bit, base64url).
+func NewRoomID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err) // crypto/rand never fails on supported platforms
+	}
+	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+// Color normalises and validates a #RRGGBB colour.
+func Color(s string) (string, bool) {
+	if !colorRE.MatchString(s) {
+		return "", false
+	}
+	return strings.ToUpper(s), true
+}
+
+// Username validates a display/login name: 2–32 characters, letters, digits,
+// spaces and . _ - only, no leading/trailing or double spaces.
+func Username(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(s)
+	if n < 2 || n > 32 || strings.Contains(s, "  ") {
+		return "", false
+	}
+	for _, r := range s {
+		switch {
+		case unicode.IsLetter(r), unicode.IsDigit(r):
+		case r == ' ', r == '.', r == '_', r == '-':
+		default:
+			return "", false
+		}
+	}
+	return s, true
+}
+
+// Password checks length limits (the upper bound keeps hashing cost bounded).
+func Password(s string) bool {
+	n := utf8.RuneCountInString(s)
+	return n >= 8 && len(s) <= 256
+}
+
+// RoomName validates an optional human readable room name.
+func RoomName(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", true
+	}
+	if utf8.RuneCountInString(s) > 60 {
+		return "", false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return "", false
+		}
+	}
+	return s, true
+}

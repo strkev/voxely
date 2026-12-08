@@ -1,0 +1,170 @@
+/* Voxy mascot styles (moved out of inline <style> blocks – required by the CSP). */
+        .w-cls-2 { fill: #fff; }
+        .w-cls-3 { fill: #eb5d63; }
+        .w-cls-4 { fill: #1e1e1c; }
+        .w-cls-5 { fill: #8f2113; }
+        .w-cls-6 { fill: none; stroke: #eb5d63; stroke-miterlimit: 10; stroke-width: 5px; }
+        
+        @keyframes wave-left {
+          0%, 100% { transform: rotate(0deg); }
+          50% { transform: rotate(-25deg); }
+        }
+        @keyframes wave-right {
+          0%, 100% { transform: rotate(0deg); }
+          50% { transform: rotate(25deg); }
+        }
+        .anim-wave-left {
+          transform-origin: 51px 320px;
+          animation: wave-left 0.6s ease-in-out infinite;
+        }
+        .anim-wave-right {
+          transform-origin: 345px 320px;
+          animation: wave-right 0.6s ease-in-out infinite;
+        }
+      
+        .t-cls-2, .t-cls-3 { fill: #fff; }
+        .t-cls-2, .t-cls-4 { stroke: #eb5d63; stroke-miterlimit: 10; stroke-width: 5px; }
+        .t-cls-5 { fill: #eb5d63; }
+        .t-cls-6 { fill: #1e1e1c; }
+        .t-cls-7 { fill: #8f2113; }
+        .t-cls-4 { fill: none; }
+        
+        @keyframes type-anim {
+          0%, 100% { transform: translateY(0); }
+          50% { transform: translateY(15px); }
+        }
+        .anim-type-left {
+          animation: type-anim 0.3s ease-in-out infinite;
+        }
+        .anim-type-right {
+          animation: type-anim 0.3s ease-in-out infinite 0.15s;
+        }
+      
+        .l-cls-2 { fill: #fff; }
+        .l-cls-3 { fill: #eb5d63; }
+        .l-cls-4 { fill: #1e1e1c; }
+        .l-cls-5 { fill: #8f2113; }
+        .l-cls-6 { fill: none; stroke: #eb5d63; stroke-miterlimit: 10; stroke-width: 5px; }
+        
+        @keyframes lock-anim {
+          0%, 20%, 100% { transform: translateY(0) rotate(0deg); }
+          40%, 80% { transform: translateY(-8px) rotate(12deg); }
+        }
+        .anim-lock-shackle {
+          /* Rotations-Mittelpunkt auf die RECHTE Seite gesetzt */
+          transform-origin: 363px 185px; 
+          animation: lock-anim 2.5s ease-in-out infinite;
+        }
+      
+        .f-cls-2 { fill: #fff; }
+        .f-cls-3 { fill: #eb5d63; }
+        .f-cls-4 { fill: #1e1e1c; }
+        .f-cls-6 { fill: #f39556; }
+        .f-cls-7 { fill: #8f2113; }
+        .f-cls-8 { fill: none; stroke: #eb5d63; stroke-miterlimit: 10; stroke-width: 5px; }
+
+        /* Animation für das WiFi / Radar Signal an der Antenne */
+        @keyframes signal-fade {
+          0%, 100% { opacity: 0; transform: scale(0.98); }
+          50% { opacity: 1; transform: scale(1.02); }
+        }
+        .anim-signal-1 { transform-origin: top center; transform-box: fill-box; animation: signal-fade 1.5s infinite ease-in-out; }
+        .anim-signal-2 { transform-origin: top center; transform-box: fill-box; animation: signal-fade 1.5s infinite ease-in-out 0.25s; }
+        .anim-signal-3 { transform-origin: top center; transform-box: fill-box; animation: signal-fade 1.5s infinite ease-in-out 0.5s; }
+
+        /* Animation für das Winken der Hände beider Figuren */
+        @keyframes f-wave-left {
+          0%, 100% { transform: rotate(0deg); }
+          50% { transform: rotate(-25deg); }
+        }
+        @keyframes f-wave-right {
+          0%, 100% { transform: rotate(0deg); }
+          50% { transform: rotate(25deg); }
+        }
+        /* transform-box: fill-box und center bottom setzt den Rotationsursprung zuverlässig unten ans Gelenk */
+        .anim-f-wave-left {
+          transform-origin: center bottom;
+          transform-box: fill-box;
+          animation: f-wave-left 0.6s ease-in-out infinite;
+        }
+        .anim-f-wave-right {
+          transform-origin: center bottom;
+          transform-box: fill-box;
+          animation: f-wave-right 0.6s ease-in-out infinite;
+        }
+      
+                .h-cls-white-stroke { fill: #fff; stroke: #eb5d63; stroke-miterlimit: 10; stroke-width: 5px; }
+                .h-cls-env-bg { fill: #fff; stroke: #f8c9dd; stroke-miterlimit: 10; stroke-width: 5px; }
+                .h-cls-white { fill: #fff; }
+                .h-cls-stroke { stroke: #eb5d63; stroke-miterlimit: 10; stroke-width: 5px; fill: none; }
+                .h-cls-red { fill: #eb5d63; }
+                .h-cls-black { fill: #1e1e1c; }
+                .h-cls-darkred { fill: #8f2113; }
+
+                /* Basis für die Animationen */
+                .happy-flap-closed, .happy-flap-open {
+                    transform-origin: 194.13px 299.28px; /* Perfekte Faltkante des Briefes in exakten Pixeln */
+                    transition: transform 0.35s ease-in-out, opacity 0s linear;
+                }
+                .happy-mascot {
+                    transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0s linear;
+                }
+
+                /* --- IDLE / GESCHLOSSEN --- */
+                .not-animating .happy-flap-closed {
+                    transform: scaleY(1);
+                    opacity: 1;
+                    /* Warten bis Maskottchen unten ist, bevor der Deckel schließt */
+                    transition-delay: 0.35s, 0.5s; 
+                }
+                .not-animating .happy-flap-open {
+                    transform: scaleY(0);
+                    opacity: 0;
+                    transition-delay: 0.35s, 0.5s;
+                }
+                .not-animating .happy-mascot {
+                    transform: translateY(140px);
+                    opacity: 0; /* Komplett unsichtbar im Idle */
+                    /* Gleitet direkt runter, verschwindet fast ganz unten */
+                    transition-delay: 0s, 0.35s; 
+                }
+
+                /* --- ANIMATING / OFFEN --- */
+                .is-animating .happy-flap-closed {
+                    transform: scaleY(0);
+                    opacity: 0;
+                    /* Klappt direkt auf */
+                    transition-delay: 0s, 0.175s; 
+                }
+                .is-animating .happy-flap-open {
+                    transform: scaleY(1);
+                    opacity: 1;
+                    transition-delay: 0s, 0.175s;
+                }
+                .is-animating .happy-mascot {
+                    transform: translateY(0);
+                    opacity: 1;
+                    /* Wartet, bis der Deckel offen ist, dann springt es hoch */
+                    transition-delay: 0.3s, 0.3s; 
+                }
+            
+                .s-cls-white { fill: #fff; }
+                .s-cls-white-stroke { fill: #fff; stroke: #eb5d63; stroke-width: 5px; stroke-miterlimit: 10; }
+                .s-cls-red { fill: #eb5d63; }
+                .s-cls-black { fill: #1e1e1c; }
+                .s-cls-darkred { fill: #8f2113; }
+                .s-cls-stroke { fill: none; stroke: #eb5d63; stroke-width: 5px; stroke-miterlimit: 10; }
+                .s-cls-beak { fill: #8f2113; stroke: #f8c9dd; stroke-miterlimit: 10; }
+
+                /* Sprech-Animation für den unteren Schnabel */
+                @keyframes talk {
+                    0%, 100% { transform: translateY(0); }
+                    20% { transform: translateY(5px); }
+                    40% { transform: translateY(1px); }
+                    60% { transform: translateY(6px); }
+                    80% { transform: translateY(2px); }
+                }
+                .anim-talk {
+                    animation: talk 0.5s infinite;
+                }
+            
