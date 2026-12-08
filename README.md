@@ -32,7 +32,12 @@ Architektur, Protokolle und Sicherheitsmodell: [ARCHITECTURE.md](./ARCHITECTURE.
 ## Server einrichten (Produktion)
 
 Voraussetzungen: Debian 12+/Ubuntu 22.04+ (amd64 oder arm64), root-Zugang, eine Domain, deren
-A/AAAA-Eintrag auf den Server zeigt, freie Ports 80/443.
+A/AAAA-Eintrag auf den Server zeigt.
+
+**Ports 80/443:** Ist der Server nur für Voxely da, bedient Voxely 80/443 selbst (automatisches
+HTTPS). Liefert nginx dort schon andere Seiten aus, erkennen die Skripte das: nginx und dessen
+Seiten bleiben unangetastet, Voxely läuft auf `127.0.0.1:8080` hinter einer eigenen nginx-Site
+(`/etc/nginx/sites-available/voxely`), das Zertifikat holt certbot (erzwingen mit `--behind-nginx`).
 
 ### Umzug von der alten Node/Docker-Version (Konten bleiben erhalten)
 
@@ -68,9 +73,11 @@ sudo ./deploy/migrate-from-legacy.sh --domain voxely.example.com --email admin@e
 sudo ./deploy/cleanup-legacy.sh --app-dir /pfad/zum/alten/voxely
 ```
 
-Entfernt pm2-Prozesse, Docker-Container und -Volumes (`voxely-postgres`, `voxely-redis`,
-`voxely-livekit`, **inklusive der alten Datenbank**), die nginx-Site und das
-certbot-Zertifikat, alte Cron-Einträge und Firewall-Regeln und auf Wunsch das alte Verzeichnis.
+Entfernt die pm2-Prozesse der alten App, Docker-Container und -Volumes (`voxely-postgres`,
+`voxely-redis`, `voxely-livekit`, **inklusive der alten Datenbank**), die nginx-Site `voxely`,
+alte Cron-Einträge und Firewall-Regeln und auf Wunsch das alte Verzeichnis. Andere
+Docker-Container und pm2-Apps bleiben. Gibt es weitere nginx-Seiten, laufen nginx, certbot und
+alle Zertifikate weiter; sonst werden nginx gestoppt und das alte Zertifikat gelöscht.
 Fragt vorher nach (`delete` eintippen).
 
 ### 2. Release herunterladen
@@ -104,10 +111,14 @@ Das Skript installiert und konfiguriert (idempotent, kann erneut ausgeführt wer
 2. LiveKit in der gepinnten Version (SHA-256 geprüft), Signalisierung nur auf `127.0.0.1`.
 3. Voxely nach `/usr/local/bin/voxely`, Konfiguration in `/etc/voxely/voxely.env`.
 4. Gehärtete systemd-Units `voxely` und `livekit`.
-5. Firewall (ufw): 22, 80, 443, 7881/tcp, 50000–60000/udp.
-6. `voxely-admin` und `voxely-update`.
+5. Firewall (ufw): SSH (alle Ports, auf denen `sshd` lauscht – nicht nur 22), 80, 443, 7881/tcp,
+   50000–60000/udp. War ufw vorher aus, nennt das Skript Ports, die ab jetzt gesperrt sind
+   (von Docker veröffentlichte Ports umgehen ufw und bleiben erreichbar).
+6. Nur hinter nginx: nginx-Site `voxely` (Reverse Proxy inkl. WebSockets) und Zertifikat per certbot.
+7. `voxely-admin` und `voxely-update`.
 
-Das TLS-Zertifikat holt Voxely beim ersten HTTPS-Aufruf selbst von Let's Encrypt. Am Ende wird
+Das TLS-Zertifikat holt Voxely beim ersten HTTPS-Aufruf selbst von Let's Encrypt (hinter nginx:
+certbot, Erneuerung über `certbot.timer`). Am Ende wird
 der **Einladungscode** ausgegeben (zufällig erzeugt; eigener mit `--invite-code`, offene
 Registrierung mit `--open-registration`).
 
