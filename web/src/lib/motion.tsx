@@ -136,6 +136,30 @@ function finalValues(to: Record<string, TargetValue>): Record<string, Value> {
     return out;
 }
 
+/**
+ * Writes styles through the CSSOM. Never use Animation.commitStyles(): Safari
+ * implements it as a write to the `style` attribute, which the strict CSP
+ * (no 'unsafe-inline') blocks – the animation is then cancelled and the
+ * element jumps back to its initial state (e.g. an invisible dialog).
+ */
+function applyStyles(el: HTMLElement, css: Keyframe) {
+    for (const [k, v] of Object.entries(css)) {
+        if (v === undefined || v === null || k === 'offset' || k === 'easing' || k === 'composite') continue;
+        el.style.setProperty(k === 'transform' ? k : k.replace(/[A-Z]/g, m => '-' + m.toLowerCase()), String(v));
+    }
+}
+
+/** Freezes the currently animated values of an interrupted animation. */
+function freeze(el: HTMLElement, frames: Keyframe[]) {
+    const cs = getComputedStyle(el);
+    const css: Keyframe = {};
+    for (const k of new Set(frames.flatMap(f => Object.keys(f)))) {
+        if (k === 'offset' || k === 'easing' || k === 'composite') continue;
+        css[k] = cs.getPropertyValue(k === 'transform' ? k : k.replace(/[A-Z]/g, m => '-' + m.toLowerCase()));
+    }
+    applyStyles(el, css);
+}
+
 // ── Presence ─────────────────────────────────────────────────────────────────
 
 interface PresenceCtx {
@@ -153,6 +177,7 @@ function createMotion(tag: string) {
         const elRef = useRef<HTMLElement | null>(null);
         const current = useRef<Record<string, Value>>({});
         const anim = useRef<Animation | null>(null);
+        const animFrames = useRef<Keyframe[]>([]);
         const presence = useContext(PresenceContext);
         const mounted = useRef(false);
 
@@ -178,16 +203,17 @@ function createMotion(tag: string) {
             const frames = buildFrames(current.current, values);
             const opts = timing(tr, hasTransform);
             if (anim.current) {
-                try { anim.current.commitStyles(); } catch { /* element may be detached */ }
+                freeze(el, animFrames.current);
                 anim.current.cancel();
             }
             const a = el.animate(frames, opts);
             anim.current = a;
+            animFrames.current = frames;
             current.current = { ...current.current, ...finalValues(values) };
             if (opts.iterations !== Infinity) {
                 a.onfinish = () => {
                     if (anim.current !== a) return;
-                    try { a.commitStyles(); } catch { /* ignore */ }
+                    applyStyles(el, toCSS(current.current));
                     a.cancel();
                     anim.current = null;
                     onDone?.();
@@ -202,13 +228,11 @@ function createMotion(tag: string) {
             if (el && initial && !skipInitial) {
                 const { values } = splitTarget(initial);
                 current.current = finalValues(values);
-                const css = toCSS(current.current);
-                for (const [k, v] of Object.entries(css)) el.style.setProperty(k === 'transform' ? k : k.replace(/[A-Z]/g, m => '-' + m.toLowerCase()), String(v));
+                applyStyles(el, toCSS(current.current));
             } else if (el && animate && initial === false) {
                 const { values } = splitTarget(animate);
                 current.current = finalValues(values);
-                const css = toCSS(current.current);
-                for (const [k, v] of Object.entries(css)) el.style.setProperty(k === 'transform' ? k : k.replace(/[A-Z]/g, m => '-' + m.toLowerCase()), String(v));
+                applyStyles(el, toCSS(current.current));
             }
             mounted.current = true;
             return () => anim.current?.cancel();
