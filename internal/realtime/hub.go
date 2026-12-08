@@ -19,6 +19,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/ratelimit"
 	"github.com/strkev/voxely/internal/store"
 )
@@ -56,11 +57,27 @@ type Hub struct {
 	status       map[string]Status
 	rooms        map[string]*liveRoom
 	friendCache  map[string][]string
-	friendGen    uint64               // bumped on every invalidation (see friendIDs)
-	pendingCalls map[string]time.Time // "caller|callee" → ring deadline
+	friendGen    uint64                 // bumped on every invalidation (see friendIDs)
+	pendingCalls map[string]pendingCall // "caller|callee" → ringing call
 
+	notifier    Notifier // Web Push; nil when disabled
 	originHosts []string
 }
+
+type pendingCall struct {
+	deadline   time.Time
+	pushed     bool // the callee was notified via Web Push
+	callerName string
+}
+
+// Notifier delivers notifications to devices without an open connection
+// (Web Push). Notify returns how many devices the message was sent to.
+type Notifier interface {
+	Notify(userID string, m push.Message) int
+}
+
+// SetNotifier enables push notifications for calls, invites and requests.
+func (h *Hub) SetNotifier(n Notifier) { h.notifier = n }
 
 func NewHub(st *store.Store, originHosts []string) *Hub {
 	return &Hub{
@@ -70,7 +87,7 @@ func NewHub(st *store.Store, originHosts []string) *Hub {
 		status:       make(map[string]Status),
 		rooms:        make(map[string]*liveRoom),
 		friendCache:  make(map[string][]string),
-		pendingCalls: make(map[string]time.Time),
+		pendingCalls: make(map[string]pendingCall),
 		originHosts:  originHosts,
 	}
 }
@@ -124,6 +141,7 @@ func (h *Hub) register(ctx context.Context, c *Conn) {
 	h.mu.Unlock()
 
 	h.sendPresenceSnapshot(ctx, c)
+	h.replayPendingCalls(ctx, c)
 
 	if first && myStatus != StatusInvisible {
 		h.emitToFriends(ctx, c.userID, "friend:online", map[string]any{"userId": c.userID, "status": myStatus})
@@ -170,6 +188,38 @@ func (h *Hub) EmitToUser(userID, event string, data any) {
 	for c := range h.byUser[userID] {
 		c.enqueue(msg)
 	}
+}
+
+// connection reports whether the user has an open connection and whether
+// they appear online to friends (not invisible).
+func (h *Hub) connection(userID string) (connected, visible bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	connected = len(h.byUser[userID]) > 0
+	return connected, connected && h.status[userID] != StatusInvisible
+}
+
+// NotifyIfOffline sends a push notification when the user has no open
+// connection. It returns the number of devices notified.
+func (h *Hub) NotifyIfOffline(userID string, m push.Message) int {
+	if h.notifier == nil {
+		return 0
+	}
+	if connected, _ := h.connection(userID); connected {
+		return 0
+	}
+	return h.notifier.Notify(userID, m)
+}
+
+// ConnectedSessions returns the (hex) session hashes with an open connection.
+func (h *Hub) ConnectedSessions(userID string) map[string]bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := map[string]bool{}
+	for c := range h.byUser[userID] {
+		out[c.sessionHash] = true
+	}
+	return out
 }
 
 // Presence returns the visible status of a user and whether they appear online.
@@ -460,8 +510,8 @@ func (h *Hub) RunJanitor(ctx context.Context) {
 			slog.Info("purged inactive rooms", "count", n)
 		}
 		h.mu.Lock()
-		for k, deadline := range h.pendingCalls {
-			if time.Now().After(deadline) {
+		for k, pc := range h.pendingCalls {
+			if time.Now().After(pc.deadline) {
 				delete(h.pendingCalls, k)
 			}
 		}

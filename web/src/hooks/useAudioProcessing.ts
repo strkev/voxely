@@ -130,18 +130,29 @@ export function useAudioProcessing() {
             }
         };
 
-        applyProcessing();
+        // Runs are serialised: two overlapping runs would each build a
+        // processing chain from the same microphone, and the loser would keep
+        // running (CPU, a second AudioContext) without ever being torn down.
+        let alive = true;
+        let chain: Promise<void> = Promise.resolve();
+        const run = () => {
+            chain = chain.then(() => (alive ? applyProcessing() : undefined)).catch(err => {
+                console.error('[AudioProcessing] run failed:', err);
+            });
+        };
+        run();
 
         // Listen for new mic track publications or unmuting
         const handleTrackPublished = () => {
             console.log('[AudioProcessing] localTrackPublished/unmuted detected');
-            setTimeout(applyProcessing, 300);
+            setTimeout(run, 300);
         };
 
         localP.on('localTrackPublished', handleTrackPublished);
         localP.on('trackSubscribed', handleTrackPublished); 
         
         return () => {
+            alive = false;
             localP.off('localTrackPublished', handleTrackPublished);
             localP.off('trackSubscribed', handleTrackPublished);
         };

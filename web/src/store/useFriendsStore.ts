@@ -49,6 +49,8 @@ export interface IncomingCall {
 export interface OutgoingCall {
     recipientId: string;
     roomId: string | null;
+    /** How the callee is reached: in the app, or via push notification (offline). */
+    via?: 'app' | 'push';
 }
 
 interface FriendsState {

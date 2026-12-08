@@ -99,7 +99,7 @@ function App() {
 
 render(<App />, document.getElementById('app')!);
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
+if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => {
         navigator.serviceWorker.register('/sw.js').catch(err => console.warn('ServiceWorker registration failed', err));
     });

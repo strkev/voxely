@@ -22,11 +22,19 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
 * **Flüchtiger Chat:** Nachrichten existieren nur im Speicher der Teilnehmer und werden nie auf
   dem Server gespeichert.
 * **Freunde, Anrufe, Einladungen:** Freundesliste mit Online-Status, Direktanrufe,
-  Raumeinladungen.
+  Raumeinladungen. Freunde lassen sich auch anrufen, wenn sie offline sind (per Push).
+* **Push-Benachrichtigungen (Web Push):** Anrufe, Raumeinladungen und Freundschaftsanfragen
+  erreichen das Gerät auch bei geschlossener App. Der Inhalt wird für das Gerät verschlüsselt
+  (RFC 8291), kein Fremddienst außer dem Push-Dienst des Browsers. Auf dem iPhone/iPad nur,
+  wenn Voxely zum Home-Bildschirm hinzugefügt wurde (iOS 16.4+).
+* **Konto:** Passwort ändern (beendet alle anderen Sitzungen), angemeldete Geräte sehen und
+  einzeln abmelden.
+* **Einladungscodes von Nutzern:** Vom Admin freigeschaltete Nutzer erzeugen einmalig nutzbare,
+  ablaufende Codes für Freunde; wer wen eingeladen hat, sieht der Admin mit `voxely-admin`.
 * **Medien:** WebRTC über LiveKit, Rauschunterdrückung, virtuelle Hintergründe (lokal, MediaPipe).
 * **PWA:** installierbar auf Desktop und Mobilgeräten.
 * **Interne Administration:** `voxely-admin` auf dem Server (Benutzer auflisten, exportieren,
-  löschen, abmelden) – ohne Admin-Schnittstelle im Netz.
+  löschen, abmelden, Einladungsrecht vergeben) – ohne Admin-Schnittstelle im Netz.
 
 ---
 
@@ -163,7 +171,9 @@ Updates, Backup und Wiederherstellung, Benutzerverwaltung, komplettes Entfernen 
 | `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | – | Müssen zu `/etc/livekit/livekit.yaml` passen (Secret ≥ 32 Zeichen) |
 | `LIVEKIT_INTERNAL_URL` | `http://127.0.0.1:7880` | LiveKit-Signalisierung (wird unter `/rtc` durchgereicht) |
 | `LIVEKIT_PUBLIC_URL` | aus Origin abgeleitet | Nur setzen, wenn LiveKit unter einer anderen URL erreichbar ist |
-| `INVITE_CODES` | leer | Kommagetrennte Einladungscodes; leer = offene Registrierung |
+| `INVITE_CODES` | leer | Kommagetrennte Einladungscodes; leer = offene Registrierung. Einladungscodes von Nutzern werden zusätzlich immer akzeptiert ([BETRIEB.md](BETRIEB.md#einladungen)) |
+| `VOXELY_INVITE_TTL` | `168h` (7 Tage) | Gültigkeit eines Nutzer-Einladungscodes (1h–2160h) |
+| `VOXELY_INVITE_MAX_OPEN` | `5` | Maximal offene Codes pro Nutzer (1–100) |
 | `VOXELY_WEB_DIR` | – | Nur Entwicklung: Frontend von der Platte statt aus dem Binary |
 
 ---

@@ -17,6 +17,7 @@ import (
 
 	"github.com/strkev/voxely/internal/auth"
 	"github.com/strkev/voxely/internal/config"
+	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/ratelimit"
 	"github.com/strkev/voxely/internal/realtime"
 	"github.com/strkev/voxely/internal/store"
@@ -27,6 +28,7 @@ type Server struct {
 	store *store.Store
 	hub   *realtime.Hub
 	web   http.FileSystem
+	push  *push.Service // nil = Web Push disabled
 
 	apiLimiter     *ratelimit.Limiter // per IP, all /api requests
 	loginIPLimiter *ratelimit.Limiter // failed logins per IP
@@ -35,6 +37,13 @@ type Server struct {
 	friendLimiter  *ratelimit.Limiter // friend requests per user
 	roomLimiter    *ratelimit.Limiter // room creation per user
 	tokenLimiter   *ratelimit.Limiter // LiveKit tokens per user
+	inviteLimiter  *ratelimit.Limiter // invite code creation per user
+}
+
+// SetPush enables Web Push (calls, invites, friend requests).
+func (s *Server) SetPush(p *push.Service) {
+	s.push = p
+	s.hub.SetNotifier(p)
 }
 
 func New(cfg *config.Config, st *store.Store, hub *realtime.Hub, web http.FileSystem) *Server {
@@ -50,6 +59,7 @@ func New(cfg *config.Config, st *store.Store, hub *realtime.Hub, web http.FileSy
 		friendLimiter:  ratelimit.New(10, time.Minute, 10),
 		roomLimiter:    ratelimit.New(20, time.Hour, 20),
 		tokenLimiter:   ratelimit.New(30, time.Minute, 30),
+		inviteLimiter:  ratelimit.New(20, time.Hour, 20),
 	}
 }
 
@@ -67,6 +77,19 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/auth/me", s.requireAuth(s.handleMe))
 	mux.Handle("PATCH /api/auth/me", s.requireAuth(s.handleUpdateMe))
 	mux.Handle("DELETE /api/auth/me", s.requireAuth(s.handleDeleteMe))
+	mux.Handle("GET /api/auth/devices", s.requireAuth(s.handleDevices))
+	mux.Handle("DELETE /api/auth/devices/{id}", s.requireAuth(s.handleDeleteDevice))
+	mux.Handle("POST /api/auth/devices/sign-out-others", s.requireAuth(s.handleSignOutOthers))
+
+	// Invite codes (only for users the admin allowed)
+	mux.Handle("GET /api/invites", s.requireAuth(s.handleInvites))
+	mux.Handle("POST /api/invites", s.requireAuth(s.handleCreateInvite))
+	mux.Handle("DELETE /api/invites/{code}", s.requireAuth(s.handleRevokeInvite))
+
+	// Web Push
+	mux.Handle("GET /api/push", s.requireAuth(s.handlePushStatus))
+	mux.Handle("POST /api/push/subscription", s.requireAuth(s.handlePushSubscribe))
+	mux.Handle("DELETE /api/push/subscription", s.requireAuth(s.handlePushUnsubscribe))
 
 	// Friends
 	mux.Handle("GET /api/friends", s.requireAuth(s.handleFriends))
@@ -213,10 +236,10 @@ func (s *Server) clearSessionCookie(w http.ResponseWriter) {
 }
 
 // startSession creates a new session and sets the cookie.
-func (s *Server) startSession(ctx context.Context, w http.ResponseWriter, userID string) error {
+func (s *Server) startSession(ctx context.Context, w http.ResponseWriter, r *http.Request, userID string) error {
 	token, hash := auth.NewSessionToken()
 	expires := time.Now().Add(s.cfg.SessionTTL)
-	if err := s.store.CreateSession(ctx, hash, userID, expires); err != nil {
+	if err := s.store.CreateSession(ctx, hash, userID, expires, deviceLabel(r.UserAgent())); err != nil {
 		return err
 	}
 	s.setSessionCookie(w, token, expires)

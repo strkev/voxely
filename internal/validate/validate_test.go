@@ -52,3 +52,23 @@ func TestColorAndPassword(t *testing.T) {
 		t.Error("UUID check wrong")
 	}
 }
+
+func TestInviteCode(t *testing.T) {
+	seen := map[string]bool{}
+	for range 200 {
+		c := NewInviteCode()
+		n, ok := InviteCode(c)
+		if !ok || n != c || seen[c] {
+			t.Fatalf("bad or duplicate code %q", c)
+		}
+		seen[c] = true
+	}
+	if n, ok := InviteCode(" k7qm 2xpa-9drt "); !ok || n != "K7QM-2XPA-9DRT" {
+		t.Fatalf("normalise: %q %v", n, ok)
+	}
+	for _, bad := range []string{"", "K7QM-2XPA", "K7QM-2XPA-9DR!", "K7QM-2XPA-9DRT-AAAA", "secret-code"} {
+		if _, ok := InviteCode(bad); ok {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

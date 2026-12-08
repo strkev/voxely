@@ -5,7 +5,9 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/store"
 	"github.com/strkev/voxely/internal/validate"
 )
@@ -95,6 +97,10 @@ func (s *Server) handleSendRequest(w http.ResponseWriter, r *http.Request, u sto
 	fr.Sender, fr.Receiver = &sender, &receiver
 	s.hub.EmitToUser(target.ID, "friend:request-received", map[string]any{
 		"id": fr.ID, "senderId": u.ID, "sender": sender, "createdAt": fr.CreatedAt,
+	})
+	s.hub.NotifyIfOffline(target.ID, push.Message{
+		Type: "friend-request", Title: u.Name, Body: "sent you a friend request",
+		Tag: "friend-request-" + u.ID, URL: "/dashboard", TTL: 24 * time.Hour,
 	})
 	writeJSON(w, http.StatusCreated, map[string]any{"request": fr})
 }

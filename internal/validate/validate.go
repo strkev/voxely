@@ -84,3 +84,33 @@ func RoomName(raw string) (string, bool) {
 	}
 	return s, true
 }
+
+// inviteAlphabet has no look-alikes (0/O, 1/I/L) – codes are read aloud and typed.
+const inviteAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+var inviteRE = regexp.MustCompile(`^[A-Z2-9]{12}$`)
+
+// NewInviteCode returns a random user invite code like "K7QM-2XPA-9DRT" (~59 bit).
+func NewInviteCode() string {
+	b := make([]byte, 12)
+	buf := make([]byte, 1)
+	for i := 0; i < len(b); {
+		_, _ = rand.Read(buf)
+		// rejection sampling: 248 = 8*31, so every character is equally likely
+		if buf[0] < 248 {
+			b[i] = inviteAlphabet[int(buf[0])%len(inviteAlphabet)]
+			i++
+		}
+	}
+	return string(b[:4]) + "-" + string(b[4:8]) + "-" + string(b[8:])
+}
+
+// InviteCode normalises user input ("k7qm 2xpa-9drt") to the stored form, or
+// reports false if it cannot be a user invite code.
+func InviteCode(raw string) (string, bool) {
+	s := strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(strings.TrimSpace(raw)))
+	if !inviteRE.MatchString(s) {
+		return "", false
+	}
+	return s[:4] + "-" + s[4:8] + "-" + s[8:], true
+}

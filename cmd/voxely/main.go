@@ -28,6 +28,7 @@ import (
 	"github.com/strkev/voxely/internal/admin"
 	"github.com/strkev/voxely/internal/config"
 	"github.com/strkev/voxely/internal/db"
+	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/realtime"
 	"github.com/strkev/voxely/internal/server"
 	"github.com/strkev/voxely/internal/store"
@@ -155,6 +156,16 @@ func serve(ctx context.Context) error {
 	go hub.RunJanitor(ctx)
 
 	srv := server.New(cfg, st, hub, webFS)
+	// Web Push: the VAPID key is created on first start and kept in the database.
+	subject := cfg.PublicOrigin
+	if !strings.HasPrefix(subject, "https://") {
+		subject = "mailto:voxely@localhost"
+	}
+	if p, err := push.New(ctx, st, subject); err != nil {
+		slog.Error("web push disabled", "err", err)
+	} else {
+		srv.SetPush(p)
+	}
 	handler := srv.Handler()
 
 	base := func(addr string, h http.Handler) *http.Server {

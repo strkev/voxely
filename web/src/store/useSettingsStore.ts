@@ -91,7 +91,7 @@ export const useSettingsStore = create<SettingsState>()(
             blurRadius: 10,
             theme: 'system',
             microphoneGain: 1.0,
-            joinUnmuted: false,
+            joinUnmuted: true,
             audioDeviceId: null,
             videoDeviceId: null,
             audioOutputDeviceId: null,
@@ -129,6 +129,10 @@ export const useSettingsStore = create<SettingsState>()(
         }),
         { 
             name: 'user-settings',
+            // v1: joining unmuted is the default. Settings carried over from the
+            // old version (same storage key) are reset once.
+            version: 1,
+            migrate: (state, storedVersion) => (storedVersion < 1 ? { ...state, joinUnmuted: true } : state),
             onRehydrateStorage: () => (state) => {
                 state?.setHydrated(true);
             }

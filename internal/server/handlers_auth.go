@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/strkev/voxely/internal/auth"
+	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/store"
 	"github.com/strkev/voxely/internal/validate"
 )
@@ -40,7 +41,15 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts, please try again later.")
 		return
 	}
-	if !s.inviteCodeValid(strings.TrimSpace(req.InviteCode)) {
+	// Server codes (INVITE_CODES, or open registration) and single-use user
+	// codes are both accepted. A user code is consumed together with the
+	// account and makes inviter and new user friends.
+	code := strings.TrimSpace(req.InviteCode)
+	userCode, isUserCode := validate.InviteCode(code)
+	serverCodeOK := (code == "" && len(s.cfg.InviteCodes) == 0) || (code != "" && len(s.cfg.InviteCodes) > 0 && s.inviteCodeValid(code))
+	if serverCodeOK {
+		isUserCode = false
+	} else if !isUserCode {
 		s.registerLimit.Penalize(ip)
 		writeError(w, http.StatusForbidden, "Ungültiger Einladungscode")
 		return
@@ -59,7 +68,18 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "Server busy, please retry")
 		return
 	}
-	user, err := s.store.CreateUser(r.Context(), name, hash)
+	var user store.PublicUser
+	var inviter string
+	if isUserCode {
+		user, inviter, err = s.store.RegisterWithInvite(r.Context(), name, hash, userCode)
+	} else {
+		user, err = s.store.CreateUser(r.Context(), name, hash)
+	}
+	if errors.Is(err, store.ErrInviteInvalid) {
+		s.registerLimit.Penalize(ip)
+		writeError(w, http.StatusForbidden, "Einladungscode ist ungültig, abgelaufen oder schon benutzt")
+		return
+	}
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "Username is already taken")
 		return
@@ -70,7 +90,15 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.registerLimit.Penalize(ip) // counts successful registrations as well
-	if err := s.startSession(r.Context(), w, user.ID); err != nil {
+	if inviter != "" {
+		s.hub.InvalidateFriends(r.Context(), inviter, user.ID)
+		s.hub.EmitToUser(inviter, "friend:request-accepted", map[string]any{"requestId": "", "friend": user})
+		s.hub.NotifyIfOffline(inviter, push.Message{
+			Type: "friend-joined", Title: user.Name, Body: "joined Voxely with your invite and is now your friend",
+			Tag: "friend-joined-" + user.ID, URL: "/dashboard", TTL: pushTTL,
+		})
+	}
+	if err := s.startSession(r.Context(), w, r, user.ID); err != nil {
 		slog.Error("create session", "err", err)
 		writeError(w, http.StatusInternalServerError, "Internal server error")
 		return
@@ -132,7 +160,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if err := s.startSession(r.Context(), w, user.ID); err != nil {
+	if err := s.startSession(r.Context(), w, r, user.ID); err != nil {
 		slog.Error("create session", "err", err)
 		writeError(w, http.StatusInternalServerError, "Internal server error")
 		return

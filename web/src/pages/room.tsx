@@ -206,6 +206,12 @@ export default function RoomPage() {
         },
         audioCaptureDefaults: {
             deviceId: audioDeviceId || undefined,
+            // Explicit, so that no device switch can drop them: without echo
+            // cancellation a participant on speakers feeds everyone's voice
+            // back into the call (heard twice, slightly delayed).
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
         },
         publishDefaults: {
             videoCodec: 'vp9' as const,

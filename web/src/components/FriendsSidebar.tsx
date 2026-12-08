@@ -250,17 +250,17 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                                         </div>
                                     ) : (
                                         <>
-                                            {isOnline && onCall && !inRoomUserIds?.has(friend.id) && (
+                                            {onCall && !inRoomUserIds?.has(friend.id) && (
                                                 <button
                                                     onClick={() => onCall(friend.id)}
                                                     className="friends-sidebar__call-btn"
-                                                    title="Room invite"
-                                                    aria-label={`Room invite with ${friend.name}`}
+                                                    title="Call"
+                                                    aria-label={`Call ${friend.name}`}
                                                 >
                                                     <Phone className="w-3.5 h-3.5" />
                                                 </button>
                                             )}
-                                            {currentRoomId && isOnline && onInvite && !inRoomUserIds?.has(friend.id) && (
+                                            {currentRoomId && onInvite && !inRoomUserIds?.has(friend.id) && (
                                                 invitedFriendIds.has(friend.id) ? (
                                                     <span className="friends-sidebar__invited-indicator" title="Invited!">
                                                         <Check className="w-3.5 h-3.5 text-green-500" />

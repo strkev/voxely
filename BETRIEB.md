@@ -178,8 +178,30 @@ sudo systemctl start voxely
 | Alle Sitzungen eines Benutzers beenden | `sudo voxely-admin users logout <name>` |
 | Abgelaufene Sitzungen aufräumen | `sudo voxely-admin sessions purge` |
 
-**Einladungscodes ändern:** in `/etc/voxely/voxely.env` die Zeile `INVITE_CODES=` anpassen
+`users list` zeigt auch, wer Einladungen erstellen darf (`CAN INVITE`) und von wem ein Konto
+eingeladen wurde (`INVITED BY`).
+
+**Server-Einladungscode ändern:** in `/etc/voxely/voxely.env` die Zeile `INVITE_CODES=` anpassen
 (kommagetrennt, leer = offene Registrierung), dann `sudo systemctl restart voxely`.
+
+### Einladungen
+
+Ausgewählte Nutzer können selbst Freunde einladen. Sie erzeugen dazu unter
+*Einstellungen → Account → Invite friends* einen Code (bzw. Link). Jeder Code gilt genau
+einmal, läuft nach `VOXELY_INVITE_TTL` ab (Standard 7 Tage), und wer sich damit registriert,
+ist automatisch mit dem Einladenden befreundet. Ein Nutzer kann höchstens
+`VOXELY_INVITE_MAX_OPEN` offene Codes gleichzeitig haben (Standard 5).
+
+| Aufgabe | Befehl |
+|---|---|
+| Nutzer darf einladen | `sudo voxely-admin invites allow <name>` |
+| Recht entziehen (offene Codes werden ungültig) | `sudo voxely-admin invites deny <name>` |
+| Alle Codes: wer hat wen eingeladen | `sudo voxely-admin invites list` |
+| Codes eines Nutzers | `sudo voxely-admin invites list <name>` |
+| Einzelnen Code widerrufen | `sudo voxely-admin invites revoke <CODE>` |
+
+Gültigkeit und Limit ändern: `VOXELY_INVITE_TTL=72h` bzw. `VOXELY_INVITE_MAX_OPEN=3` in
+`/etc/voxely/voxely.env` eintragen, dann `sudo systemctl restart voxely`.
 
 ---
 

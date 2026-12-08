@@ -123,13 +123,16 @@ type UserListEntry struct {
 	Name      string
 	CreatedAt time.Time
 	Sessions  int
+	CanInvite bool
+	InvitedBy *string
 }
 
 func (s *Store) ListUsers(ctx context.Context) ([]UserListEntry, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT u.id::text, u.name, u.created_at,
-		       (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now())::int
-		FROM users u ORDER BY u.created_at DESC`)
+		       (SELECT count(*) FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now())::int,
+		       u.can_invite, i.name
+		FROM users u LEFT JOIN users i ON i.id = u.invited_by ORDER BY u.created_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -138,9 +141,10 @@ func (s *Store) ListUsers(ctx context.Context) ([]UserListEntry, error) {
 
 // ── Sessions ─────────────────────────────────────────────────────────────────
 
-func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, userID string, expires time.Time) error {
+func (s *Store) CreateSession(ctx context.Context, tokenHash []byte, userID string, expires time.Time, device string) error {
 	_, err := s.db.Exec(ctx,
-		`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`, tokenHash, userID, expires)
+		`INSERT INTO sessions (token_hash, user_id, expires_at, device) VALUES ($1, $2, $3, $4)`,
+		tokenHash, userID, expires, device)
 	return err
 }
 
@@ -393,6 +397,7 @@ type Export struct {
 	Outgoing     []FriendRequest  `json:"friendRequestsSent"`
 	RoomsCreated []Room           `json:"roomsCreated"`
 	Sessions     []map[string]any `json:"sessions"`
+	Invites      []Invite         `json:"invitesCreated"`
 }
 
 func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
@@ -425,7 +430,15 @@ func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
 	if err != nil {
 		return ex, err
 	}
-	srows, err := s.db.Query(ctx, `SELECT created_at, last_seen_at, expires_at FROM sessions WHERE user_id = $1`, id)
+	var invitedBy *string
+	if err := s.db.QueryRow(ctx, `SELECT i.name FROM users u LEFT JOIN users i ON i.id = u.invited_by WHERE u.id = $1`, id).Scan(&invitedBy); err != nil {
+		return ex, err
+	}
+	ex.Profile["invitedBy"] = invitedBy
+	if ex.Invites, err = s.Invites(ctx, id); err != nil {
+		return ex, err
+	}
+	srows, err := s.db.Query(ctx, `SELECT created_at, last_seen_at, expires_at, device FROM sessions WHERE user_id = $1`, id)
 	if err != nil {
 		return ex, err
 	}
@@ -433,10 +446,11 @@ func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
 	ex.Sessions = []map[string]any{}
 	for srows.Next() {
 		var c, l, e time.Time
-		if err := srows.Scan(&c, &l, &e); err != nil {
+		var d string
+		if err := srows.Scan(&c, &l, &e, &d); err != nil {
 			return ex, err
 		}
-		ex.Sessions = append(ex.Sessions, map[string]any{"createdAt": c, "lastSeenAt": l, "expiresAt": e})
+		ex.Sessions = append(ex.Sessions, map[string]any{"device": d, "createdAt": c, "lastSeenAt": l, "expiresAt": e})
 	}
 	return ex, srows.Err()
 }

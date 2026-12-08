@@ -131,6 +131,26 @@ export function useFriendsSocket(userId: string | null) {
             router.push(`/room/${roomId}`);
         });
 
+        on('call:ringing', ({ friendId, via }: { friendId: string; via: 'app' | 'push' | 'none' }) => {
+            const call = useFriendsStore.getState().outgoingCall;
+            if (!call || call.recipientId !== friendId) return;
+            const friend = useFriendsStore.getState().friends.find(f => f.id === friendId);
+            if (via === 'none') {
+                clearOutgoingCall();
+                toast(`${friend?.name || 'User'} is offline and has no notifications enabled.`);
+                return;
+            }
+            setOutgoingCall({ ...call, via });
+        });
+
+        on('call:unanswered', ({ friendId }: { friendId: string }) => {
+            const call = useFriendsStore.getState().outgoingCall;
+            if (!call || call.recipientId !== friendId) return;
+            clearOutgoingCall();
+            const friend = useFriendsStore.getState().friends.find(f => f.id === friendId);
+            toast(`${friend?.name || 'User'} didn't answer.`);
+        });
+
         on('call:rejected', ({ fromUserId }: { fromUserId: string }) => {
             clearOutgoingCall();
             const friend = useFriendsStore.getState().friends.find(f => f.id === fromUserId);

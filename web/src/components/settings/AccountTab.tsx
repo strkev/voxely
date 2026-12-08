@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { useRouter } from '@/lib/router';
 import { useAuthStore } from '@/store/useAuthStore';
 import { DeleteAccountModal } from '@/components/settings/DeleteAccountModal';
+import { DevicesSection } from '@/components/settings/DevicesSection';
+import { InvitesSection } from '@/components/settings/InvitesSection';
 import { Check, Loader2, Trash2 } from '@/lib/icons';
 
 interface AccountTabProps {
@@ -14,6 +16,8 @@ export function AccountTab({ onClose }: AccountTabProps) {
 
     const [currentPassword, setCurrentPassword] = useState('');
     const [newPassword, setNewPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
+    const [devicesVersion, setDevicesVersion] = useState(0);
     const [profileLoading, setProfileLoading] = useState(false);
     const [profileError, setProfileError] = useState('');
     const [profileSuccess, setProfileSuccess] = useState('');
@@ -28,6 +32,11 @@ export function AccountTab({ onClose }: AccountTabProps) {
         setProfileError('');
         setProfileSuccess('');
 
+        if (newPassword !== confirmPassword) {
+            setProfileError('The new passwords do not match');
+            setProfileLoading(false);
+            return;
+        }
         const body: Record<string, string> = {};
         if (newPassword) body.newPassword = newPassword;
         if (currentPassword) body.currentPassword = currentPassword;
@@ -40,9 +49,11 @@ export function AccountTab({ onClose }: AccountTabProps) {
 
         const result = await updateProfile(body);
         if (result.success) {
-            setProfileSuccess('Password updated successfully');
+            setProfileSuccess('Password changed – all other devices were signed out');
             setCurrentPassword('');
             setNewPassword('');
+            setConfirmPassword('');
+            setDevicesVersion(v => v + 1);
         } else {
             setProfileError(result.error || 'Error');
         }
@@ -87,6 +98,22 @@ export function AccountTab({ onClose }: AccountTabProps) {
                         {newPassword.length > 0 && (
                             <>
                                 <div className="space-y-2">
+                                    <label htmlFor="confirm-password" className="text-[11px] font-bold text-text-muted ml-1">Repeat New Password</label>
+                                    <input
+                                        id="confirm-password"
+                                        type="password"
+                                        autoComplete="new-password"
+                                        value={confirmPassword}
+                                        onChange={(e) => {
+                                            setConfirmPassword(e.currentTarget.value);
+                                            setProfileSuccess('');
+                                            setProfileError('');
+                                        }}
+                                        placeholder="••••••••"
+                                        className="w-full h-12 px-4 rounded-2xl border border-gray-100 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm font-semibold"
+                                    />
+                                </div>
+                                <div className="space-y-2">
                                     <label htmlFor="current-password" className="text-[11px] font-bold text-primary ml-1">Current Password Required</label>
                                     <input
                                         id="current-password"
@@ -106,11 +133,12 @@ export function AccountTab({ onClose }: AccountTabProps) {
                                 <button
                                     type="button"
                                     onClick={handlePasswordUpdate}
-                                    disabled={profileLoading || !currentPassword}
+                                    disabled={profileLoading || !currentPassword || !confirmPassword}
                                     className="w-full h-12 mt-4 rounded-2xl bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-[#E0484D] active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
                                 >
                                     {profileLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Save New Password'}
                                 </button>
+                                <p className="text-[11px] text-text-muted text-center">All other devices will be signed out.</p>
                             </>
                         )}
                     </div>
@@ -122,6 +150,12 @@ export function AccountTab({ onClose }: AccountTabProps) {
                         {profileSuccess && <div className="p-3 bg-green-50 text-green-600 rounded-2xl text-xs text-center flex items-center justify-center gap-2"><Check className="w-4 h-4" />{profileSuccess}</div>}
                     </div>
                 )}
+
+                <div className="h-px bg-gray-50" />
+
+                <DevicesSection refreshKey={devicesVersion} />
+
+                <InvitesSection />
 
                 <div className="h-px bg-gray-50" />
 

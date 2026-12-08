@@ -70,8 +70,11 @@ scripts/               dev.sh, install-tools.sh
 
 | Tabelle | Inhalt |
 |---|---|
-| `users` | Name (eindeutig, ohne Groß-/Kleinschreibung), Argon2id-Hash, Avatarfarbe |
-| `sessions` | SHA-256 des Sitzungstokens, Benutzer, Ablaufzeit |
+| `users` | Name (eindeutig, ohne Groß-/Kleinschreibung), Argon2id-Hash, Avatarfarbe, Einladungsrecht (`can_invite`), eingeladen von (`invited_by`) |
+| `sessions` | SHA-256 des Sitzungstokens, öffentliche ID, grobe Gerätebezeichnung („Safari on iPhone“, keine IP), Benutzer, Ablaufzeit |
+| `invites` | Nutzer-Einladungscodes: Ersteller, Ablauf, eingelöst von/am, widerrufen am |
+| `push_subscriptions` | Web-Push-Abos, an eine Sitzung gebunden (Abmelden löscht das Abo mit) |
+| `server_keys` | beim ersten Start erzeugte Server-Schlüssel (VAPID) |
 | `friendships` | symmetrische Freundschaften (zwei Zeilen) |
 | `friend_requests` | offene Anfragen |
 | `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call`), letzte Aktivität |
@@ -91,7 +94,12 @@ unbenutzt waren, werden stündlich gelöscht.
   WebSockets sofort (Close-Code `4401`); bei `voxely-admin users logout/delete` (eigener Prozess)
   spätestens nach einer Minute.
 * Konto löschen erfordert das Passwort – eine Sitzung allein reicht nicht.
-* Registrierung nur mit Einladungscode, sofern `INVITE_CODES` gesetzt ist.
+* Registrierung nur mit Einladungscode, sofern `INVITE_CODES` gesetzt ist. Zusätzlich gelten
+  Nutzer-Codes (`XXXX-XXXX-XXXX`, ~59 Bit Zufall): einmalig, ablaufend, nur von Nutzern mit
+  `can_invite`. Code verbrauchen, Konto anlegen und Freundschaft eintragen passieren in einer
+  Transaktion (`FOR UPDATE`), ein Code kann also nicht doppelt eingelöst werden.
+* Geräte: Die Einstellungen zeigen alle Sitzungen (ID statt Token-Hash) und erlauben, einzelne
+  oder alle anderen abzumelden; deren WebSockets werden sofort geschlossen.
 
 ## Schutzmaßnahmen
 
@@ -117,13 +125,29 @@ Eine WebSocket-Verbindung pro Tab; Nachrichten sind JSON `{"event": "...", "data
 |---|---|
 | `presence:request-sync`, `presence:set-status` | `friend:online-list`, `friend:online`, `friend:offline`, `friend:status-changed`, `friend:open-rooms-list` |
 | `friend:invite` | `friend:invite-received` |
-| `call:initiate`, `call:response`, `call:terminate` | `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated` |
+| `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered` |
 | `room:join`, `room:leave`, `room:set-open` | `room:joined`, `room:member-joined`, `room:member-left`, `room:open-status`, `room:error` |
 | `e2ee:key`, `e2ee:request-key` | `e2ee:key`, `e2ee:key-requested` |
 
 Der Hub prüft jede Nachricht (Freundschaft, Raummitgliedschaft, Größen) und leitet
 `e2ee:key` nur an das adressierte Mitglied desselben Raums weiter. Er kann den Inhalt nicht
 entschlüsseln.
+
+### Anrufe an Offline-Nutzer und Web Push
+
+Ist der Angerufene offline (oder unsichtbar – dann wird er genauso behandelt, damit der Status
+nicht verraten wird), schickt der Server eine Push-Nachricht an alle seine Geräte mit Abo. Der
+Anruf bleibt bis zu 2 Minuten „klingelnd“ gespeichert; öffnet der Angerufene die App in dieser
+Zeit, bekommt er `call:incoming` beim Verbinden erneut. Danach erhält der Anrufer
+`call:unanswered` und die Benachrichtigung wird durch „Verpasster Anruf“ ersetzt. Ohne Abo
+meldet der Server `via: none` und der Anruf klingelt gar nicht erst.
+
+Push (`internal/push`, nur Standardbibliothek): Nachrichten werden nach RFC 8291 (aes128gcm)
+für das Gerät verschlüsselt und mit VAPID (RFC 8292, ES256) signiert; der Push-Dienst sieht nur
+Chiffretext. Der Server sendet ausschließlich an die bekannten Push-Dienste (FCM, Mozilla,
+Apple, Microsoft) – ein Abo kann ihn nicht in interne Netze schicken (SSRF). Antwortet der
+Dienst 404/410, wird das Abo gelöscht. Push gibt es für Anrufe, Raumeinladungen,
+Freundschaftsanfragen und wenn ein eingeladener Freund sich registriert.
 
 ## Ende-zu-Ende-Verschlüsselung
 
@@ -186,6 +210,9 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/auth/register`, `POST /api/auth/login` | Registrierung / Login (setzt Cookie) |
 | `POST /api/auth/logout` | Sitzung beenden |
 | `GET`, `PATCH`, `DELETE /api/auth/me` | Profil lesen / ändern / Konto löschen (Passwort erforderlich) |
+| `GET /api/auth/devices`, `DELETE /api/auth/devices/{id}`, `POST /api/auth/devices/sign-out-others` | angemeldete Geräte |
+| `GET`, `POST /api/invites`, `DELETE /api/invites/{code}` | eigene Einladungscodes (nur mit Einladungsrecht) |
+| `GET /api/push`, `POST`, `DELETE /api/push/subscription` | VAPID-Schlüssel / Push-Abo dieses Geräts |
 | `GET /api/friends`, `DELETE /api/friends/{friendId}` | Freunde |
 | `POST /api/friends/request`, `GET /api/friends/requests` | Anfrage senden / offene Anfragen |
 | `POST /api/friends/requests/{id}/accept`, `DELETE /api/friends/requests/{id}` | annehmen / ablehnen |
@@ -198,4 +225,4 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 
 `voxely admin …` (auf dem Server über `sudo voxely-admin …`) arbeitet direkt auf der Datenbank und
 ist nicht über das Netz erreichbar: `users list`, `users export`, `users delete`,
-`users logout`, `sessions purge`.
+`users logout`, `sessions purge`, `invites allow|deny|list|revoke`.

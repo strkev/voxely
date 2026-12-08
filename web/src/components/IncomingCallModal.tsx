@@ -8,7 +8,8 @@ import { playSound } from '@/lib/sounds';
 
 export const IncomingCallModal: React.FC = () => {
     const { soundVolume, soundsEnabled } = useSettingsStore();
-    const { incomingCall, outgoingCall, clearOutgoingCall } = useFriendsStore();
+    const { incomingCall, outgoingCall, clearOutgoingCall, friends } = useFriendsStore();
+    const callee = outgoingCall ? friends.find(f => f.id === outgoingCall.recipientId) : undefined;
     const { respondToCall, terminateCall } = useFriends();
 
     // Play ringing sound
@@ -131,9 +132,14 @@ export const IncomingCallModal: React.FC = () => {
                                 </div>
                             </div>
 
-                            <h2 className="text-xl font-bold text-white mb-6 text-center">
-                                Calling...
+                            <h2 className="text-xl font-bold text-white mb-2 text-center">
+                                Calling{callee ? ` ${callee.name}` : ''}...
                             </h2>
+                            <p className="text-sm text-white/60 mb-6 text-center">
+                                {outgoingCall.via === 'push'
+                                    ? 'Offline – a notification was sent to their devices.'
+                                    : '\u00a0'}
+                            </p>
 
                             <button
                                 onClick={() => {

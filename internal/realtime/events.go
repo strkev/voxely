@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
+	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/store"
 	"github.com/strkev/voxely/internal/validate"
 )
@@ -164,6 +166,10 @@ func (h *Hub) onInvite(ctx context.Context, c *Conn, friendID, roomID string) {
 		"fromUserId": c.userID, "fromUserName": fromName,
 		"roomId": roomID, "roomName": name, "participantCount": len(users),
 	})
+	h.NotifyIfOffline(friendID, push.Message{
+		Type: "invite", Title: fromName, Body: "invites you to " + name,
+		Tag: "invite-" + roomID, URL: "/room/" + roomID, TTL: time.Hour,
+	})
 }
 
 func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
@@ -171,30 +177,74 @@ func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
 		return
 	}
 	h.mu.Lock()
-	if len(h.pendingCalls) > 10000 { // bounded; the janitor prunes expired entries
-		h.mu.Unlock()
+	tooMany := len(h.pendingCalls) > 10000 // bounded; expired entries are pruned
+	callerName := c.name
+	h.mu.Unlock()
+	if tooMany {
 		return
 	}
-	h.pendingCalls[c.userID+"|"+friendID] = time.Now().Add(callRingTimeout)
-	h.mu.Unlock()
-	caller, err := h.store.UserByID(ctx, c.userID)
-	if err != nil {
+	key := c.userID + "|" + friendID
+	pc := pendingCall{deadline: time.Now().Add(callRingTimeout), callerName: callerName}
+
+	// How the callee is reached. Invisible users are treated exactly like
+	// offline users, so the caller cannot tell them apart.
+	connected, visible := h.connection(friendID)
+	via := "app"
+	if !visible {
+		var devices int
+		if !connected && h.notifier != nil {
+			devices = h.notifier.Notify(friendID, push.Message{
+				Type: "call", Title: callerName, Body: "Incoming call",
+				Tag: "call-" + c.userID, URL: "/dashboard",
+				TTL: callRingTimeout, Urgency: "high",
+			})
+			pc.pushed = devices > 0
+		} else if connected {
+			// Invisible but here: report what an offline user would get.
+			if subs, err := h.store.PushSubscriptions(ctx, friendID); err == nil {
+				devices = len(subs)
+			}
+		}
+		via = "push"
+		if devices == 0 {
+			via = "none"
+		}
+	}
+	c.emit("call:ringing", map[string]any{"friendId": friendID, "via": via})
+	if via == "none" {
 		return
+	}
+
+	h.mu.Lock()
+	h.pendingCalls[key] = pc
+	h.mu.Unlock()
+	if payload, err := h.incomingCallPayload(ctx, c.userID, friendID); err == nil {
+		h.EmitToUser(friendID, "call:incoming", payload)
+	}
+	time.AfterFunc(callRingTimeout, func() { h.ringTimedOut(c.userID, friendID, pc.deadline) })
+}
+
+// incomingCallPayload describes a ringing call for the callee. If the caller
+// is already in a private call, the callee gets access to it.
+func (h *Hub) incomingCallPayload(ctx context.Context, callerID, calleeID string) (map[string]any, error) {
+	caller, err := h.store.UserByID(ctx, callerID)
+	if err != nil {
+		return nil, err
 	}
 	var roomID any
 	roomName := ""
 	participants := []store.PublicUser{}
-	if lr := h.currentRoom(c.userID); lr != nil {
+	if lr := h.currentRoom(callerID); lr != nil {
 		id, name, kind, users := h.roomSnapshot(lr)
 		roomID, roomName = id, name
 		if kind == "call" {
-			if err := h.store.GrantRoomAccess(ctx, id, friendID); err != nil {
-				return
+			if err := h.store.GrantRoomAccess(ctx, id, calleeID); err != nil {
+				return nil, err
 			}
 		}
 		others := make([]string, 0, len(users))
 		for _, u := range users {
-			if u != c.userID {
+			if u != callerID {
 				others = append(others, u)
 			}
 		}
@@ -204,12 +254,58 @@ func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
 			}
 		}
 	}
-	h.EmitToUser(friendID, "call:incoming", map[string]any{
+	return map[string]any{
 		"caller":       caller.PublicUser,
 		"roomId":       roomID,
 		"roomName":     roomName,
 		"participants": participants,
-	})
+	}, nil
+}
+
+// replayPendingCalls lets a callee who opens the app (e.g. from the push
+// notification) answer a call that is still ringing.
+func (h *Hub) replayPendingCalls(ctx context.Context, c *Conn) {
+	now := time.Now()
+	var callers []string
+	h.mu.Lock()
+	for k, pc := range h.pendingCalls {
+		caller, callee, ok := strings.Cut(k, "|")
+		if ok && callee == c.userID && now.Before(pc.deadline) {
+			callers = append(callers, caller)
+		}
+	}
+	h.mu.Unlock()
+	for _, caller := range callers {
+		if payload, err := h.incomingCallPayload(ctx, caller, c.userID); err == nil {
+			c.emit("call:incoming", payload)
+		}
+	}
+}
+
+// ringTimedOut ends a call nobody answered.
+func (h *Hub) ringTimedOut(callerID, calleeID string, deadline time.Time) {
+	key := callerID + "|" + calleeID
+	h.mu.Lock()
+	pc, ok := h.pendingCalls[key]
+	if !ok || !pc.deadline.Equal(deadline) {
+		h.mu.Unlock()
+		return // answered, declined, cancelled or replaced by a newer call
+	}
+	delete(h.pendingCalls, key)
+	h.mu.Unlock()
+	h.EmitToUser(callerID, "call:unanswered", map[string]any{"friendId": calleeID})
+	h.EmitToUser(calleeID, "call:terminated", map[string]any{"fromUserId": callerID})
+	h.missedCall(calleeID, callerID, pc)
+}
+
+// missedCall replaces the ringing notification on the callee's devices.
+func (h *Hub) missedCall(calleeID, callerID string, pc pendingCall) {
+	if pc.pushed {
+		h.NotifyIfOffline(calleeID, push.Message{
+			Type: "call-ended", Title: pc.callerName, Body: "Missed call",
+			Tag: "call-" + callerID, URL: "/dashboard", TTL: 24 * time.Hour,
+		})
+	}
 }
 
 // takePendingCall consumes a ringing call from caller to callee.
@@ -217,9 +313,9 @@ func (h *Hub) takePendingCall(caller, callee string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	key := caller + "|" + callee
-	deadline, ok := h.pendingCalls[key]
+	pc, ok := h.pendingCalls[key]
 	delete(h.pendingCalls, key)
-	return ok && time.Now().Before(deadline)
+	return ok && time.Now().Before(pc.deadline)
 }
 
 func (h *Hub) onCallResponse(ctx context.Context, c *Conn, callerID string, accepted bool) {
@@ -263,10 +359,14 @@ func (h *Hub) onCallTerminate(ctx context.Context, c *Conn, friendID string) {
 		return
 	}
 	h.mu.Lock()
+	outgoing, wasRinging := h.pendingCalls[c.userID+"|"+friendID]
 	delete(h.pendingCalls, c.userID+"|"+friendID)
 	delete(h.pendingCalls, friendID+"|"+c.userID)
 	h.mu.Unlock()
 	h.EmitToUser(friendID, "call:terminated", map[string]any{"fromUserId": c.userID})
+	if wasRinging {
+		h.missedCall(friendID, c.userID, outgoing)
+	}
 }
 
 // ── Rooms ────────────────────────────────────────────────────────────────────

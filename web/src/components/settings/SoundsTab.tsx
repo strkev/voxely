@@ -4,6 +4,7 @@ import { SettingsToggle } from '@/components/ui/SettingsToggle';
 import { SettingsSlider } from '@/components/ui/SettingsSlider';
 import { SettingsOptionButton } from '@/components/ui/SettingsOptionButton';
 import { Bell, VolumeX, Volume2 } from '@/lib/icons';
+import { NotificationsSection } from '@/components/settings/NotificationsSection';
 
 const SOUND_LABELS: { key: SoundName; label: string }[] = [
     { key: 'join', label: 'Join' },
@@ -24,6 +25,7 @@ export function SoundsTab() {
 
     return (
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8">
+            <NotificationsSection />
             <SettingsToggle
                 label="Enable Interface Sounds"
                 description="Play subtle sounds for UI interactions"
