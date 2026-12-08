@@ -34,7 +34,7 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DOMAIN="" EMAIL="" BINARY="" INVITE_CODE="" OPEN_REGISTRATION=0
-APP_DIR="" OLD_USER="${SUDO_USER:-}" CONTAINER="voxely-postgres" LEGACY_DB="" LEGACY_DB_URL=""
+APP_DIR="" OLD_USER="${SUDO_USER:-}" CONTAINER="voxely-postgres" CONTAINER_SET=0 STARTED_CONTAINER=0 LEGACY_DB="" LEGACY_DB_URL=""
 ASSUME_YES=0 EXPORT_ONLY=0 IMPORT_DIR="" TARGET_DB_URL="" BEHIND_NGINX=0
 
 red() { printf '\033[31m%s\033[0m\n' "$*"; }
@@ -52,7 +52,7 @@ while [ $# -gt 0 ]; do
     --open-registration) OPEN_REGISTRATION=1; shift ;;
     --app-dir) APP_DIR="${2:-}"; shift 2 ;;
     --user) OLD_USER="${2:-}"; shift 2 ;;
-    --container) CONTAINER="${2:-}"; shift 2 ;;
+    --container) CONTAINER="${2:-}"; CONTAINER_SET=1; shift 2 ;;
     --legacy-db) LEGACY_DB="${2:-}"; shift 2 ;;
     --legacy-db-url) LEGACY_DB_URL="${2:-}"; shift 2 ;;
     --export-only) EXPORT_ONLY=1; shift ;;
@@ -108,20 +108,41 @@ do_export() {
   local dir="$1"
   step "Exporting accounts from the old database"
 
+  local old_url=""
+  if [ -n "$APP_DIR" ] && [ -f "$APP_DIR/backend/.env" ]; then
+    old_url=$(env_value "$APP_DIR/backend/.env" DATABASE_URL)
+  fi
+  if [ -z "$LEGACY_DB_URL" ] && [ "$CONTAINER_SET" -eq 0 ] && command -v docker >/dev/null 2>&1 \
+     && ! docker container inspect "$CONTAINER" >/dev/null 2>&1; then
+    # Older installations named the container differently: take the only PostgreSQL container.
+    local found
+    found=$(docker ps -a --format '{{.Names}} {{.Image}}' | awk '$2 ~ /(^|\/)postgres(:|@|$)/ {print $1}')
+    if [ "$(printf '%s\n' "$found" | grep -c .)" -eq 1 ]; then
+      CONTAINER=$found
+      green "using PostgreSQL container '$CONTAINER'"
+    elif [ -n "$found" ]; then
+      die "several PostgreSQL containers found ($(echo "$found" | tr '\n' ' ')) – choose one with --container NAME"
+    fi
+  fi
   if [ -z "$LEGACY_DB_URL" ] && ! docker container inspect "$CONTAINER" >/dev/null 2>&1; then
     # No container: fall back to DATABASE_URL from the old backend/.env.
-    if [ -n "$APP_DIR" ] && [ -f "$APP_DIR/backend/.env" ]; then
-      LEGACY_DB_URL=$(env_value "$APP_DIR/backend/.env" DATABASE_URL)
-    fi
+    LEGACY_DB_URL=$old_url
     [ -n "$LEGACY_DB_URL" ] || die "container '$CONTAINER' not found – pass --container, --legacy-db-url or --app-dir"
+    green "using DATABASE_URL from $APP_DIR/backend/.env"
+  fi
+  # In a container, use the database name the old app used (DATABASE_URL path).
+  if [ -z "$LEGACY_DB_URL" ] && [ -z "$LEGACY_DB" ] && [ -n "$old_url" ]; then
+    LEGACY_DB=$(printf '%s' "$old_url" | sed -nE 's#^[a-z]+://[^/]*/([^?]+).*#\1#p')
   fi
   if [ -n "$LEGACY_DB_URL" ]; then
     # Prisma's ?schema=public is not understood by libpq.
     LEGACY_DB_URL=$(printf '%s' "$LEGACY_DB_URL" | sed -E 's/[?&]schema=[^&]*//; s/\?$//; s/\?&/?/')
     command -v psql >/dev/null || { apt-get install -y -qq postgresql-client >/dev/null || die "psql missing"; }
   else
-    [ "$(docker container inspect -f '{{.State.Running}}' "$CONTAINER")" = true ] \
-      || docker start "$CONTAINER" >/dev/null
+    if [ "$(docker container inspect -f '{{.State.Running}}' "$CONTAINER")" != true ]; then
+      docker start "$CONTAINER" >/dev/null
+      STARTED_CONTAINER=1
+    fi
     for _ in $(seq 1 20); do
       docker exec "$CONTAINER" sh -c 'pg_isready -q -U "$POSTGRES_USER"' && break
       sleep 1
@@ -137,8 +158,17 @@ do_export() {
     }
   fi
 
-  legacy_psql 'SELECT 1 FROM "User" LIMIT 1' >/dev/null 2>&1 \
-    || die "table \"User\" not found in the old database – wrong database? (--legacy-db NAME)"
+  local err
+  if ! err=$(legacy_psql 'SELECT 1 FROM "User" LIMIT 1' 2>&1 >/dev/null); then
+    red "${err:-no output}" >&2
+    if [ -n "$LEGACY_DB_URL" ]; then
+      red "Connecting to the old database ($(printf '%s' "$LEGACY_DB_URL" | sed -E 's#//[^@/]*@#//***@#')) failed." >&2
+      red "Is it running? Containers on this server:" >&2
+      docker ps -a --format '  {{.Names}}  {{.Image}}  {{.Status}}' >&2 2>/dev/null || true
+      die "start the old database, or pass --container NAME / --legacy-db-url URL"
+    fi
+    die "cannot read table \"User\" in container '$CONTAINER'${LEGACY_DB:+, database '$LEGACY_DB'} – wrong database? (--legacy-db NAME)"
+  fi
 
   install -d -m 0700 "$dir"
   legacy_dump | gzip -9 > "$dir/legacy-full-backup.sql.gz"
@@ -259,6 +289,7 @@ EXPORT_DIR="/root/voxely-migration-$(date +%Y%m%d-%H%M%S)"
 
 if [ "$EXPORT_ONLY" -eq 1 ]; then
   do_export "$EXPORT_DIR"
+  if [ "$STARTED_CONTAINER" -eq 1 ]; then docker stop "$CONTAINER" >/dev/null; fi
   echo "Dry run done. The old installation is untouched."
   exit 0
 fi
@@ -291,6 +322,16 @@ $EXPORT_DIR. Fix the problem, then run:
   sudo ./deploy/migrate-from-legacy.sh --import $EXPORT_DIR"' ERR
 
 step "Removing the old installation"
+case "$CONTAINER" in
+  voxely-postgres|voxely-redis|voxely-livekit) ;; # removed by cleanup-legacy.sh
+  *)
+    # Not created by the known old setup: stop it (frees port 5432), but keep its data.
+    if [ -z "$LEGACY_DB_URL" ] && docker container inspect "$CONTAINER" >/dev/null 2>&1; then
+      docker stop "$CONTAINER" >/dev/null
+      docker update --restart=no "$CONTAINER" >/dev/null
+      green "stopped old database container '$CONTAINER' (kept; remove later: docker rm $CONTAINER)"
+    fi ;;
+esac
 cleanup_args=(--yes)
 [ -n "$APP_DIR" ] && cleanup_args+=(--app-dir "$APP_DIR")
 [ -n "$OLD_USER" ] && cleanup_args+=(--user "$OLD_USER")
