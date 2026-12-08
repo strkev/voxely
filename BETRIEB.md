@@ -1,0 +1,295 @@
+# Voxely – Betrieb und Wartung
+
+Befehle für den laufenden Server. Einrichtung und Umzug stehen in der [README](./README.md).
+Alle Befehle als root bzw. mit `sudo` auf dem Server.
+
+## Überblick: was wo liegt
+
+| Was | Wo |
+|---|---|
+| Programm | `/usr/local/bin/voxely` (vorherige Version nach einem Update: `voxely.prev`) |
+| LiveKit | `/usr/local/bin/livekit-server` |
+| Konfiguration | `/etc/voxely/voxely.env`, `/etc/livekit/livekit.yaml` (enthalten Secrets) |
+| Dienste | `voxely`, `livekit` (systemd) |
+| Datenbank | PostgreSQL lokal, Datenbank und Rolle `voxely` (nur Unix-Socket) |
+| Zertifikat | ohne nginx: `/var/lib/voxely/acme` (automatisch) · hinter nginx: certbot |
+| nginx-Site (nur hinter nginx) | `/etc/nginx/sites-available/voxely` |
+| Werkzeuge | `voxely-admin` (Benutzer), `voxely-update` (Updates) |
+
+In der Datenbank liegen nur Konten, Freundschaften, Anfragen und Sitzungen. Chat und Medien
+werden nie gespeichert.
+
+---
+
+## Status und Logs
+
+```bash
+systemctl status voxely livekit
+```
+```bash
+journalctl -u voxely -f
+```
+```bash
+journalctl -u livekit -f
+```
+```bash
+journalctl -u voxely --since "1 hour ago"
+```
+```bash
+voxely healthcheck && echo OK
+```
+```bash
+voxely version
+```
+
+---
+
+## Herunterfahren, deaktivieren, wieder starten
+
+| Aufgabe | Befehl |
+|---|---|
+| Anhalten (startet nach Neustart des Servers wieder) | `sudo systemctl stop voxely livekit` |
+| Starten | `sudo systemctl start livekit voxely` |
+| Neu starten (z. B. nach Änderung der `voxely.env`) | `sudo systemctl restart voxely` |
+| **Deaktivieren** (bleibt aus, auch nach Neustart) | `sudo systemctl disable --now voxely livekit` |
+| **Nach Deaktivierung wieder einschalten** | `sudo systemctl enable --now livekit voxely` |
+
+Hinter nginx zeigt die Domain bei angehaltenem Voxely „502 Bad Gateway“. Die anderen Seiten
+laufen normal weiter. Soll nginx die Domain währenddessen gar nicht ausliefern:
+
+```bash
+sudo rm /etc/nginx/sites-enabled/voxely && sudo systemctl reload nginx
+```
+
+Wieder einschalten:
+
+```bash
+sudo ln -s /etc/nginx/sites-available/voxely /etc/nginx/sites-enabled/voxely && sudo nginx -t && sudo systemctl reload nginx
+```
+
+---
+
+## Updates
+
+### Voxely (der normale Fall)
+
+Neues Release herunterladen (Version anpassen), prüfen und einspielen. `voxely-update` macht
+vorher eine Kopie, startet neu, prüft den Healthcheck und rollt bei einem Fehler automatisch
+zurück. Datenbank-Migrationen laufen beim Start von selbst.
+
+```bash
+V=v2.0.1; mkdir -p ~/voxely-$V && cd ~/voxely-$V
+```
+```bash
+for f in voxely-linux-amd64 voxely-deploy.tar.gz SHA256SUMS; do curl -fLO "https://github.com/strkev/voxely/releases/download/$V/$f"; done
+```
+```bash
+sha256sum -c --ignore-missing SHA256SUMS && tar -xzf voxely-deploy.tar.gz && chmod +x voxely-linux-amd64
+```
+```bash
+sudo voxely-update --binary ./voxely-linux-amd64
+```
+
+Releases: https://github.com/strkev/voxely/releases
+
+### Manuell zur vorherigen Version zurück
+
+```bash
+sudo mv /usr/local/bin/voxely.prev /usr/local/bin/voxely && sudo systemctl restart voxely
+```
+
+### LiveKit, Skripte und Dienste aktualisieren
+
+Ändert ein Release die LiveKit-Version (`deploy/versions.env`) oder die systemd-Units, das
+Setup aus dem entpackten Release noch einmal ausführen. Es ist idempotent: Konfiguration,
+Secrets, Einladungscodes und Datenbank bleiben erhalten.
+
+```bash
+sudo ./deploy/setup-server.sh --domain DEINE.DOMAIN --email DEINE@MAIL --binary ./voxely-linux-amd64
+```
+
+### Betriebssystem
+
+```bash
+sudo apt update && sudo apt upgrade
+```
+
+Nach einem Neustart des Servers starten PostgreSQL, LiveKit, Voxely (und nginx) automatisch.
+
+---
+
+## Backup
+
+### Einmalig
+
+```bash
+sudo -u postgres pg_dump -Fc voxely > voxely-$(date +%F).dump
+```
+
+Die Konfiguration (enthält die LiveKit-Secrets, sicher aufbewahren):
+
+```bash
+sudo tar -czf voxely-config-$(date +%F).tar.gz /etc/voxely /etc/livekit $( [ -f /etc/nginx/sites-available/voxely ] && echo /etc/nginx/sites-available/voxely )
+```
+
+Backups gehören zusätzlich auf einen anderen Rechner, z. B. vom eigenen Rechner aus:
+
+```bash
+scp root@DEIN-SERVER:~/voxely-*.dump .
+```
+
+### Automatisch jede Nacht (14 Tage aufbewahren)
+
+```bash
+sudo install -d -m 0700 -o postgres -g postgres /var/backups/voxely
+```
+```bash
+echo "30 3 * * * postgres pg_dump -Fc voxely > /var/backups/voxely/voxely-\$(date +\%F).dump && find /var/backups/voxely -name '*.dump' -mtime +14 -delete" | sudo tee /etc/cron.d/voxely-backup
+```
+
+Prüfen am nächsten Tag: `sudo ls -l /var/backups/voxely`
+
+### Wiederherstellen
+
+Ersetzt die aktuelle Datenbank vollständig durch das Backup:
+
+```bash
+sudo systemctl stop voxely
+```
+```bash
+sudo -u postgres dropdb voxely && sudo -u postgres createdb -O voxely voxely
+```
+```bash
+sudo -u postgres pg_restore --no-owner --role=voxely -d voxely < voxely-DATUM.dump
+```
+```bash
+sudo systemctl start voxely
+```
+
+---
+
+## Benutzer verwalten
+
+| Aufgabe | Befehl |
+|---|---|
+| Benutzer auflisten | `sudo voxely-admin users list` |
+| Datenauskunft (DSGVO Art. 15) | `sudo voxely-admin users export <name> export.json` |
+| Benutzer löschen (DSGVO Art. 17) | `sudo voxely-admin users delete <name>` |
+| Alle Sitzungen eines Benutzers beenden | `sudo voxely-admin users logout <name>` |
+| Abgelaufene Sitzungen aufräumen | `sudo voxely-admin sessions purge` |
+
+**Einladungscodes ändern:** in `/etc/voxely/voxely.env` die Zeile `INVITE_CODES=` anpassen
+(kommagetrennt, leer = offene Registrierung), dann `sudo systemctl restart voxely`.
+
+---
+
+## Zertifikat
+
+* **Ohne nginx:** Voxely erneuert das Zertifikat selbst, nichts zu tun.
+* **Hinter nginx:** certbot erneuert über `certbot.timer`. Prüfen:
+
+```bash
+sudo certbot certificates
+```
+```bash
+sudo certbot renew --dry-run
+```
+
+---
+
+## Firewall
+
+```bash
+sudo ufw status verbose
+```
+
+Voxely braucht: 80/tcp, 443/tcp, 7881/tcp, 50000–60000/udp (plus SSH).
+Kommt bei Anrufen kein Bild/Ton zustande, zuerst prüfen, ob die UDP-Ports offen sind
+(auch in einer Firewall des Hosters).
+
+---
+
+## Voxely komplett entfernen
+
+**Löscht alle Konten unwiderruflich.** Vorher ein Backup machen (siehe oben).
+
+```bash
+sudo systemctl disable --now voxely livekit
+```
+```bash
+sudo rm -f /etc/systemd/system/voxely.service /etc/systemd/system/livekit.service && sudo systemctl daemon-reload
+```
+```bash
+sudo rm -f /usr/local/bin/voxely /usr/local/bin/voxely.prev /usr/local/bin/voxely-admin /usr/local/sbin/voxely-update /usr/local/bin/livekit-server
+```
+```bash
+sudo rm -rf /etc/voxely /etc/livekit /var/lib/voxely /etc/cron.d/voxely-backup
+```
+```bash
+sudo -u postgres dropdb voxely && sudo -u postgres dropuser voxely
+```
+```bash
+sudo userdel voxely; sudo userdel livekit
+```
+```bash
+sudo ufw delete allow 7881/tcp; sudo ufw delete allow 50000:60000/udp
+```
+
+Nur hinter nginx zusätzlich (Domain anpassen; die anderen Seiten bleiben):
+
+```bash
+sudo rm -f /etc/nginx/sites-enabled/voxely /etc/nginx/sites-available/voxely && sudo nginx -t && sudo systemctl reload nginx
+```
+```bash
+sudo certbot delete --cert-name DEINE.DOMAIN
+```
+
+Ohne nginx werden 80/443 nicht mehr gebraucht: `sudo ufw delete allow 80/tcp; sudo ufw delete allow 443/tcp`.
+PostgreSQL selbst nur entfernen, wenn nichts anderes es nutzt: `sudo apt purge postgresql`.
+
+---
+
+## Reste der alten Version (nach dem Umzug)
+
+Erst löschen, wenn die neue Version ein paar Tage problemlos läuft.
+
+```bash
+sudo rm -rf /root/voxely-migration-*
+```
+
+Alter Datenbank-Container (Name ggf. anpassen, `docker ps -a` zeigt ihn) samt Volume:
+
+```bash
+docker inspect dc-postgres --format '{{range .Mounts}}{{.Name}} {{end}}'
+```
+```bash
+docker rm dc-postgres
+```
+```bash
+docker volume rm NAME-AUS-DEM-ERSTEN-BEFEHL
+```
+
+pm2 wird nicht mehr gebraucht, wenn sonst keine Node-App darüber läuft:
+
+```bash
+pm2 list
+```
+```bash
+sudo npm uninstall -g pm2
+```
+
+---
+
+## Abhängigkeiten
+
+Bewusst wenige, alle in fester Version:
+
+| Bereich | Abhängigkeiten |
+|---|---|
+| Server (Go) | 3 direkte Module: `pgx` (PostgreSQL), `coder/websocket`, `golang.org/x/crypto`; dazu 6 indirekte aus denselben Projekten bzw. dem Go-Team |
+| Frontend (im Repo, Prüfsummen in `web/vendor/CHECKSUMS`) | 5 Pakete: `preact`, `livekit-client`, `@livekit/track-processors`, `@mediapipe/tasks-vision`, `@shiguredo/rnnoise-wasm` |
+| Auf dem Server | PostgreSQL (Debian/Ubuntu-Paket), LiveKit (Version + SHA-256 in `deploy/versions.env`); hinter nginx zusätzlich nginx + certbot |
+| Nur zum Bauen (CI) | Go, esbuild, Tailwind CSS, TypeScript (Typprüfung), staticcheck, govulncheck |
+
+Go-Module und GitHub Actions prüft Dependabot (nur Pull Requests, kein Auto-Merge).
+Frontend-Pakete und LiveKit werden von Hand aktualisiert (siehe README, „Frontend-Abhängigkeiten“).

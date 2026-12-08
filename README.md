@@ -7,7 +7,8 @@ Voxely ist **ein einzelnes Go-Programm** (API, Echtzeit-Hub, Frontend, automatis
 das neben PostgreSQL und einem eigenen LiveKit-Server auf demselben Host läuft.
 Kein Node.js, kein Docker, kein nginx und kein Redis im Betrieb.
 
-Architektur, Protokolle und Sicherheitsmodell: [ARCHITECTURE.md](./ARCHITECTURE.md)
+Architektur, Protokolle und Sicherheitsmodell: [ARCHITECTURE.md](./ARCHITECTURE.md) ·
+Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
 
 ---
 
@@ -124,19 +125,17 @@ Registrierung mit `--open-registration`).
 
 ### Betrieb
 
+Alle Befehle für Wartung und Betrieb – Status, Logs, Herunterfahren/Deaktivieren/Starten,
+Updates, Backup und Wiederherstellung, Benutzerverwaltung, komplettes Entfernen – stehen in
+**[BETRIEB.md](./BETRIEB.md)**. Die wichtigsten:
+
 | Aufgabe | Befehl |
 |---|---|
 | Status | `systemctl status voxely livekit` |
 | Logs | `journalctl -u voxely -f` |
-| Neustart nach Konfig-Änderung | `sudo systemctl restart voxely` |
 | Update (mit Healthcheck + automatischem Rollback) | `sudo voxely-update --binary ./voxely-linux-amd64` |
 | Benutzer auflisten | `sudo voxely-admin users list` |
-| DSGVO-Auskunft (Art. 15) | `sudo voxely-admin users export <name> export.json` |
-| Benutzer löschen (Art. 17) | `sudo voxely-admin users delete <name>` |
-| Alle Sitzungen eines Benutzers beenden | `sudo voxely-admin users logout <name>` |
-| Datenbank-Backup | `sudo -u postgres pg_dump voxely > voxely.sql` |
-
-Datenbank-Migrationen laufen beim Start automatisch.
+| Datenbank-Backup | `sudo -u postgres pg_dump -Fc voxely > voxely-$(date +%F).dump` |
 
 ### Automatisches Deployment (optional)
 
