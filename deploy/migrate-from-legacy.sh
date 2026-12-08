@@ -116,7 +116,7 @@ do_export() {
     LEGACY_DB_URL=$(printf '%s' "$LEGACY_DB_URL" | sed -E 's/[?&]schema=[^&]*//; s/\?$//; s/\?&/?/')
     command -v psql >/dev/null || { apt-get install -y -qq postgresql-client >/dev/null || die "psql missing"; }
   else
-    docker container inspect -f '{{.State.Running}}' "$CONTAINER" | grep -qx true \
+    [ "$(docker container inspect -f '{{.State.Running}}' "$CONTAINER")" = true ] \
       || docker start "$CONTAINER" >/dev/null
     for _ in $(seq 1 20); do
       docker exec "$CONTAINER" sh -c 'pg_isready -q -U "$POSTGRES_USER"' && break

@@ -10,7 +10,7 @@ func TestUsername(t *testing.T) {
 			t.Errorf("Username(%q) = %q,%v want %q", in, got, valid, want)
 		}
 	}
-	for _, in := range []string{"a", "", "a  b", "<script>", "x‮", "name;drop", "abcdefghijklmnopqrstuvwxyz1234567"} {
+	for _, in := range []string{"a", "", "a  b", "<script>", "x\u202e", "name;drop", "abcdefghijklmnopqrstuvwxyz1234567"} {
 		if _, valid := Username(in); valid {
 			t.Errorf("Username(%q) should be invalid", in)
 		}

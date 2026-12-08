@@ -184,13 +184,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 // ── Authentication ───────────────────────────────────────────────────────────
 
-type ctxKey int
-
-const (
-	ctxUser ctxKey = iota
-	ctxSession
-)
-
 func (s *Server) cookieName() string {
 	if s.cfg.IsProduction() {
 		// __Host- prefix: Secure, Path=/, no Domain – cannot be set by subdomains.

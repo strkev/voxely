@@ -25,7 +25,8 @@ func TestLimiter(t *testing.T) {
 		t.Fatal("refill did not happen")
 	}
 	l.Reset("a")
-	if !l.Allow("a") || !l.Allow("a") {
+	first, second := l.Allow("a"), l.Allow("a")
+	if !first || !second {
 		t.Fatal("reset did not restore burst")
 	}
 }

@@ -67,7 +67,7 @@ fi
 [ -n "$BINARY" ] && [ -f "$BINARY" ] || die "Voxely binary not found – pass --binary (build with 'make release' or download a GitHub release)"
 
 for port in 80 443; do
-  if ss -ltnH "sport = :$port" 2>/dev/null | grep -q .; then
+  if [ -n "$(ss -ltnH "sport = :$port" 2>/dev/null)" ]; then
     owner=$(ss -ltnpH "sport = :$port" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | head -n1)
     [ "$owner" = "voxely" ] || die "port $port is in use by '${owner:-unknown}' – run deploy/cleanup-legacy.sh first"
   fi
@@ -90,9 +90,9 @@ done
 
 # ── PostgreSQL ───────────────────────────────────────────────────────────────
 step "Configuring PostgreSQL (peer authentication over the local socket)"
-runuser -u postgres -- psql -qtAc "SELECT 1 FROM pg_roles WHERE rolname='voxely'" | grep -q 1 \
+[ "$(runuser -u postgres -- psql -qtAc "SELECT 1 FROM pg_roles WHERE rolname='voxely'")" = 1 ] \
   || runuser -u postgres -- psql -qc "CREATE ROLE voxely LOGIN"
-runuser -u postgres -- psql -qtAc "SELECT 1 FROM pg_database WHERE datname='voxely'" | grep -q 1 \
+[ "$(runuser -u postgres -- psql -qtAc "SELECT 1 FROM pg_database WHERE datname='voxely'")" = 1 ] \
   || runuser -u postgres -- psql -qc "CREATE DATABASE voxely OWNER voxely"
 # PostgreSQL must not listen on the network.
 PGCONF=$(runuser -u postgres -- psql -qtAc "SHOW config_file")
@@ -104,7 +104,7 @@ DATABASE_URL="postgres:///voxely?host=/var/run/postgresql"
 
 # ── LiveKit ──────────────────────────────────────────────────────────────────
 step "Installing LiveKit $LIVEKIT_VERSION"
-if ! /usr/local/bin/livekit-server --version 2>/dev/null | grep -q "$LIVEKIT_VERSION"; then
+if [[ "$(/usr/local/bin/livekit-server --version 2>/dev/null)" != *"$LIVEKIT_VERSION"* ]]; then
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
   url="https://github.com/livekit/livekit/releases/download/v${LIVEKIT_VERSION}/livekit_${LIVEKIT_VERSION}_linux_${ARCH}.tar.gz"

@@ -143,7 +143,7 @@ if [ -n "$APP_DIR" ]; then
 fi
 
 for port in 80 443; do
-  if ss -ltnH "sport = :$port" 2>/dev/null | grep -q .; then
+  if [ -n "$(ss -ltnH "sport = :$port" 2>/dev/null)" ]; then
     echo "warning: port $port is still in use:" >&2
     ss -ltnpH "sport = :$port" >&2
   fi

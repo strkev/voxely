@@ -36,6 +36,8 @@ cp -R public/. "$OUT/"
 cp index.html "$OUT/index.html"
 cp vendor/pkgs/livekit-client/dist/livekit-client.e2ee.worker.mjs "$OUT$WORKER_PATH"
 
+# Literal quotes in --define values are intended (esbuild expects JS string literals).
+# shellcheck disable=SC2089
 COMMON="src/main.tsx --bundle --splitting --format=esm --platform=browser --target=es2022
   --outdir=$OUT/assets --entry-names=app --chunk-names=chunk-[hash] --asset-names=asset-[hash]
   --jsx=automatic --jsx-import-source=preact --tsconfig=tsconfig.json
@@ -48,7 +50,7 @@ export NODE_PATH="$PWD/vendor/pkgs"
 
 case "$MODE" in
   prod|production)
-    # shellcheck disable=SC2086
+    # shellcheck disable=SC2086,SC2090
     "$ESBUILD" $COMMON --minify --define:process.env.NODE_ENV=\"production\"
     "$TAILWIND" -i src/styles/app.css -o "$OUT/assets/app.css" --minify
     # Pre-compress text/wasm assets once at build time; the server sends the .gz
@@ -61,7 +63,7 @@ case "$MODE" in
     done
     ;;
   dev)
-    # shellcheck disable=SC2086
+    # shellcheck disable=SC2086,SC2090
     "$ESBUILD" $COMMON --sourcemap --define:process.env.NODE_ENV=\"development\"
     "$TAILWIND" -i src/styles/app.css -o "$OUT/assets/app.css"
     ;;
@@ -69,7 +71,7 @@ case "$MODE" in
     "$TAILWIND" -i src/styles/app.css -o "$OUT/assets/app.css" --watch=always &
     TW=$!
     trap 'kill $TW 2>/dev/null' EXIT INT TERM
-    # shellcheck disable=SC2086
+    # shellcheck disable=SC2086,SC2090
     "$ESBUILD" $COMMON --sourcemap --define:process.env.NODE_ENV=\"development\" --watch=forever
     ;;
   *)
