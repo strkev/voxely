@@ -37,6 +37,8 @@ ecosystem.config.cjs
 # ── Build artifacts ───────────────────────────────
 dist/
 !web/dist/
+# vendored third-party packages ship their code in dist/ – must be committed
+!web/vendor/pkgs/**/dist/
 web/dist/*
 !web/dist/.keep
 .next/
