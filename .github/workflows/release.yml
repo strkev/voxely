@@ -1,0 +1,53 @@
+name: Release
+
+# Push a tag like v2.0.0 to build signed (attested) Linux binaries and a
+# GitHub release containing everything deploy/setup-server.sh needs.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write      # create the release
+      id-token: write      # sigstore attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install pinned build tools
+        run: ./scripts/install-tools.sh && echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          make release VERSION="$VERSION"
+          tar -czf bin/voxely-deploy.tar.gz deploy README.md
+          cd bin && sha256sum voxely-linux-amd64 voxely-linux-arm64 voxely-deploy.tar.gz > SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            bin/voxely-linux-amd64
+            bin/voxely-linux-arm64
+            bin/voxely-deploy.tar.gz
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Voxely $TAG" --generate-notes \
+            bin/voxely-linux-amd64 bin/voxely-linux-arm64 bin/voxely-deploy.tar.gz bin/SHA256SUMS

@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "allowJs": false,
+    "paths": {
+      "@/*": ["./src/*"],
+      "react": ["./vendor/pkgs/preact/compat/"],
+      "react-dom": ["./vendor/pkgs/preact/compat/"],
+      "react/jsx-runtime": ["./vendor/pkgs/preact/jsx-runtime/"],
+      "*": ["./vendor/pkgs/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx"]
+}

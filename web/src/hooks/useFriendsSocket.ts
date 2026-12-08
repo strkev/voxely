@@ -1,0 +1,189 @@
+import { useEffect, useCallback } from 'react';
+import { realtime } from '@/lib/realtime';
+import { useFriendsStore, UserStatus, RoomInvitation, Friend, FriendRequestIncoming, OpenRoom, IncomingCall } from '@/store/useFriendsStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useRouter } from '@/lib/router';
+import { toast } from '@/lib/toast';
+import { useUIStore } from '@/store/useUIStore';
+
+/**
+ * Connects to the Go realtime hub (`/ws`) for presence, friend and call events.
+ * Authentication is the session cookie; the hook is active while a user is
+ * signed in. Mounted once at app level (FriendsProvider).
+ *
+ * Listens for friend:* (online, offline, online-list, status-changed,
+ * invite-received, open-rooms-list, request-received/accepted/declined,
+ * removed, profile-updated), room:open-status and call:* events.
+ */
+export function useFriendsSocket(userId: string | null) {
+    const {
+        setOnlineList,
+        setUserOnline,
+        setUserOffline,
+        setUserStatus,
+        setMyStatus,
+        setInvitation,
+        setOpenRooms,
+        addIncomingRequest,
+        removeIncomingRequest,
+        removeOutgoingRequest,
+        addFriend,
+        removeFriendById,
+        updateFriendProfile,
+        fetchFriends,
+        fetchRequests,
+        setIncomingCall,
+        clearIncomingCall,
+        setOutgoingCall,
+        clearOutgoingCall,
+    } = useFriendsStore();
+    const router = useRouter();
+
+    useEffect(() => {
+        if (!userId) return;
+
+        // 1. Initial data fetch – the list appears even while the socket connects.
+        fetchFriends();
+        fetchRequests();
+
+        const socket = realtime;
+        const offs: (() => void)[] = [];
+        const on = (event: string, fn: (data: any) => void) => offs.push(socket.on(event, fn)); // eslint-disable-line @typescript-eslint/no-explicit-any
+        socket.connect();
+
+        // 2. Re-fetch data on reconnect to ensure sync
+        on('reconnect', () => {
+            fetchFriends();
+            fetchRequests();
+            // Request fresh presence data from server after reconnect
+            socket.emit('presence:request-sync');
+        });
+
+        on('friend:online-list', ({ users }: { users: { id: string; status: string }[] }) => {
+            setOnlineList(users);
+        });
+
+        on('friend:online', ({ userId, status }: { userId: string; status?: string }) => {
+            setUserOnline(userId, (status as UserStatus) ?? 'online');
+        });
+
+        on('friend:offline', ({ userId }: { userId: string }) => {
+            setUserOffline(userId);
+        });
+
+        on('friend:status-changed', ({ userId, status }: { userId: string; status: string }) => {
+            // Check if this is our own status update
+            const myUserId = useAuthStore.getState().user?.id;
+            if (userId === myUserId) {
+                setMyStatus(status as UserStatus);
+            } else {
+                setUserStatus(userId, status as UserStatus);
+            }
+        });
+
+        on('friend:invite-received', (data: Omit<RoomInvitation, 'receivedAt'>) => {
+            setInvitation({ ...data, receivedAt: Date.now() });
+        });
+
+        on('friend:open-rooms-list', (rooms: OpenRoom[]) => {
+            setOpenRooms(rooms);
+        });
+
+        on('room:open-status', ({ isOpen }: { isOpen: boolean }) => {
+            useUIStore.getState().setIsRoomOpen(isOpen);
+        });
+
+        on('friend:request-received', (data: FriendRequestIncoming) => {
+            addIncomingRequest(data);
+        });
+
+        on('friend:request-accepted', (data: { requestId: string; friend: Friend }) => {
+            removeOutgoingRequest(data.requestId);
+            addFriend(data.friend);
+        });
+
+        on('friend:request-declined', ({ requestId }: { requestId: string }) => {
+            removeIncomingRequest(requestId);
+            removeOutgoingRequest(requestId);
+        });
+
+        on('friend:removed', ({ userId }: { userId: string }) => {
+            removeFriendById(userId);
+        });
+
+        on('friend:profile-updated', (data: { userId: string } & Partial<Friend>) => {
+            const { userId, ...updates } = data;
+            updateFriendProfile(userId, updates);
+        });
+
+        // --- Direct Call Events ---
+        on('call:incoming', (call: IncomingCall) => {
+            setIncomingCall(call);
+        });
+
+        on('call:accepted', ({ roomId }: { roomId: string }) => {
+            // Only follow an accept for a call this tab placed or answered.
+            const { incomingCall, outgoingCall } = useFriendsStore.getState();
+            if (!incomingCall && !outgoingCall) return;
+            if (typeof roomId !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(roomId)) return;
+            clearIncomingCall();
+            clearOutgoingCall();
+            router.push(`/room/${roomId}`);
+        });
+
+        on('call:rejected', ({ fromUserId }: { fromUserId: string }) => {
+            clearOutgoingCall();
+            const friend = useFriendsStore.getState().friends.find(f => f.id === fromUserId);
+            toast.error(`${friend?.name || 'User'} declined the call.`);
+        });
+
+        on('call:terminated', ({ fromUserId }: { fromUserId: string }) => {
+            clearIncomingCall();
+            const friend = useFriendsStore.getState().friends.find(f => f.id === fromUserId);
+            toast(`${friend?.name || 'User'} ended the call.`);
+        });
+
+        return () => {
+            offs.forEach(off => off());
+            socket.disconnect();
+            useFriendsStore.getState().reset();
+        };
+    }, [userId, setOnlineList, setUserOnline, setUserOffline, setUserStatus, setMyStatus, setInvitation, setOpenRooms, addIncomingRequest, removeIncomingRequest, removeOutgoingRequest, addFriend, removeFriendById, updateFriendProfile, fetchFriends, fetchRequests, setIncomingCall, clearIncomingCall, setOutgoingCall, clearOutgoingCall, router]);
+
+    const sendRoomInvite = useCallback((friendId: string, roomId: string) => {
+        realtime.emit('friend:invite', { friendId, roomId });
+    }, []);
+
+    const toggleRoomOpen = useCallback((roomId: string, isOpen: boolean) => {
+        realtime.emit('room:set-open', { roomId, isOpen });
+    }, []);
+
+    const initiateCall = useCallback((friendId: string) => {
+        setOutgoingCall({ recipientId: friendId, roomId: null });
+        realtime.emit('call:initiate', { friendId });
+    }, [setOutgoingCall]);
+
+    const respondToCall = useCallback((callerId: string, accepted: boolean) => {
+        realtime.emit('call:response', { callerId, accepted });
+        if (!accepted) clearIncomingCall();
+    }, [clearIncomingCall]);
+
+    const terminateCall = useCallback((friendId: string) => {
+        realtime.emit('call:terminate', { friendId });
+        clearOutgoingCall();
+        clearIncomingCall();
+    }, [clearOutgoingCall, clearIncomingCall]);
+
+    const setStatus = useCallback((status: UserStatus) => {
+        realtime.emit('presence:set-status', { status });
+    }, []);
+
+    return {
+        sendRoomInvite,
+        toggleRoomOpen,
+        initiateCall,
+        respondToCall,
+        terminateCall,
+        setStatus
+    };
+}

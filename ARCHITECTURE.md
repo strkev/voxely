@@ -1,256 +1,201 @@
-# Architecture Overview
+# Architektur
 
-**Voxely** – eine sichere, Echtzeit-Voice/Video/Chat-Plattform mit minimalistischem UI.
+**Voxely** – sichere Audio/Video/Chat-Plattform. Ein Go-Binary, PostgreSQL und ein eigener
+LiveKit-Server auf demselben Host.
 
 ---
 
-## High-Level-Architektur
+## Überblick
 
 ```
-┌──────────────────────┐         ┌──────────────────────┐
-│      Frontend        │◄───────►│      Backend         │
-│   (Next.js App)      │  REST   │   (Express API)      │
-│   Port 3000          │  + WS   │   Port 4000          │
-└──────────┬───────────┘         └──────────┬───────────┘
-           │                                │
-           │  WebRTC (Audio/Video)          │  SQL
-           ▼                                ▼
-┌──────────────────────┐         ┌──────────────────────┐
-│   LiveKit Server     │         │    PostgreSQL         │
-│   Port 7880          │         │    Port 5432          │
-└──────────────────────┘         └──────────────────────┘
-                                            │
-                                 ┌──────────┴───────────┐
-                                 │       Redis          │
-                                 │    Port 6379         │
-                                 └──────────────────────┘
+                 Internet
+                    │
+   80/443 (HTTPS)   │            7881/tcp, 50000–60000/udp (verschlüsselte Medien)
+        ┌───────────┴──────────────┐───────────────────────────┐
+        ▼                          │                           ▼
+┌─────────────────────────────┐    │            ┌──────────────────────────┐
+│ voxely (Go, systemd)        │    │            │ livekit-server (systemd) │
+│  • TLS (Let's Encrypt)      │  /rtc (WebSocket-Proxy)        │  Signalisierung nur auf  │
+│  • REST-API  /api/*         │───────────────────────────────►│  127.0.0.1:7880          │
+│  • Echtzeit-Hub  /ws        │    │            └──────────────────────────┘
+│  • Frontend (eingebettet)   │    │
+└──────────────┬──────────────┘
+               │ Unix-Socket (Peer-Auth)
+               ▼
+┌─────────────────────────────┐
+│ PostgreSQL (nur lokal)      │
+└─────────────────────────────┘
 ```
 
----
-
-## Tech Stack
-
-### Frontend
-
-| Technologie | Version | Zweck |
-|---|---|---|
-| **Next.js** | 16 | React-Framework mit App Router, SSR und datei-basiertem Routing |
-| **React** | 19 | UI-Komponentenbibliothek |
-| **TypeScript** | 5 | Typsicherheit |
-| **Tailwind CSS** | 4 | Utility-first CSS für Styling (minimalistisches Design mit Custom-Tokens in `globals.css`) |
-| **Zustand** | 5 | Globaler State-Management (Auth, Friends, Tutorial-Progress) |
-| **Framer Motion** | 12 | Physik-basierte Animationen für Mascot-Bubbles und UI-Übergänge |
-| **LiveKit React** | 2.9 | Fertige React-Komponenten für Video/Audio (Grid, ControlBar, ParticipantTile) |
-| **livekit-client** | 2.17 | WebRTC-Client-Bibliothek für LiveKit |
-| **Socket.IO Client** | 4.8 | Echtzeit-Chat-Verbindung zum Backend |
-| **Lucide React** | 0.575 | Icon-Bibliothek (Star, AlertCircle, Link2, etc.) |
-| **Web Crypto API** | Native | **SubtleCrypto** für ECDH-Schlüsselaustausch und AES-GCM-256 Verschlüsselung |
-| **clsx + tailwind-merge** | – | Bedingte CSS-Klassen-Zusammenführung |
-
-### Backend
-
-| Technologie | Version | Zweck |
-|---|---|---|
-| **Node.js + Express** | 5 | REST-API-Server |
-| **TypeScript** | 5 | Typsicherheit |
-| **Socket.IO** | 4.8 | WebSocket-Server für Echtzeit-Chat |
-| **Prisma** | 6.19 | ORM für PostgreSQL (Schema-Definitionen, Migrationen, Typen) |
-| **PostgreSQL** | – | Relationale Datenbank (Benutzer, Räume, Chat-Nachrichten) |
-| **Redis** | 5.11 | JWT-Blacklisting (Token-Widerruf nach Logout) |
-| **jsonwebtoken** | 9 | JWT-Erstellung und -Verifikation (7 Tage Gültigkeit) |
-| **bcryptjs** | 3 | Passwort-Hashing |
-| **livekit-server-sdk** | 2.15 | LiveKit-Token-Generierung (serverseitig) |
-| **Helmet** | 8 | HTTP-Security-Header |
-| **express-rate-limit** | 8 | Brute-Force-Schutz auf Auth-Endpoints |
-| **sanitize-html** | 2.17 | XSS-Schutz für Chat-Nachrichten |
-| **cookie-parser** | 1.4 | httpOnly-Cookie-Verarbeitung |
-| **cors** | 2.8 | Origin-Whitelist für CORS |
-
-### Infrastruktur
-
-| Dienst | Zweck |
-|---|---|
-| **LiveKit Server** | Open-Source WebRTC SFU (Selective Forwarding Unit) für Audio/Video-Streams |
-| **PostgreSQL** | Persistente Datenspeicherung |
-| **Redis** | In-Memory-Store für Token-Blacklisting (optional, graceful degradation) |
-
----
+Nur Voxely ist von außen per HTTP erreichbar. LiveKit-Signalisierung läuft über denselben
+Origin (`/rtc`), daher genügt ein Zertifikat und die CSP bleibt `connect-src 'self'`.
 
 ## Projektstruktur
 
 ```
-voxely/
-├── frontend/                     # Next.js App
-│   ├── src/
-│   │   ├── app/                  # App Router Seiten
-│   │   │   ├── page.tsx          # Landing Page
-│   │   │   ├── login/            # Login-Seite
-│   │   │   ├── register/         # Registrierung (mit Invite-Code)
-│   │   │   ├── dashboard/        # Dashboard (Raum erstellen / beitreten)
-│   │   │   ├── room/[roomId]/    # Video-/Audio-/Chat-Raum
-│   │   │   ├── settings/         # Account-Einstellungen
-│   │   │   └── globals.css       # Design-Tokens (Tailwind Custom Properties)
-│   │   ├── components/
-│   │   │   ├── settings/          # Modularisierte Einstellungen (Tabs & Modale)
-│   │   │   │   ├── AudioVideoTab.tsx # Audio-/Video-Konfiguration & LiveKit-Integration
-│   │   │   │   ├── ProfileTab.tsx    # Benutzerprofil (Name, Avatar-Farbe)
-│   │   │   │   ├── AccountTab.tsx    # Konto-Optionen & Abmeldung
-│   │   │   │   ├── QualityTab.tsx    # Video-Qualitätseinstellungen
-│   │   │   │   └── ...               # Weitere Tabs (Sounds, Interface, etc.)
-│   │   │   ├── SettingsModal.tsx   # Haupt-Container für Einstellungen (Tab-Hosting)
-│   │   │   ├── AuthProvider.tsx    # Session-Wiederherstellung beim App-Start
-│   │   │   ├── ChatSidebar.tsx     # Chat-Sidebar mit Echtzeit-Nachrichten
-│   │   │   ├── voxy.tsx            # Mascot-Komponente mit Portals & Framer Motion
-│   │   │   ├── TutorialSpotlight.tsx # Overlay mit Spotlight-Loch für die geführte Tour
-│   │   │   └── ui/                # Wiederverwendbare UI-Komponenten (Button, Input, Header)
-│   │   ├── hooks/
-│   │   │   ├── useChatSocket.ts        # Socket.IO Chat-Hook mit E2EE-Verschlüsselung
-│   │   │   ├── useFileTransfer.ts      # P2P-Dateiübertragung (LiveKit DataChannel) mit E2EE
-│   │   │   ├── useE2EEKeyManager.ts    # ECDH Key-Exchange & Group-Key Management
-│   │   │   ├── useAudioProcessing.ts   # Rauschunterdrückung & Audio-Filter (Web Audio API)
-│   │   │   ├── useFriendsSocket.ts     # Echtzeit-Status & Freundschaftsanfragen
-│   │   │   ├── useVirtualBackground.ts # KI-Hintergrundunschärfe & Ersetzung
-│   │   │   ├── useRoomSounds.ts        # Join/Leave Sound-Effekte
-│   │   │   ├── useDeviceSync.ts        # Synchronisierung von Cam/Mic-Status
-│   │   │   └── useVideoQualitySync.ts  # Adaptive Bitraten-Steuerung
-│   │   ├── store/
-│   │   │   ├── useAuthStore.ts    # Zustand Auth-Store
-│   │   │   ├── useFriendsStore.ts # Globaler Friends- & Sidebar-State
-│   │   │   └── useTutorialStore.ts # Tutorial-Schritte und Fortschritt
-│   │   └── lib/
-│   │       └── utils.ts           # Hilfsfunktionen (cn, clsx)
-│   └── .env.local                 # Frontend-Umgebungsvariablen
-│
-├── backend/                       # Express API
-│   ├── src/
-│   │   ├── index.ts               # Server-Entry (Express + Socket.IO + Chat-Logik)
-│   │   ├── routes/
-│   │   │   ├── auth.ts            # /api/auth/* (Login, Register, Logout, Me, Delete)
-│   │   │   ├── livekit.ts         # /api/livekit/token (LiveKit-Token-Generierung)
-│   │   │   └── admin.ts           # /api/admin/users (Admin-Endpoint)
-│   │   ├── controllers/
-│   │   │   ├── auth.ts            # Auth-Business-Logik
-│   │   │   └── livekit.ts         # LiveKit-Controller
-│   │   ├── middleware/
-│   │   │   └── authenticate.ts    # JWT-Middleware (Header + Cookie, Blacklist-Check)
-│   │   ├── services/
-│   │   │   ├── auth.ts            # JWT generieren, verifizieren, blacklisten
-│   │   │   ├── livekit.ts         # LiveKit AccessToken-Erstellung
-│   │   │   └── redis.ts           # Redis-Client (init, getRedis)
-│   │   └── types/
-│   │       └── express.d.ts       # TypeScript-Erweiterung für req.user
-│   ├── prisma/
-│   │   └── schema.prisma          # Datenbank-Schema (User, Room, ChatMessage)
-│   └── .env                       # Backend-Umgebungsvariablen
-│
-└── ARCHITECTURE.md                # ← Diese Datei
+cmd/voxely/            Einstiegspunkt: serve | migrate | admin | healthcheck | version
+internal/
+  config/              Konfiguration aus Umgebungsvariablen, mit Validierung
+  db/                  Verbindungspool (pgx) + eingebettete SQL-Migrationen
+  store/               Datenzugriff (Benutzer, Sitzungen, Freunde, Räume)
+  auth/                Argon2id-Passwörter, Sitzungstoken
+  server/              HTTP: Routing, Middleware (CSP, CSRF, Rate-Limits), Handler, /rtc-Proxy
+  realtime/            WebSocket-Hub: Präsenz, Anrufe, Raum-Mitglieder, Schlüssel-Relay
+  livekit/             LiveKit-Zugangstoken (JWT HS256, ohne Fremdbibliothek)
+  ratelimit/           Token-Bucket-Limiter im Speicher
+  validate/            Eingabevalidierung
+  admin/               CLI-Administration (voxely-admin)
+web/
+  src/                 Preact-Frontend (TypeScript)
+    lib/e2ee/          Geräteschlüssel + Gruppen-Schlüsselvereinbarung
+    lib/livekit-react  schlanker Ersatz für @livekit/components-react
+    lib/realtime.ts    WebSocket-Client mit Reconnect
+  vendor/pkgs/         versionierte Fremdpakete (preact, livekit-client, …) + CHECKSUMS
+  build.sh             esbuild + Tailwind-CLI → web/dist (wird ins Binary eingebettet)
+deploy/                setup-server.sh, update.sh, cleanup-legacy.sh, systemd-Units, versions.env
+scripts/               dev.sh, install-tools.sh
 ```
 
----
+## Tech-Stack
 
-## Datenbank-Schema (Prisma)
+| Bereich | Technik |
+|---|---|
+| Server | Go (stdlib `net/http`), pgx, coder/websocket, x/crypto (Argon2id, autocert) |
+| Datenbank | PostgreSQL |
+| Medien | LiveKit SFU (eigener Server, gepinnte Version) |
+| Frontend | Preact + preact/compat, TypeScript, Tailwind CSS v4, livekit-client |
+| Build | esbuild, Tailwind-Standalone-CLI – keine npm-Installation |
+
+## Datenmodell
+
+| Tabelle | Inhalt |
+|---|---|
+| `users` | Name (eindeutig, ohne Groß-/Kleinschreibung), Argon2id-Hash, Avatarfarbe |
+| `sessions` | SHA-256 des Sitzungstokens, Benutzer, Ablaufzeit |
+| `friendships` | symmetrische Freundschaften (zwei Zeilen) |
+| `friend_requests` | offene Anfragen |
+| `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call`), letzte Aktivität |
+| `room_access` | wer einen `call`-Raum betreten darf |
+
+Chatnachrichten werden **nicht** gespeichert. Abgelaufene Sitzungen und Räume, die 30 Tage
+unbenutzt waren, werden stündlich gelöscht.
+
+## Authentifizierung & Sitzungen
+
+* Passwörter: Argon2id (m = 19 MiB, t = 2, p = 1), gleiche Antwortzeit bei unbekanntem Namen.
+  Aus der alten Version übernommene bcrypt-Hashes werden beim nächsten Login durch Argon2id ersetzt.
+* Login erzeugt ein zufälliges 256-Bit-Token. Der Browser bekommt es als Cookie
+  `__Host-voxely_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`); in der Datenbank liegt
+  nur der SHA-256-Hash. Kein Token in `localStorage`, kein JWT.
+* Logout, Passwortänderung und Kontolöschung löschen Sitzungen serverseitig und schließen offene
+  WebSockets sofort (Close-Code `4401`); bei `voxely-admin users logout/delete` (eigener Prozess)
+  spätestens nach einer Minute.
+* Konto löschen erfordert das Passwort – eine Sitzung allein reicht nicht.
+* Registrierung nur mit Einladungscode, sofern `INVITE_CODES` gesetzt ist.
+
+## Schutzmaßnahmen
+
+| Bedrohung | Maßnahme |
+|---|---|
+| XSS | strikte CSP (`script-src 'self' 'wasm-unsafe-eval'`, `style-src 'self'`, kein Inline-Code); Chattext wird nur als Text gerendert |
+| CSRF | Prüfung des `Origin`-Headers bei allen zustandsändernden Anfragen und beim WebSocket-Handshake; `SameSite`-Cookie; nur `application/json` |
+| Clickjacking | `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
+| Brute Force / Spam | Rate-Limits pro IP und pro Benutzername (Login, Registrierung, Freundschaftsanfragen, Räume, Tokens, API allgemein) |
+| Große Anfragen | JSON-Bodys max. 16 KiB, unbekannte Felder werden abgelehnt; WebSocket-Nachrichten max. 16 KiB |
+| Raum-Zugriff | Raum-IDs mit 128 Bit Zufall; `call`-Räume nur für Eingeladene oder Freunde von Anwesenden in einem geöffneten Raum; LiveKit-Token erst nach `room:join` im Hub |
+| Anrufe | Annehmen nur für einen tatsächlich klingelnden Anruf (max. 2 min); sonst könnte ein Freund jemanden in einen Anruf ziehen oder dessen aktuelle Raum-ID erfahren |
+| Identitätsfälschung | LiveKit-Identität und Anzeigename kommen aus der Sitzung, nie vom Client |
+| Transport | HTTPS mit HSTS, TLS ≥ 1.2, HTTP nur für ACME und Redirect; der lokale Port 127.0.0.1:8080 beantwortet in Produktion nur `/healthz` |
+| Betrieb | systemd-Härtung (eigener Benutzer, `ProtectSystem=strict`, `NoNewPrivileges`, …), PostgreSQL ohne Netzwerkzugang, LiveKit-API nur lokal |
+| Lieferkette | Fremdpakete versioniert + Prüfsummen; LiveKit und Build-Tools mit gepinnten Hashes; Actions per Commit-SHA; Release-Attestierung; keine automatischen Merges |
+
+## Echtzeit-Hub (`/ws`)
+
+Eine WebSocket-Verbindung pro Tab; Nachrichten sind JSON `{"event": "...", "data": {...}}`.
+
+| Client → Server | Server → Client |
+|---|---|
+| `presence:request-sync`, `presence:set-status` | `friend:online-list`, `friend:online`, `friend:offline`, `friend:status-changed`, `friend:open-rooms-list` |
+| `friend:invite` | `friend:invite-received` |
+| `call:initiate`, `call:response`, `call:terminate` | `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated` |
+| `room:join`, `room:leave`, `room:set-open` | `room:joined`, `room:member-joined`, `room:member-left`, `room:open-status`, `room:error` |
+| `e2ee:key`, `e2ee:request-key` | `e2ee:key`, `e2ee:key-requested` |
+
+Der Hub prüft jede Nachricht (Freundschaft, Raummitgliedschaft, Größen) und leitet
+`e2ee:key` nur an das adressierte Mitglied desselben Raums weiter. Er kann den Inhalt nicht
+entschlüsseln.
+
+## Ende-zu-Ende-Verschlüsselung
+
+**Geräteschlüssel.** Jeder Browser erzeugt beim ersten Raumbeitritt ein ECDH-P-256-Schlüsselpaar.
+Der private Schlüssel ist nicht exportierbar und liegt in IndexedDB. Der öffentliche Schlüssel
+wird mit `room:join` angekündigt.
+
+**Raumschlüssel.** Das Mitglied, das am längsten im Raum ist („Leader“), erzeugt einen zufälligen
+256-Bit-Raumschlüssel und schickt ihn jedem Mitglied einzeln:
 
 ```
-┌────────────┐       ┌────────────┐       ┌────────────────┐
-│    User     │──1:N──│    Room     │       │  ChatMessage   │
-├────────────┤       ├────────────┤       ├────────────────┤
-│ id (UUID)  │       │ id (UUID)  │       │ id (UUID)      │
-│ email      │       │ name       │       │ roomId         │
-│ passwordHash│      │ slug       │       │ userId → User  │
-│ name       │       │ createdById│       │ userName       │
-│ avatarUrl? │       │ createdBy  │       │ text           │
-│ createdAt  │       │ createdAt  │       │ createdAt      │
-│ updatedAt  │       │ updatedAt  │       └────────────────┘
-└────────────┘       └────────────┘
+wrapKey = HKDF-SHA256( ECDH(leader, mitglied),
+                       salt = roomId,
+                       info = "voxely/v1/keywrap|<von>|<an>|<generation>" )
+payload = AES-256-GCM(wrapKey, raumschlüssel, aad = "<roomId>|<generation>")
 ```
 
----
+* Ein neues Mitglied bekommt den aktuellen Schlüssel.
+* Verlässt jemand den Raum, erzeugt der (ggf. neue) Leader einen neuen Schlüssel mit der nächsten
+  Generation (Schlüsselring mit 16 Plätzen, Platz = Generation mod 16). Ausgeschiedene können
+  folgende Inhalte nicht mehr lesen.
+* Schlüssel werden nur vom aktuellen Leader angenommen und nur mit einer höheren Generation als
+  zuletzt von ihm erhalten. Ein bösartiges Mitglied kann so keinen eigenen Schlüssel unterschieben,
+  und der Server kann keinen älteren (einem Ausgeschiedenen bekannten) Schlüssel erneut einspielen.
+* Wer noch keinen Schlüssel hat, fragt alle 4 s nach (`e2ee:request-key`).
 
-## Authentifizierung & Sicherheit
+## Auslieferung des Frontends
 
-### Auth-Flow
+Alle Dateien sind ins Binary eingebettet. Der Build legt für JS, CSS, WASM usw. eine
+gzip-Variante an, die an Browser mit `Accept-Encoding: gzip` geht (z. B. Hintergrund-WASM
+9,4 → 2,9 MB). Dateien mit Inhalts-Hash werden ein Jahr `immutable` gecacht; `index.html`
+bindet `app.js`/`app.css` mit Subresource Integrity ein. Der Service Worker hat bewusst keinen
+Fetch-Handler: keine zusätzliche Latenz und kein Cache für API-Antworten.
 
-1. **Registrierung/Login** → Backend erstellt JWT (7d Gültigkeit) mit einzigartiger `jti` (JWT-ID)
-2. JWT wird als **httpOnly Cookie** (`auth_token`) gesetzt UND im Response-Body zurückgegeben
-3. Frontend speichert Token **nur im Zustand-Memory** (nicht in localStorage)
-4. Bei Seitenrefresh: `AuthProvider` ruft `GET /api/auth/me` auf (Cookie wird automatisch mitgesendet)
-5. **Logout**: Token-JTI wird in Redis geblacklistet, Cookie wird gelöscht
+**Verwendung.**
+* Audio, Video, Bildschirm: LiveKit-Frame-Verschlüsselung (Insertable Streams, Worker) mit dem
+  Raumschlüssel; das SFU leitet nur Chiffretext weiter.
+* Chat und Dateien: AES-256-GCM mit einem per HKDF (`info = "voxely/v1/data"`) abgeleiteten
+  Schlüssel; Format `[1][index][iv 12 B][chiffretext + tag]`. Nicht entschlüsselbare Pakete
+  werden verworfen.
+* Der Chat existiert nur im Speicher der Teilnehmer (max. 500 Nachrichten) und ist nach dem
+  Verlassen des Raums weg.
 
-### Sicherheitsmaßnahmen
+**Prüfen.** Im Raum zeigt das Schild-Symbol für jedes Mitglied eine 60-stellige Sicherheitsnummer
+(SHA-256 über beide öffentlichen Schlüssel, 1024 Runden). Stimmt sie auf beiden Geräten überein,
+sitzt niemand – auch nicht der Server – in der Mitte des Schlüsselaustauschs.
 
-| Maßnahme | Umsetzung |
+**Grenzen.** Der Server kennt Metadaten: wer wann in welchem Raum ist. Ohne Abgleich der
+Sicherheitsnummern könnte ein kompromittierter Server beim Beitritt einen eigenen öffentlichen
+Schlüssel unterschieben. Browser ohne Insertable Streams / Script Transform können Räumen nicht
+beitreten (Meldung „unsupported“).
+
+## HTTP-API
+
+Alle Antworten JSON; Fehler als `{"error": "..."}`.
+
+| Methode & Pfad | Zweck |
 |---|---|
-| **Passwort-Hashing** | bcrypt mit automatischem Salt |
-| **JWT-Blacklisting** | Redis-basiert, TTL = Rest-Gültigkeit des Tokens |
-| **httpOnly Cookies** | Kein JavaScript-Zugriff auf Auth-Token |
-| **CORS Whitelist** | Nur explizit erlaubte Origins (`ALLOWED_ORIGINS`) |
-| **Rate Limiting** | 10 fehlgeschlagene Auth-Versuche / 15 Min pro IP |
-| **Chat E2EE** | **ECDH-P256 + AES-GCM-256** Verschlüsselung am Server vorbei |
-| **File Transfer E2EE** | Pairwise ECDH-verschlüsselte AES-Keys pro Übertragung |
-| **Zero-Knowledge** | Backend/Datenbank speichert nur Ciphertext-Blobs |
-| **Magic Number Check** | Byte-Level-Verifizierung von Dateisignaturen (MZ, ELF, etc.) |
-| **Chat Rate Limiting** | 5 Nachrichten / 5 Sek pro User (in-memory) |
-| **XSS-Schutz** | sanitize-html entfernt alle HTML-Tags aus Chat-Nachrichten |
-| **Security Headers** | Helmet setzt CSP, HSTS, X-Frame-Options etc. |
-| **Security Audits** | Regelmäßige automatisierte Checks auf Schwachstellen und Linting (`security-test.sh`) |
-| **Dependency Hardening** | Next.js 16 Security-Patches (CSRF-Protections) & Socket.io-parser Fixes |
-| **Invite Codes** | Registrierung nur mit gültigem Einladungscode |
-| **Admin-Endpoint** | Timing-safe String-Vergleich für Admin-Secret |
-| **Input-Validierung** | Room-IDs: Regex `^[a-zA-Z0-9_-]{1,100}$`, Chat: 500 Zeichen max |
-| **HMR Security** | Eingeschränkte `allowedDevOrigins` in der Next-Config für Netzwerk-Entwicklung |
-| **Graceful Degradation** | Server startet auch ohne Redis (mit Warnung) |
+| `GET /healthz` | Health-Check (Datenbank) |
+| `POST /api/auth/register`, `POST /api/auth/login` | Registrierung / Login (setzt Cookie) |
+| `POST /api/auth/logout` | Sitzung beenden |
+| `GET`, `PATCH`, `DELETE /api/auth/me` | Profil lesen / ändern / Konto löschen (Passwort erforderlich) |
+| `GET /api/friends`, `DELETE /api/friends/{friendId}` | Freunde |
+| `POST /api/friends/request`, `GET /api/friends/requests` | Anfrage senden / offene Anfragen |
+| `POST /api/friends/requests/{id}/accept`, `DELETE /api/friends/requests/{id}` | annehmen / ablehnen |
+| `POST /api/rooms`, `GET /api/rooms/{id}` | Raum anlegen / Zugriff prüfen |
+| `POST /api/livekit/token` | Medien-Token (nur nach `room:join`) |
+| `GET /ws` | Echtzeit-Hub |
+| `/rtc` | Proxy zur LiveKit-Signalisierung |
 
----
+## Administration
 
-## Echtzeit-Kommunikation
-
-### Video/Audio (LiveKit + WebRTC)
-
-1. Benutzer öffnet `/room/[roomId]`
-2. Frontend fordert LiveKit-Token vom Backend (`POST /api/livekit/token`)
-3. Backend generiert signierten AccessToken mit Raum-Berechtigungen
-4. Frontend verbindet sich direkt mit dem LiveKit-Server (WebRTC)
-5. LiveKit routet Audio/Video-Streams zwischen Teilnehmern (SFU)
-
-### E2EE Handshake & Dateiübertragung
-
-1. **ECDH Key Exchange:** Beim Betreten des Raums tauschen Teilnehmer über den `e2ee-keys` Datenkanal öffentliche Schlüssel aus.
-2. **Key Derivation:** Jeder Teilnehmer leitet über **HKDF** ein gemeinsames Geheimnis pro Peer ab.
-3. **Group Key:** Der erste Teilnehmer generiert einen Gruppen-AES-Key und verteilt ihn verschlüsselt an neue Teilnehmer.
-4. **Sichere Dateipfade:** Dateien werden via WebRTC DataChannel übertragen. Der AES-Schlüssel der Datei wird für jeden Empfänger individuell via ECDH-Secret verschlüsselt gesendet.
-5. **Integritätsprüfung:** Jede Datei wird mit einem **SHA-256 Hash** und **Magic-Number-Check** (Dateisignatur) nach der Entschlüsselung validiert.
-
-### Chat (Socket.IO + E2EE)
-
-1. Frontend verbindet sich per WebSocket mit JWT-Authentifizierung
-2. Neue Nachrichten werden **clientseitig mit dem Gruppen-Key verschlüsselt** (AES-GCM).
-3. Server empfängt den Ciphertext, führt eine Basis-Sanitization durch und persistiert den **verschlüsselten Blob** in PostgreSQL.
-4. Client joined Raum-Channel (`chat:join`) und lädt die Historie.
-5. Nur Nachrichten nach dem `joinTimestamp` werden entschlüsselt; alte Historie bleibt für Späteinsteiger verborgen (Privatsphäre).
-6. Neue Nachrichten werden an alle Teilnehmer broadcastet und lokal im Browser entschlüsselt.
-
----
-
-## Umgebungsvariablen
-
-### Backend (`.env`)
-
-| Variable | Beschreibung |
-|---|---|
-| `DATABASE_URL` | PostgreSQL-Connection-String |
-| `JWT_SECRET` | Geheimschlüssel für JWT-Signierung (muss in Produktion geändert werden!) |
-| `PORT` | API-Server Port (Standard: 4000) |
-| `LIVEKIT_API_KEY` | LiveKit API-Schlüssel |
-| `LIVEKIT_API_SECRET` | LiveKit API-Geheimnis |
-| `LIVEKIT_WS_URL` | LiveKit WebSocket-URL |
-| `ALLOWED_ORIGINS` | Komma-getrennte erlaubte Frontend-Origins |
-| `INVITE_CODES` | Komma-getrennte Einladungscodes für Registrierung |
-| `ADMIN_SECRET` | Geheimnis für Admin-API-Endpoints |
-| `REDIS_URL` | Redis-Connection-String (Standard: `redis://localhost:6379`) |
-
-### Frontend (`.env.local`)
-
-| Variable | Beschreibung |
-|---|---|
-| `NEXT_PUBLIC_API_URL` | Backend-API URL (z.B. `http://localhost:4000`) |
-| `NEXT_PUBLIC_LIVEKIT_URL` | LiveKit-Server-URL (z.B. `ws://localhost:7880`) |
+`voxely admin …` (auf dem Server über `sudo voxely-admin …`) arbeitet direkt auf der Datenbank und
+ist nicht über das Netz erreichbar: `users list`, `users export`, `users delete`,
+`users logout`, `sessions purge`.

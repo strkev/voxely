@@ -1,0 +1,57 @@
+name: Deploy
+
+# Manual deployment of a published release to the production server.
+#
+# Repository → Settings → Environments → "production" (add required reviewers):
+#   secrets  DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY (ed25519, deploy-only user),
+#            DEPLOY_KNOWN_HOSTS (output of: ssh-keyscan -t ed25519 <host>)
+#   variable DEPLOY_ARCH (amd64 | arm64, default amd64)
+# On the server, the deploy user may only run the update helper:
+#   echo 'deploy ALL=(root) NOPASSWD: /usr/local/sbin/voxely-update --binary /home/deploy/voxely-upload' \
+#     > /etc/sudoers.d/voxely-deploy && chmod 0440 /etc/sudoers.d/voxely-deploy
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy (e.g. v2.0.0)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: Download release and verify checksum + provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          ARCH: ${{ vars.DEPLOY_ARCH || 'amd64' }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "invalid tag"; exit 1; }
+          [[ "$ARCH" =~ ^(amd64|arm64)$ ]] || { echo "invalid arch"; exit 1; }
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "voxely-linux-$ARCH" --pattern SHA256SUMS
+          grep " voxely-linux-$ARCH\$" SHA256SUMS | sha256sum -c -
+          gh attestation verify "voxely-linux-$ARCH" --repo "$GITHUB_REPOSITORY"
+          mv "voxely-linux-$ARCH" voxely-upload
+
+      - name: Upload and install
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 0700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 0600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          SSH="ssh -i $HOME/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes"
+          scp -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes voxely-upload "$USER@$HOST:voxely-upload"
+          $SSH "$USER@$HOST" "sudo /usr/local/sbin/voxely-update --binary /home/$USER/voxely-upload; rc=\$?; rm -f voxely-upload; exit \$rc"

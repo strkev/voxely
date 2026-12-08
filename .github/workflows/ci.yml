@@ -2,49 +2,75 @@ name: CI
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   pull_request:
-    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  frontend:
-    name: Frontend Lint & Build
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./frontend
+  build-test:
+    name: Build, check & test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: voxely
+          POSTGRES_PASSWORD: voxely
+          POSTGRES_DB: voxely_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U voxely"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-    - uses: actions/checkout@v4
-    - name: Use Node.js 22.x
-      uses: actions/setup-node@v4
-      with:
-        node-version: 22.x
-    - name: Install dependencies
-      run: npm install --legacy-peer-deps
-    - name: Lint
-      run: npm run lint
-    - name: Test
-      run: npm run test
-    - name: Build
-      run: npm run build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-  backend:
-    name: Backend Build & Test
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ./backend
-    steps:
-    - uses: actions/checkout@v4
-    - name: Use Node.js 22.x
-      uses: actions/setup-node@v4
-      with:
-        node-version: 22.x
-    - name: Install dependencies
-      run: npm install --legacy-peer-deps
-    - name: Generate Prisma Client
-      run: npm run db:generate
-    - name: Test
-      run: npm run test -- src/controllers src/services src/__tests__/security.test.ts
-    - name: Build
-      run: npm run build
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install pinned build tools (checksum verified)
+        run: ./scripts/install-tools.sh && echo "$PWD/.tools/bin" >> "$GITHUB_PATH"
+
+      - name: Verify vendored frontend packages
+        run: sh web/vendor/verify.sh
+
+      - name: Build frontend
+        run: ./web/build.sh prod
+
+      - name: Typecheck frontend
+        run: |
+          . deploy/versions.env
+          cd web && npm exec --yes --package="typescript@${TYPESCRIPT_VERSION}" -- tsc --noEmit -p tsconfig.json
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: staticcheck
+        run: |
+          . deploy/versions.env
+          go run "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}" ./...
+
+      - name: govulncheck
+        run: |
+          . deploy/versions.env
+          go run "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}" ./...
+
+      - name: Tests (incl. integration test against PostgreSQL)
+        env:
+          VOXELY_TEST_DATABASE_URL: postgres://voxely:voxely@127.0.0.1:5432/voxely_test?sslmode=disable
+        run: go test -race -count=1 ./...
+
+      - name: shellcheck deploy scripts
+        run: shellcheck -S warning deploy/*.sh scripts/*.sh web/build.sh web/vendor/verify.sh
+
+      - name: Build binary
+        run: CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/voxely ./cmd/voxely

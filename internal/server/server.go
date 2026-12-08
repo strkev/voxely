@@ -1,0 +1,265 @@
+// Package server wires HTTP routes, security middleware, the realtime hub,
+// the LiveKit signalling proxy and the embedded frontend together.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/strkev/voxely/internal/auth"
+	"github.com/strkev/voxely/internal/config"
+	"github.com/strkev/voxely/internal/ratelimit"
+	"github.com/strkev/voxely/internal/realtime"
+	"github.com/strkev/voxely/internal/store"
+)
+
+type Server struct {
+	cfg   *config.Config
+	store *store.Store
+	hub   *realtime.Hub
+	web   http.FileSystem
+
+	apiLimiter     *ratelimit.Limiter // per IP, all /api requests
+	loginIPLimiter *ratelimit.Limiter // failed logins per IP
+	loginUserLimit *ratelimit.Limiter // failed logins per account name
+	registerLimit  *ratelimit.Limiter // registrations per IP
+	friendLimiter  *ratelimit.Limiter // friend requests per user
+	roomLimiter    *ratelimit.Limiter // room creation per user
+	tokenLimiter   *ratelimit.Limiter // LiveKit tokens per user
+}
+
+func New(cfg *config.Config, st *store.Store, hub *realtime.Hub, web http.FileSystem) *Server {
+	return &Server{
+		cfg:            cfg,
+		store:          st,
+		hub:            hub,
+		web:            web,
+		apiLimiter:     ratelimit.New(240, time.Minute, 120),
+		loginIPLimiter: ratelimit.New(10, 15*time.Minute, 10),
+		loginUserLimit: ratelimit.New(5, 15*time.Minute, 5),
+		registerLimit:  ratelimit.New(5, time.Hour, 5),
+		friendLimiter:  ratelimit.New(10, time.Minute, 10),
+		roomLimiter:    ratelimit.New(20, time.Hour, 20),
+		tokenLimiter:   ratelimit.New(30, time.Minute, 30),
+	}
+}
+
+// Handler returns the complete HTTP handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+
+	// Health check (used by systemd/deploy scripts). Does not leak details.
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+
+	// Auth
+	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
+	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.Handle("POST /api/auth/logout", s.requireAuth(s.handleLogout))
+	mux.Handle("GET /api/auth/me", s.requireAuth(s.handleMe))
+	mux.Handle("PATCH /api/auth/me", s.requireAuth(s.handleUpdateMe))
+	mux.Handle("DELETE /api/auth/me", s.requireAuth(s.handleDeleteMe))
+
+	// Friends
+	mux.Handle("GET /api/friends", s.requireAuth(s.handleFriends))
+	mux.Handle("DELETE /api/friends/{friendId}", s.requireAuth(s.handleRemoveFriend))
+	mux.Handle("POST /api/friends/request", s.requireAuth(s.handleSendRequest))
+	mux.Handle("GET /api/friends/requests", s.requireAuth(s.handleRequests))
+	mux.Handle("POST /api/friends/requests/{id}/accept", s.requireAuth(s.handleAcceptRequest))
+	mux.Handle("DELETE /api/friends/requests/{id}", s.requireAuth(s.handleDeclineRequest))
+
+	// Rooms & LiveKit
+	mux.Handle("POST /api/rooms", s.requireAuth(s.handleCreateRoom))
+	mux.Handle("GET /api/rooms/{id}", s.requireAuth(s.handleGetRoom))
+	mux.Handle("POST /api/livekit/token", s.requireAuth(s.handleLiveKitToken))
+
+	// Realtime
+	mux.Handle("GET /ws", s.requireAuth(s.handleWS))
+
+	// LiveKit signalling (WebSocket) is reverse-proxied so that the browser
+	// only ever talks to one origin with one TLS certificate.
+	if target, err := url.Parse(s.cfg.LiveKitInternalURL); err == nil {
+		proxy := httputil.NewSingleHostReverseProxy(target)
+		proxy.ErrorLog = nil
+		proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+			slog.Warn("livekit proxy", "err", err)
+			http.Error(w, "media server unavailable", http.StatusBadGateway)
+		}
+		mux.Handle("/rtc", proxy)
+		mux.Handle("/rtc/", proxy)
+	}
+
+	// Unknown API routes must not fall through to the SPA.
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, http.StatusNotFound, "Not found")
+	})
+
+	// Frontend (static files + SPA routes)
+	mux.Handle("/", s.staticHandler())
+
+	var h http.Handler = mux
+	h = s.csrfProtect(h)
+	h = s.apiRateLimit(h)
+	h = securityHeaders(s.cfg)(h)
+	h = recoverer(h)
+	h = requestLogger(h)
+	return h
+}
+
+// ── JSON helpers ─────────────────────────────────────────────────────────────
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+const maxBody = 16 << 10
+
+// readJSON decodes a small JSON body strictly (unknown fields rejected).
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		writeError(w, http.StatusUnsupportedMediaType, "Expected application/json")
+		return false
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return false
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "Invalid request body")
+		return false
+	}
+	return true
+}
+
+// clientIP returns the remote IP. X-Forwarded-For is only honoured when
+// VOXELY_TRUST_PROXY is set (i.e. a trusted reverse proxy is in front).
+func (s *Server) clientIP(r *http.Request) string {
+	if s.cfg.TrustProxy {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			return strings.TrimSpace(parts[len(parts)-1])
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// HealthHandler serves only /healthz (for the loopback listener in production,
+// which must not expose the application over plain HTTP).
+func (s *Server) HealthHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	return mux
+}
+
+func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if err := s.store.Ping(ctx); err != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "error"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+// ── Authentication ───────────────────────────────────────────────────────────
+
+type ctxKey int
+
+const (
+	ctxUser ctxKey = iota
+	ctxSession
+)
+
+func (s *Server) cookieName() string {
+	if s.cfg.IsProduction() {
+		// __Host- prefix: Secure, Path=/, no Domain – cannot be set by subdomains.
+		return "__Host-voxely_session"
+	}
+	return "voxely_session"
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     s.cookieName(),
+		Value:    token,
+		Path:     "/",
+		Expires:  expires,
+		MaxAge:   int(time.Until(expires).Seconds()),
+		HttpOnly: true,
+		Secure:   s.cfg.IsProduction(),
+		SameSite: http.SameSiteStrictMode,
+	})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name: s.cookieName(), Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, Secure: s.cfg.IsProduction(), SameSite: http.SameSiteStrictMode,
+	})
+}
+
+// startSession creates a new session and sets the cookie.
+func (s *Server) startSession(ctx context.Context, w http.ResponseWriter, userID string) error {
+	token, hash := auth.NewSessionToken()
+	expires := time.Now().Add(s.cfg.SessionTTL)
+	if err := s.store.CreateSession(ctx, hash, userID, expires); err != nil {
+		return err
+	}
+	s.setSessionCookie(w, token, expires)
+	return nil
+}
+
+type authedHandler func(w http.ResponseWriter, r *http.Request, u store.PublicUser, sessionHash []byte)
+
+func (s *Server) requireAuth(next authedHandler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := r.Cookie(s.cookieName())
+		if err != nil || c.Value == "" || len(c.Value) > 100 {
+			writeError(w, http.StatusUnauthorized, "Unauthorized")
+			return
+		}
+		hash := auth.HashToken(c.Value)
+		sess, err := s.store.SessionByHash(r.Context(), hash)
+		if err != nil {
+			if !errors.Is(err, store.ErrNotFound) {
+				slog.Error("session lookup", "err", err)
+			}
+			s.clearSessionCookie(w)
+			writeError(w, http.StatusUnauthorized, "Unauthorized")
+			return
+		}
+		// Sliding expiration, written at most once per hour per session.
+		if time.Since(sess.LastSeenAt) > time.Hour {
+			expires := time.Now().Add(s.cfg.SessionTTL)
+			if err := s.store.TouchSession(r.Context(), hash, expires); err == nil {
+				s.setSessionCookie(w, c.Value, expires)
+			}
+		}
+		next(w, r, sess.User, hash)
+	})
+}
+
+func (s *Server) handleWS(w http.ResponseWriter, r *http.Request, u store.PublicUser, sessionHash []byte) {
+	s.hub.Serve(w, r, u, sessionHash)
+}

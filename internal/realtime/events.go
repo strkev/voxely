@@ -1,0 +1,465 @@
+package realtime
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/strkev/voxely/internal/store"
+	"github.com/strkev/voxely/internal/validate"
+)
+
+func (h *Hub) dispatch(ctx context.Context, c *Conn, msg inbound) {
+	switch msg.T {
+	case "presence:request-sync":
+		h.sendPresenceSnapshot(ctx, c)
+	case "presence:set-status":
+		var d struct{ Status Status }
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onSetStatus(ctx, c, d.Status)
+		}
+	case "friend:invite":
+		var d struct{ FriendID, RoomID string }
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onInvite(ctx, c, d.FriendID, d.RoomID)
+		}
+	case "call:initiate":
+		var d struct{ FriendID string }
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onCallInitiate(ctx, c, d.FriendID)
+		}
+	case "call:response":
+		var d struct {
+			CallerID string
+			Accepted bool
+		}
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onCallResponse(ctx, c, d.CallerID, d.Accepted)
+		}
+	case "call:terminate":
+		var d struct{ FriendID string }
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onCallTerminate(ctx, c, d.FriendID)
+		}
+	case "room:join":
+		var d struct{ RoomID, PublicKey string }
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onRoomJoin(ctx, c, d.RoomID, d.PublicKey)
+		}
+	case "room:leave":
+		h.leaveRoom(ctx, c)
+	case "room:set-open":
+		var d struct {
+			RoomID string
+			IsOpen bool
+		}
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onSetOpen(ctx, c, d.RoomID, d.IsOpen)
+		}
+	case "e2ee:key":
+		var d struct {
+			To       string
+			KeyIndex int
+			Payload  string
+		}
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onKey(c, d.To, d.KeyIndex, d.Payload)
+		}
+	case "e2ee:request-key":
+		h.onKeyRequest(c)
+	}
+}
+
+// ── Presence ─────────────────────────────────────────────────────────────────
+
+func (h *Hub) onSetStatus(ctx context.Context, c *Conn, st Status) {
+	if st != StatusOnline && st != StatusAway && st != StatusInvisible {
+		return
+	}
+	h.mu.Lock()
+	old := h.status[c.userID]
+	h.status[c.userID] = st
+	h.mu.Unlock()
+
+	switch {
+	case st == StatusInvisible && old != StatusInvisible:
+		h.emitToFriends(ctx, c.userID, "friend:offline", map[string]any{"userId": c.userID})
+	case st != StatusInvisible && old == StatusInvisible:
+		h.emitToFriends(ctx, c.userID, "friend:online", map[string]any{"userId": c.userID, "status": st})
+	case st != StatusInvisible:
+		h.emitToFriends(ctx, c.userID, "friend:status-changed", map[string]any{"userId": c.userID, "status": st})
+	}
+	h.EmitToUser(c.userID, "friend:status-changed", map[string]any{"userId": c.userID, "status": st})
+	if (st == StatusInvisible) != (old == StatusInvisible) {
+		h.broadcastOpenRooms(ctx, c.userID)
+	}
+}
+
+// ── Invitations & calls ──────────────────────────────────────────────────────
+
+func (h *Hub) areFriends(ctx context.Context, a, b string) bool {
+	ids, err := h.friendIDs(ctx, a)
+	if err != nil {
+		return false
+	}
+	for _, id := range ids {
+		if id == b {
+			return true
+		}
+	}
+	return false
+}
+
+// currentRoom returns the live room the user is in (any of their tabs).
+func (h *Hub) currentRoom(userID string) *liveRoom {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.byUser[userID] {
+		if c.roomID != "" {
+			return h.rooms[c.roomID]
+		}
+	}
+	return nil
+}
+
+func (h *Hub) roomSnapshot(lr *liveRoom) (id, name, kind string, userIDs []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	seen := map[string]bool{}
+	for _, m := range lr.members {
+		if !seen[m.userID] {
+			seen[m.userID] = true
+			userIDs = append(userIDs, m.userID)
+		}
+	}
+	return lr.id, lr.name, lr.kind, userIDs
+}
+
+func (h *Hub) onInvite(ctx context.Context, c *Conn, friendID, roomID string) {
+	if !validate.UUID(friendID) || !validate.RoomID(roomID) || !h.areFriends(ctx, c.userID, friendID) {
+		return
+	}
+	// The inviter must actually be in the room they invite to.
+	h.mu.Lock()
+	inRoom := c.roomID == roomID
+	lr := h.rooms[roomID]
+	h.mu.Unlock()
+	if !inRoom || lr == nil {
+		return
+	}
+	_, name, kind, users := h.roomSnapshot(lr)
+	if kind == "call" {
+		if err := h.store.GrantRoomAccess(ctx, roomID, friendID); err != nil {
+			slog.Error("grant room access", "err", err)
+			return
+		}
+	}
+	h.mu.Lock()
+	fromName := c.name
+	h.mu.Unlock()
+	h.EmitToUser(friendID, "friend:invite-received", map[string]any{
+		"fromUserId": c.userID, "fromUserName": fromName,
+		"roomId": roomID, "roomName": name, "participantCount": len(users),
+	})
+}
+
+func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
+	if !validate.UUID(friendID) || friendID == c.userID || !h.areFriends(ctx, c.userID, friendID) {
+		return
+	}
+	h.mu.Lock()
+	if len(h.pendingCalls) > 10000 { // bounded; the janitor prunes expired entries
+		h.mu.Unlock()
+		return
+	}
+	h.pendingCalls[c.userID+"|"+friendID] = time.Now().Add(callRingTimeout)
+	h.mu.Unlock()
+	caller, err := h.store.UserByID(ctx, c.userID)
+	if err != nil {
+		return
+	}
+	var roomID any
+	roomName := ""
+	participants := []store.PublicUser{}
+	if lr := h.currentRoom(c.userID); lr != nil {
+		id, name, kind, users := h.roomSnapshot(lr)
+		roomID, roomName = id, name
+		if kind == "call" {
+			if err := h.store.GrantRoomAccess(ctx, id, friendID); err != nil {
+				return
+			}
+		}
+		others := make([]string, 0, len(users))
+		for _, u := range users {
+			if u != c.userID {
+				others = append(others, u)
+			}
+		}
+		if len(others) > 0 {
+			if ps, err := h.store.PublicUsers(ctx, others); err == nil {
+				participants = ps
+			}
+		}
+	}
+	h.EmitToUser(friendID, "call:incoming", map[string]any{
+		"caller":       caller.PublicUser,
+		"roomId":       roomID,
+		"roomName":     roomName,
+		"participants": participants,
+	})
+}
+
+// takePendingCall consumes a ringing call from caller to callee.
+func (h *Hub) takePendingCall(caller, callee string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	key := caller + "|" + callee
+	deadline, ok := h.pendingCalls[key]
+	delete(h.pendingCalls, key)
+	return ok && time.Now().Before(deadline)
+}
+
+func (h *Hub) onCallResponse(ctx context.Context, c *Conn, callerID string, accepted bool) {
+	// Only a call that is actually ringing for this user can be answered –
+	// otherwise any friend could pull the caller into a call or learn the
+	// id of the room the caller is currently in.
+	if !validate.UUID(callerID) || !h.takePendingCall(callerID, c.userID) || !h.areFriends(ctx, c.userID, callerID) {
+		return
+	}
+	if !accepted {
+		h.EmitToUser(callerID, "call:rejected", map[string]any{"fromUserId": c.userID})
+		return
+	}
+	var roomID string
+	if lr := h.currentRoom(callerID); lr != nil {
+		id, _, kind, _ := h.roomSnapshot(lr)
+		if kind == "call" {
+			if err := h.store.GrantRoomAccess(ctx, id, c.userID); err != nil {
+				return
+			}
+		}
+		roomID = id
+	} else {
+		// Fresh private call room with an explicit access list.
+		roomID = validate.NewRoomID()
+		creator := callerID
+		if err := h.store.CreateRoom(ctx, store.Room{
+			ID: roomID, Name: "Call", Kind: "call", CreatedBy: &creator,
+		}, []string{callerID, c.userID}); err != nil {
+			slog.Error("create call room", "err", err)
+			return
+		}
+	}
+	payload := map[string]any{"roomId": roomID}
+	h.EmitToUser(callerID, "call:accepted", payload)
+	c.emit("call:accepted", payload)
+}
+
+func (h *Hub) onCallTerminate(ctx context.Context, c *Conn, friendID string) {
+	if !validate.UUID(friendID) || !h.areFriends(ctx, c.userID, friendID) {
+		return
+	}
+	h.mu.Lock()
+	delete(h.pendingCalls, c.userID+"|"+friendID)
+	delete(h.pendingCalls, friendID+"|"+c.userID)
+	h.mu.Unlock()
+	h.EmitToUser(friendID, "call:terminated", map[string]any{"fromUserId": c.userID})
+}
+
+// ── Rooms ────────────────────────────────────────────────────────────────────
+
+type memberInfo struct {
+	ConnID    string `json:"connId"`
+	UserID    string `json:"userId"`
+	Name      string `json:"name"`
+	PublicKey string `json:"publicKey"`
+	JoinedAt  int64  `json:"joinedAt"`
+}
+
+func memberOf(m *Conn) memberInfo {
+	return memberInfo{ConnID: m.id, UserID: m.userID, Name: m.name, PublicKey: m.publicKey, JoinedAt: m.joinedAt.UnixMilli()}
+}
+
+// validPublicKey accepts an uncompressed P-256 point (65 bytes, base64).
+func validPublicKey(s string) bool {
+	if len(s) > 200 {
+		return false
+	}
+	b, err := base64.StdEncoding.DecodeString(s)
+	return err == nil && len(b) == 65 && b[0] == 0x04
+}
+
+func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string) {
+	if !validate.RoomID(roomID) || !validPublicKey(publicKey) {
+		c.emit("room:error", map[string]string{"roomId": roomID, "code": "bad_request", "message": "Invalid room or key."})
+		return
+	}
+	room, err := h.CheckRoomAccess(ctx, c.userID, roomID)
+	if err != nil {
+		code := "forbidden"
+		if errors.Is(err, store.ErrNotFound) {
+			code = "not_found"
+		}
+		c.emit("room:error", map[string]string{"roomId": roomID, "code": code, "message": "You cannot join this room."})
+		return
+	}
+
+	h.leaveRoom(ctx, c) // a connection is in at most one room
+
+	h.mu.Lock()
+	lr := h.rooms[roomID]
+	if lr == nil {
+		lr = &liveRoom{id: room.ID, name: room.Name, kind: room.Kind}
+		h.rooms[roomID] = lr
+	}
+	if lr.timer != nil {
+		lr.timer.Stop()
+		lr.timer = nil
+	}
+	c.roomID = roomID
+	c.publicKey = publicKey
+	c.joinedAt = time.Now()
+	existing := make([]memberInfo, 0, len(lr.members))
+	for _, m := range lr.members {
+		existing = append(existing, memberOf(m))
+	}
+	lr.members = append(lr.members, c)
+	joined := memberOf(c)
+	others := append([]*Conn(nil), lr.members[:len(lr.members)-1]...)
+	isOpen := lr.open
+	h.mu.Unlock()
+
+	c.emit("room:joined", map[string]any{
+		"roomId": roomID, "roomName": room.Name, "kind": room.Kind,
+		"isOpen": isOpen, "self": joined, "members": existing,
+	})
+	msg := encode("room:member-joined", joined)
+	for _, m := range others {
+		m.enqueue(msg)
+	}
+
+	_ = h.store.TouchRoom(ctx, roomID)
+	h.broadcastOpenRooms(ctx, c.userID)
+}
+
+func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
+	h.mu.Lock()
+	roomID := c.roomID
+	lr := h.rooms[roomID]
+	if roomID == "" || lr == nil {
+		c.roomID = ""
+		h.mu.Unlock()
+		return
+	}
+	c.roomID = ""
+	c.publicKey = ""
+	for i, m := range lr.members {
+		if m == c {
+			lr.members = append(lr.members[:i], lr.members[i+1:]...)
+			break
+		}
+	}
+	remaining := append([]*Conn(nil), lr.members...)
+	if len(lr.members) == 0 {
+		lr.timer = time.AfterFunc(emptyRoomGrace, func() { h.reapRoom(roomID) })
+	}
+	h.mu.Unlock()
+
+	msg := encode("room:member-left", map[string]string{"connId": c.id, "userId": c.userID})
+	for _, m := range remaining {
+		m.enqueue(msg)
+	}
+	h.broadcastOpenRooms(ctx, c.userID)
+}
+
+func (h *Hub) reapRoom(roomID string) {
+	h.mu.Lock()
+	lr := h.rooms[roomID]
+	if lr == nil || len(lr.members) > 0 {
+		h.mu.Unlock()
+		return
+	}
+	delete(h.rooms, roomID)
+	kind := lr.kind
+	h.mu.Unlock()
+	if kind == "call" {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := h.store.DeleteRoom(ctx, roomID); err != nil {
+			slog.Error("delete call room", "err", err)
+		}
+	}
+}
+
+func (h *Hub) onSetOpen(ctx context.Context, c *Conn, roomID string, isOpen bool) {
+	h.mu.Lock()
+	lr := h.rooms[roomID]
+	if c.roomID != roomID || lr == nil {
+		h.mu.Unlock()
+		c.emit("room:error", map[string]string{"roomId": roomID, "code": "forbidden", "message": "You are not in this room."})
+		return
+	}
+	lr.open = isOpen
+	members := append([]*Conn(nil), lr.members...)
+	h.mu.Unlock()
+
+	msg := encode("room:open-status", map[string]bool{"isOpen": isOpen})
+	userIDs := []string{}
+	seen := map[string]bool{}
+	for _, m := range members {
+		m.enqueue(msg)
+		if !seen[m.userID] {
+			seen[m.userID] = true
+			userIDs = append(userIDs, m.userID)
+		}
+	}
+	h.broadcastOpenRooms(ctx, userIDs...)
+}
+
+// ── E2EE key relay ───────────────────────────────────────────────────────────
+
+// onKey forwards an opaque, recipient-wrapped room key to one member of the
+// sender's room. The server cannot decrypt it.
+func (h *Hub) onKey(c *Conn, to string, keyIndex int, payload string) {
+	if len(payload) == 0 || len(payload) > 1024 || keyIndex < 0 || keyIndex > 1<<30 {
+		return
+	}
+	h.mu.Lock()
+	lr := h.rooms[c.roomID]
+	var target *Conn
+	if lr != nil {
+		for _, m := range lr.members {
+			if m.id == to {
+				target = m
+				break
+			}
+		}
+	}
+	h.mu.Unlock()
+	if target == nil || target == c {
+		return
+	}
+	target.emit("e2ee:key", map[string]any{"from": c.id, "keyIndex": keyIndex, "payload": payload})
+}
+
+// onKeyRequest asks the other members of the room to (re)send the current key.
+func (h *Hub) onKeyRequest(c *Conn) {
+	h.mu.Lock()
+	lr := h.rooms[c.roomID]
+	var others []*Conn
+	if lr != nil {
+		for _, m := range lr.members {
+			if m != c {
+				others = append(others, m)
+			}
+		}
+	}
+	h.mu.Unlock()
+	msg := encode("e2ee:key-requested", map[string]string{"from": c.id})
+	for _, m := range others {
+		m.enqueue(msg)
+	}
+}

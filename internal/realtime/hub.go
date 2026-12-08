@@ -1,0 +1,475 @@
+// Package realtime implements the WebSocket hub: presence, friend
+// notifications, direct calls, room membership/access control and the relay
+// for end-to-end encrypted room keys.
+//
+// The hub never sees a room key. Clients exchange room keys wrapped with
+// ECDH-derived keys of the recipient (see web/src/lib/e2ee); the server only
+// forwards opaque ciphertext between members of the same room.
+package realtime
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"log/slog"
+	"net/http"
+	"sort"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/strkev/voxely/internal/ratelimit"
+	"github.com/strkev/voxely/internal/store"
+)
+
+type Status string
+
+const (
+	StatusOnline    Status = "online"
+	StatusAway      Status = "away"
+	StatusInvisible Status = "invisible"
+)
+
+// emptyRoomGrace is how long an empty room keeps its in-memory state
+// (open flag) so that brief reconnects do not reset it.
+const emptyRoomGrace = 60 * time.Second
+
+// callRingTimeout bounds how long a direct call can be answered.
+const callRingTimeout = 2 * time.Minute
+
+type liveRoom struct {
+	id      string
+	name    string
+	kind    string
+	open    bool
+	members []*Conn // in join order; members[0] is the key-distribution leader
+	timer   *time.Timer
+}
+
+type Hub struct {
+	store  *store.Store
+	events *ratelimit.Limiter
+
+	mu           sync.Mutex
+	byUser       map[string]map[*Conn]struct{}
+	status       map[string]Status
+	rooms        map[string]*liveRoom
+	friendCache  map[string][]string
+	friendGen    uint64               // bumped on every invalidation (see friendIDs)
+	pendingCalls map[string]time.Time // "caller|callee" → ring deadline
+
+	originHosts []string
+}
+
+func NewHub(st *store.Store, originHosts []string) *Hub {
+	return &Hub{
+		store:        st,
+		events:       ratelimit.New(15, time.Second, 60),
+		byUser:       make(map[string]map[*Conn]struct{}),
+		status:       make(map[string]Status),
+		rooms:        make(map[string]*liveRoom),
+		friendCache:  make(map[string][]string),
+		pendingCalls: make(map[string]time.Time),
+		originHosts:  originHosts,
+	}
+}
+
+// ── Connection lifecycle ─────────────────────────────────────────────────────
+
+// Serve upgrades an already authenticated request to a WebSocket.
+func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, user store.PublicUser, sessionHash []byte) {
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		// Cross-site WebSocket hijacking protection: only our own origin.
+		OriginPatterns: h.originHosts,
+	})
+	if err != nil {
+		return
+	}
+	c := &Conn{
+		id:          newConnID(),
+		userID:      user.ID,
+		sessionHash: hex.EncodeToString(sessionHash),
+		name:        user.Name,
+		hub:         h,
+		ws:          ws,
+		send:        make(chan []byte, sendBuffer),
+		done:        make(chan struct{}),
+	}
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	h.register(ctx, c)
+	defer h.unregister(context.WithoutCancel(ctx), c)
+
+	go c.writeLoop(ctx)
+	c.readLoop(ctx)
+	c.close(websocket.StatusNormalClosure, "")
+}
+
+func (h *Hub) register(ctx context.Context, c *Conn) {
+	h.mu.Lock()
+	set, ok := h.byUser[c.userID]
+	if !ok {
+		set = make(map[*Conn]struct{})
+		h.byUser[c.userID] = set
+	}
+	first := len(set) == 0
+	set[c] = struct{}{}
+	if _, ok := h.status[c.userID]; !ok {
+		h.status[c.userID] = StatusOnline
+	}
+	myStatus := h.status[c.userID]
+	h.mu.Unlock()
+
+	h.sendPresenceSnapshot(ctx, c)
+
+	if first && myStatus != StatusInvisible {
+		h.emitToFriends(ctx, c.userID, "friend:online", map[string]any{"userId": c.userID, "status": myStatus})
+	}
+}
+
+func (h *Hub) unregister(ctx context.Context, c *Conn) {
+	h.leaveRoom(ctx, c)
+
+	h.mu.Lock()
+	set := h.byUser[c.userID]
+	delete(set, c)
+	last := len(set) == 0
+	wasInvisible := h.status[c.userID] == StatusInvisible
+	if last {
+		delete(h.byUser, c.userID)
+		delete(h.status, c.userID)
+		delete(h.friendCache, c.userID) // keep the cache bounded to online users
+	}
+	h.mu.Unlock()
+
+	h.events.Reset(c.id)
+	if last && !wasInvisible {
+		h.emitToFriends(ctx, c.userID, "friend:offline", map[string]any{"userId": c.userID})
+	}
+}
+
+func (h *Hub) sessionValid(ctx context.Context, hexHash string) bool {
+	raw, err := hex.DecodeString(hexHash)
+	if err != nil {
+		return false
+	}
+	_, err = h.store.SessionByHash(ctx, raw)
+	return err == nil
+}
+
+// ── Public API used by HTTP handlers ─────────────────────────────────────────
+
+// EmitToUser sends an event to all connections of a user.
+func (h *Hub) EmitToUser(userID, event string, data any) {
+	msg := encode(event, data)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.byUser[userID] {
+		c.enqueue(msg)
+	}
+}
+
+// Presence returns the visible status of a user and whether they appear online.
+func (h *Hub) Presence(userID string) (Status, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	st := h.status[userID]
+	return st, len(h.byUser[userID]) > 0 && st != StatusInvisible
+}
+
+// InvalidateFriends drops cached friend lists after friendship changes and
+// refreshes presence/open-room information for the affected users.
+func (h *Hub) InvalidateFriends(ctx context.Context, userIDs ...string) {
+	h.mu.Lock()
+	h.friendGen++
+	for _, id := range userIDs {
+		delete(h.friendCache, id)
+	}
+	h.mu.Unlock()
+	h.broadcastOpenRooms(ctx, userIDs...)
+}
+
+// UserUpdated propagates a name change to live connections.
+func (h *Hub) UserUpdated(u store.PublicUser) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.byUser[u.ID] {
+		c.name = u.Name
+	}
+}
+
+// CloseSession disconnects all connections that belong to a session (logout).
+func (h *Hub) CloseSession(sessionHash []byte) {
+	hx := hex.EncodeToString(sessionHash)
+	var victims []*Conn
+	h.mu.Lock()
+	for _, set := range h.byUser {
+		for c := range set {
+			if c.sessionHash == hx {
+				victims = append(victims, c)
+			}
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range victims {
+		c.emit("session:revoked", nil)
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			c.close(StatusSessionEnded, "logged out")
+		}()
+	}
+}
+
+// CloseUser disconnects every connection of a user (account deletion,
+// password change, admin action). keepSession may be nil.
+func (h *Hub) CloseUser(userID string, keepSession []byte) {
+	keep := ""
+	if keepSession != nil {
+		keep = hex.EncodeToString(keepSession)
+	}
+	var victims []*Conn
+	h.mu.Lock()
+	for c := range h.byUser[userID] {
+		if c.sessionHash != keep {
+			victims = append(victims, c)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range victims {
+		c.emit("session:revoked", nil)
+		go func() {
+			time.Sleep(100 * time.Millisecond)
+			c.close(StatusSessionEnded, "session revoked")
+		}()
+	}
+}
+
+// UserInRoom reports whether a user currently has a connection joined to roomID.
+func (h *Hub) UserInRoom(userID, roomID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	lr := h.rooms[roomID]
+	if lr == nil {
+		return false
+	}
+	for _, m := range lr.members {
+		if m.userID == userID {
+			return true
+		}
+	}
+	return false
+}
+
+// ErrNoAccess is returned when a user may not enter a room.
+var ErrNoAccess = errors.New("no access to room")
+
+// CheckRoomAccess enforces the room access policy:
+//   - normal rooms: anyone logged in who knows the 128-bit id;
+//   - call rooms: users on the access list, or friends of a current
+//     participant while the room is marked open.
+func (h *Hub) CheckRoomAccess(ctx context.Context, userID, roomID string) (store.Room, error) {
+	room, err := h.store.RoomByID(ctx, roomID)
+	if err != nil {
+		return room, err
+	}
+	if room.Kind == "room" {
+		return room, nil
+	}
+	ok, err := h.store.HasRoomAccess(ctx, roomID, userID)
+	if err != nil || ok {
+		return room, err
+	}
+	h.mu.Lock()
+	lr := h.rooms[roomID]
+	var memberIDs []string
+	if lr != nil && lr.open {
+		for _, m := range lr.members {
+			memberIDs = append(memberIDs, m.userID)
+		}
+	}
+	h.mu.Unlock()
+	friends, err := h.friendIDs(ctx, userID)
+	if err != nil {
+		return room, err
+	}
+	for _, fid := range friends {
+		for _, mid := range memberIDs {
+			if fid == mid {
+				return room, nil
+			}
+		}
+	}
+	return room, ErrNoAccess
+}
+
+// ── Friends helpers ──────────────────────────────────────────────────────────
+
+func (h *Hub) friendIDs(ctx context.Context, userID string) ([]string, error) {
+	h.mu.Lock()
+	ids, ok := h.friendCache[userID]
+	gen := h.friendGen
+	h.mu.Unlock()
+	if ok {
+		return ids, nil
+	}
+	ids, err := h.store.FriendIDs(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	h.mu.Lock()
+	// Only cache if no friendship changed while we were reading; otherwise a
+	// stale list (e.g. a just-removed friend) could stick in the cache.
+	if h.friendGen == gen {
+		h.friendCache[userID] = ids
+	}
+	h.mu.Unlock()
+	return ids, nil
+}
+
+func (h *Hub) emitToFriends(ctx context.Context, userID, event string, data any) {
+	ids, err := h.friendIDs(ctx, userID)
+	if err != nil {
+		slog.Error("load friends", "err", err)
+		return
+	}
+	msg := encode(event, data)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, fid := range ids {
+		for c := range h.byUser[fid] {
+			c.enqueue(msg)
+		}
+	}
+}
+
+type friendPresence struct {
+	ID     string `json:"id"`
+	Status Status `json:"status"`
+}
+
+func (h *Hub) sendPresenceSnapshot(ctx context.Context, c *Conn) {
+	ids, err := h.friendIDs(ctx, c.userID)
+	if err != nil {
+		slog.Error("presence snapshot", "err", err)
+		return
+	}
+	online := []friendPresence{}
+	h.mu.Lock()
+	for _, fid := range ids {
+		st := h.status[fid]
+		if len(h.byUser[fid]) > 0 && st != StatusInvisible {
+			online = append(online, friendPresence{ID: fid, Status: st})
+		}
+	}
+	my := h.status[c.userID]
+	h.mu.Unlock()
+
+	c.emit("friend:online-list", map[string]any{"users": online})
+	c.emit("friend:status-changed", map[string]any{"userId": c.userID, "status": my})
+	c.emit("friend:open-rooms-list", h.openRoomsFor(ctx, c.userID))
+}
+
+// ── Open rooms ───────────────────────────────────────────────────────────────
+
+type openRoom struct {
+	RoomID                string   `json:"roomId"`
+	RoomName              string   `json:"roomName"`
+	Participants          []string `json:"participants"`
+	TotalParticipantCount int      `json:"totalParticipantCount"`
+}
+
+func (h *Hub) openRoomsFor(ctx context.Context, userID string) []openRoom {
+	ids, err := h.friendIDs(ctx, userID)
+	if err != nil {
+		return []openRoom{}
+	}
+	friends := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		friends[id] = true
+	}
+	out := []openRoom{}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, lr := range h.rooms {
+		if !lr.open {
+			continue
+		}
+		seen := map[string]bool{}
+		var visibleFriends []string
+		for _, m := range lr.members {
+			if seen[m.userID] {
+				continue
+			}
+			seen[m.userID] = true
+			// Invisible users are never revealed, not even through rooms.
+			if friends[m.userID] && h.status[m.userID] != StatusInvisible {
+				visibleFriends = append(visibleFriends, m.userID)
+			}
+		}
+		if len(visibleFriends) == 0 {
+			continue
+		}
+		out = append(out, openRoom{
+			RoomID: lr.id, RoomName: lr.name,
+			Participants: visibleFriends, TotalParticipantCount: len(seen),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].RoomName < out[j].RoomName })
+	return out
+}
+
+// broadcastOpenRooms refreshes the open-room list for the given users and
+// all of their friends.
+func (h *Hub) broadcastOpenRooms(ctx context.Context, userIDs ...string) {
+	targets := map[string]bool{}
+	for _, uid := range userIDs {
+		targets[uid] = true
+		ids, err := h.friendIDs(ctx, uid)
+		if err != nil {
+			continue
+		}
+		for _, f := range ids {
+			targets[f] = true
+		}
+	}
+	for uid := range targets {
+		h.mu.Lock()
+		online := len(h.byUser[uid]) > 0
+		h.mu.Unlock()
+		if !online {
+			continue
+		}
+		h.EmitToUser(uid, "friend:open-rooms-list", h.openRoomsFor(ctx, uid))
+	}
+}
+
+// ── Janitor ──────────────────────────────────────────────────────────────────
+
+// RunJanitor periodically purges expired sessions and long-unused rooms.
+func (h *Hub) RunJanitor(ctx context.Context) {
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		if n, err := h.store.PurgeExpiredSessions(ctx); err == nil && n > 0 {
+			slog.Info("purged expired sessions", "count", n)
+		}
+		if n, err := h.store.PurgeInactiveRooms(ctx, 30*24*time.Hour); err == nil && n > 0 {
+			slog.Info("purged inactive rooms", "count", n)
+		}
+		h.mu.Lock()
+		for k, deadline := range h.pendingCalls {
+			if time.Now().After(deadline) {
+				delete(h.pendingCalls, k)
+			}
+		}
+		h.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}

@@ -1,82 +1,85 @@
-# Voxely - Projektdokumentation
+# Voxely – Projektdokumentation
 
-Diese Dokumentation bietet einen Überblick über den Tech-Stack, die Architektur der Anwendung, die Sicherheitsmaßnahmen, die Datenstrukturen sowie nützliche Befehle für den Betrieb von **Voxely**.
+Überblick über Tech-Stack, Aufbau, Sicherheit, Daten und Betrieb von **Voxely**.
+Details: [ARCHITECTURE.md](./ARCHITECTURE.md), Einrichtung: [README.md](./README.md).
 
 ## 1. Tech-Stack
 
-Voxely ist in ein Backend und ein Frontend unterteilt und nutzt modernste Web-Technologien für eine sichere und schnelle Kommunikation:
+**Server** (ein Binary `voxely`)
+- **Sprache:** Go, nur Standardbibliothek plus pgx (PostgreSQL), coder/websocket, x/crypto
+- **Datenbank:** PostgreSQL, lokal über Unix-Socket
+- **Echtzeit:** eigener WebSocket-Hub (Präsenz, Anrufe, Raum-Mitglieder, Schlüsselverteilung)
+- **Medien:** eigener LiveKit-Server (WebRTC-SFU) auf demselben Host
+- **HTTPS:** direkt in Voxely (Let's Encrypt, automatische Verlängerung)
 
-**Backend:**
-- **Laufzeitumgebung:** Node.js mit Express.js 5
-- **Sprache:** TypeScript 5
-- **Datenbank & ORM:** PostgreSQL mit Prisma ORM (inkl. Field Encryption)
-- **Echtzeit-Kommunikation:** Socket.io 4.8 (Chat)
-- **Audio/Video Streaming:** LiveKit Server (WebRTC SFU)
-- **Caching/In-Memory:** Redis (JWT-Blacklisting)
-
-**Frontend:**
-- **Framework:** Next.js 16 (React 19)
-- **PWA:** Installierbar mit Service Worker und Offline-Support
-- **Sprache:** TypeScript 5
+**Frontend** (im Binary eingebettet)
+- **Framework:** Preact (React-kompatibel), TypeScript
 - **Styling:** Tailwind CSS v4
-- **State Management:** Zustand 5
-- **Echtzeit & Medien:** LiveKit Components React & Socket.io-client
-- **Icons:** Lucide React
-- **Animationen:** Framer Motion (Mascot-Bubbles, UI-Effekte)
-- **Monitoring:** `./security-test.sh` (Automatisierte Sicherheits- & Qualitätsaudits)
+- **Medien:** livekit-client mit Ende-zu-Ende-Verschlüsselung
+- **PWA:** installierbar, Service Worker
+- **Build:** esbuild + Tailwind-CLI; Fremdpakete versioniert und per Prüfsumme gesichert
 
-## 2. Komponenten und Pages
+Entfallen gegenüber der früheren Version: Node.js, Next.js, Express, Prisma, Socket.IO, Redis,
+Docker, nginx, certbot, pm2.
 
-Die Struktur des **Frontends** ist wie folgt aufgeteilt:
+## 2. Seiten und Komponenten
 
-**Pages (im Ordner `src/app`):**
-- `/` (Landing): Einstiegspunkt der Anwendung.
-- `/login` & `/register`: Authentifizierung mit Invite-Code-System.
-- `/dashboard`: Zentrale Übersicht zur Freundesverwaltung und Raumerstellung.
-- `/room/[roomId]`: Kern der App mit Video/Audio-Übertragung und Echtzeit-Chat.
-- `/settings`: Benutzer- und App-Einstellungen.
+**Seiten**
+- `/` – Startseite
+- `/login`, `/register` – Anmeldung, Registrierung mit Einladungscode
+- `/dashboard` – Freunde, Räume anlegen und beitreten (Code oder Link)
+- `/room/<id>` – Audio/Video, Bildschirmfreigabe, verschlüsselter Chat und Dateien
+- `/settings` – Profil, Audio/Video, Qualität, Konto
 
-**Kern-Komponenten:**
-- `AuthProvider.tsx`: Sicherstellung der Session-Konsistenz.
-- `ChatSidebar.tsx`: Echtzeit-Textnachrichten mit XSS-Schutz.
-- `FriendsSidebar.tsx`: Management von Online-Status und Interaktionen.
-- `SettingsModal.tsx`: Zentraler Container für App-Einstellungen.
-- `settings/` (Ordner): Modularisierte Einstellungs-Tabs (Audio/Video, Profil, Account, Qualität).
-- `voxy.tsx`: Interaktives Maskottchen "Voxy".
-- `TutorialSpotlight.tsx`: System für die geführte Dashboard-Tour.
-- `sw.js` & `manifest.json`: Ermöglichen den PWA-Betrieb.
+**Wichtige Komponenten**
+- `AuthProvider` – Sitzung prüfen (Cookie), Abmeldung bei Sitzungsende
+- `FriendsProvider` / `FriendsSidebar` – Freunde, Online-Status, Einladungen
+- `ChatSidebar` – flüchtiger, verschlüsselter Chat
+- `EncryptionInfoModal` – Sicherheitsnummern der Raumteilnehmer
+- `voxy.tsx` / `TutorialSpotlight` – Maskottchen und geführte Tour
 
-## 3. Sicherheitsmaßnahmen
+## 3. Sicherheit
 
-- **Ende-zu-Ende Verschlüsselung:** Bestimmte Datenbankfelder werden mittels `prisma-field-encryption` serverseitig verschlüsselt.
-- **Passwort-Sicherheit:** Hashing mit **Bcrypt** (Salted). Keine Klartext-Speicherung.
-- **Authentifizierung:** **JWT (JSON Web Tokens)** mit sicherem Widerruf (Blacklisting) via Redis bei Logout.
-- **Rate-Limiting:** Schutz vor Brute-Force auf Auth-Endpoints und Spam-Schutz im Chat.
-- **Sicherheits-Audit:** Regelmäßige Prüfung auf veraltete Pakete (CVEs) und Code-Qualität.
-- **Dependency Hardening:** Einsatz von Next.js 16 Security-Features und stabilen Socket.io-Libraries.
-- **Bereinigung:** Umfassender XSS-Schutz durch `sanitize-html` im Backend und `isomorphic-dompurify` im Frontend.
+- **Ende-zu-Ende-Verschlüsselung** für Audio, Video, Bildschirm, Chat und Dateien – auch mit
+  mehreren Teilnehmern. Raumschlüssel werden nur zwischen den Geräten ausgetauscht und beim
+  Verlassen eines Teilnehmers erneuert. Sicherheitsnummern zum Gegenprüfen.
+- **Kein Chatverlauf auf dem Server.**
+- **Passwörter:** Argon2id (übernommene alte bcrypt-Passwörter werden beim ersten Login umgestellt).
+- **Konto löschen** nur mit Passwort; Anrufe können nur angenommen werden, solange sie klingeln.
+- **Sitzungen:** zufälliges Token im `HttpOnly`-Cookie, in der Datenbank nur als Hash; sofort
+  widerrufbar.
+- **Web-Schutz:** strikte Content-Security-Policy, CSRF-Schutz über Origin-Prüfung, HSTS.
+- **Rate-Limits** für Login, Registrierung, Anfragen, Räume und Tokens.
+- **Betrieb:** gehärtete systemd-Dienste, Datenbank und LiveKit-API nicht aus dem Netz erreichbar,
+  Firewall.
+- **Lieferkette:** gepinnte und geprüfte Abhängigkeiten, signierte Releases, keine automatischen
+  Dependency-Merges.
 
 ## 4. Datenmodell
 
-Das System nutzt PostgreSQL zur permanenten Speicherung:
+PostgreSQL speichert nur, was dauerhaft nötig ist:
+- **users** – Name, Passwort-Hash, Avatarfarbe
+- **sessions** – Hash des Sitzungstokens, Ablaufzeit
+- **friendships**, **friend_requests**
+- **rooms**, **room_access** – Räume und Berechtigungen für Direktanrufe
 
-- **User:** Profile, Credentials und Metadaten.
-- **Friendships & Requests:** Soziales Netzwerk der Nutzer.
-- **Rooms:** Konfiguration und Metadaten der Kommunikationskanäle.
-- **ChatMessages:** Persistierte Nachrichtenhistorie.
+Keine Chatnachrichten. Ungenutzte Räume (30 Tage) und abgelaufene Sitzungen werden automatisch
+gelöscht.
 
-## 5. Betrieb & Verwaltung
+## 5. Betrieb und Verwaltung
 
-Die Verwaltung erfolgt primär über das `setup.sh` Script oder manuell via PM2 und Docker:
+**Dienste (systemd)**
+- `voxely` – Webanwendung, API, Echtzeit, HTTPS
+- `livekit` – Medienserver
+- `postgresql` – Datenbank
 
-**Dienste (Docker):**
-- `voxely-postgres`: Relationale Datenbank.
-- `voxely-redis`: Token-Management.
-- `voxely-livekit`: Medien-Server.
-
-**Anwendung (PM2):**
-- `voxely-backend`: API & WebSocket Server.
-- `voxely-frontend`: Next.js App.
+**Befehle**
+- Einrichten: `sudo ./deploy/setup-server.sh --domain … --email …`
+- Update: `sudo voxely-update --binary ./voxely-linux-amd64`
+- Logs: `journalctl -u voxely -f`
+- Verwaltung: `sudo voxely-admin users list | users export | users delete | users logout`
+- Umzug von der alten Version mit allen Konten: `sudo ./deploy/migrate-from-legacy.sh --domain … --email … --binary …`
+- Alte Installation ohne Datenübernahme entfernen: `sudo ./deploy/cleanup-legacy.sh`
 
 ---
-*Voxely - Sicher. Minimalistisch. Echtzeit.*
+*Voxely – Sicher. Minimalistisch. Echtzeit.*
