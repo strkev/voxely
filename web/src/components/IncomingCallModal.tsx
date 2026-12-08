@@ -8,9 +8,17 @@ import { playSound } from '@/lib/sounds';
 
 export const IncomingCallModal: React.FC = () => {
     const { soundVolume, soundsEnabled } = useSettingsStore();
-    const { incomingCall, outgoingCall, clearOutgoingCall, friends } = useFriendsStore();
+    const { incomingCall, outgoingCall, clearOutgoingCall, clearIncomingCall, friends } = useFriendsStore();
     const callee = outgoingCall ? friends.find(f => f.id === outgoingCall.recipientId) : undefined;
     const { respondToCall, terminateCall } = useFriends();
+
+    // Safety net: the server ends unanswered calls after 2 minutes. Should
+    // that event get lost (e.g. connection drop), stop ringing locally too.
+    useEffect(() => {
+        if (!incomingCall) return;
+        const t = setTimeout(clearIncomingCall, 125_000);
+        return () => clearTimeout(t);
+    }, [incomingCall, clearIncomingCall]);
 
     // Play ringing sound
     useEffect(() => {

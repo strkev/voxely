@@ -291,16 +291,34 @@ func TestCallOfflineFriend(t *testing.T) {
 	// Invisible looks exactly like offline (no push subscription → none).
 	wb = bob.ws()
 	wb.send("presence:set-status", map[string]string{"status": "invisible"})
-	wb.expect("friend:status-changed")
+	for wb.expect("friend:status-changed")["status"] != "invisible" {
+	}
 	wa.send("call:initiate", map[string]string{"friendId": bobID})
 	if r := wa.expect("call:ringing"); r["via"] != "none" {
 		t.Fatalf("invisible callee: %v", r)
 	}
 	wb.send("presence:set-status", map[string]string{"status": "online"})
-	wb.expect("friend:status-changed")
+	for wb.expect("friend:status-changed")["status"] != "online" {
+	}
 	wa.send("call:initiate", map[string]string{"friendId": bobID})
 	if r := wa.expect("call:ringing"); r["via"] != "app" {
 		t.Fatalf("online callee: %v", r)
+	}
+
+	// Declined on one device: the caller is told, and the callee's other
+	// devices stop ringing.
+	wb2 := bob.ws()
+	wb.expect("call:incoming")
+	wa.send("call:terminate", map[string]string{"friendId": bobID})
+	wb.expect("call:terminated")
+	wb2.expect("call:terminated")
+	wa.send("call:initiate", map[string]string{"friendId": bobID})
+	wb.expect("call:incoming")
+	wb2.expect("call:incoming")
+	wb.send("call:response", map[string]any{"callerId": aliceID, "accepted": false})
+	wa.expect("call:rejected")
+	if h := wb2.expect("call:handled"); h["callerId"] != aliceID || h["accepted"] != false {
+		t.Fatalf("handled: %v", h)
 	}
 }
 

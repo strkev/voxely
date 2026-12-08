@@ -157,6 +157,11 @@ export function useFriendsSocket(userId: string | null) {
             toast.error(`${friend?.name || 'User'} declined the call.`);
         });
 
+        // Answered or declined on another of this user's devices.
+        on('call:handled', ({ callerId }: { callerId: string }) => {
+            if (useFriendsStore.getState().incomingCall?.caller.id === callerId) clearIncomingCall();
+        });
+
         on('call:terminated', ({ fromUserId }: { fromUserId: string }) => {
             clearIncomingCall();
             const friend = useFriendsStore.getState().friends.find(f => f.id === fromUserId);
