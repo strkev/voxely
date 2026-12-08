@@ -6,7 +6,10 @@
 #   sudo ./deploy/migrate-from-legacy.sh --domain voxely.example.com --email admin@example.com \
 #        --binary ./voxely-linux-amd64 [--app-dir /path/to/old/voxely] [--user OLDUSER]
 #        [--invite-code CODE | --open-registration] [--container voxely-postgres]
-#        [--legacy-db NAME] [--legacy-db-url URL] [--yes]
+#        [--legacy-db NAME] [--legacy-db-url URL] [--behind-nginx] [--yes]
+#
+# If nginx also serves other sites on this server, they keep running and Voxely
+# is set up behind nginx (detected automatically; see setup-server.sh).
 #
 # Steps:
 #   1. export   – full backup (pg_dump) + accounts/friends as CSV into
@@ -32,13 +35,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 DOMAIN="" EMAIL="" BINARY="" INVITE_CODE="" OPEN_REGISTRATION=0
 APP_DIR="" OLD_USER="${SUDO_USER:-}" CONTAINER="voxely-postgres" LEGACY_DB="" LEGACY_DB_URL=""
-ASSUME_YES=0 EXPORT_ONLY=0 IMPORT_DIR="" TARGET_DB_URL=""
+ASSUME_YES=0 EXPORT_ONLY=0 IMPORT_DIR="" TARGET_DB_URL="" BEHIND_NGINX=0
 
 red() { printf '\033[31m%s\033[0m\n' "$*"; }
 green() { printf '\033[32m%s\033[0m\n' "$*"; }
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 die() { red "error: $*" >&2; exit 1; }
-usage() { sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,6 +58,7 @@ while [ $# -gt 0 ]; do
     --export-only) EXPORT_ONLY=1; shift ;;
     --import) IMPORT_DIR="${2:-}"; shift 2 ;;
     --target-db-url) TARGET_DB_URL="${2:-}"; shift 2 ;;
+    --behind-nginx) BEHIND_NGINX=1; shift ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     -h|--help) usage 0 ;;
     *) red "unknown option: $1"; usage 2 ;;
@@ -273,7 +277,7 @@ fi
 
 echo
 echo "The export is complete and verified. Next, the old installation is REMOVED"
-echo "(containers, volumes, nginx, pm2${APP_DIR:+, $APP_DIR}) and Voxely is installed fresh."
+echo "(containers, volumes, the voxely nginx site, pm2${APP_DIR:+, $APP_DIR}; other nginx sites stay) and Voxely is installed fresh."
 echo "Backup + export: $EXPORT_DIR"
 if [ "$ASSUME_YES" -ne 1 ]; then
   read -r -p "Type 'migrate' to continue: " answer
@@ -296,6 +300,7 @@ step "Installing the new version"
 setup_args=(--domain "$DOMAIN" --email "$EMAIL" --binary "$BINARY")
 [ -n "$INVITE_CODE" ] && setup_args+=(--invite-code "$INVITE_CODE")
 [ "$OPEN_REGISTRATION" -eq 1 ] && setup_args+=(--open-registration)
+[ "$BEHIND_NGINX" -eq 1 ] && setup_args+=(--behind-nginx)
 "$SCRIPT_DIR/setup-server.sh" "${setup_args[@]}"
 
 do_import "$EXPORT_DIR"

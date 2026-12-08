@@ -5,11 +5,13 @@
 #                                   [--keep-nginx] [--keep-docker-images]
 #
 # Removes (only things the old setup.sh created):
-#   • pm2 processes voxely-backend / voxely-frontend (and pm2 autostart, if nothing else runs)
+#   • pm2 processes of the old app (names from ecosystem.config.cjs in --app-dir, plus
+#     voxely-backend/-frontend, dc-backend/-frontend) and pm2 autostart, if nothing else runs
 #   • Docker containers voxely-postgres, voxely-redis, voxely-livekit + their volumes
 #     (THIS DELETES THE OLD DATABASE – export it first if you need it, see below)
-#   • nginx site "voxely" (nginx is stopped + disabled so Voxely can own 80/443)
-#   • the certbot certificate for the domain and /etc/cron.d/certbot-renew
+#   • nginx site "voxely". If nginx serves no other site, nginx is stopped + disabled
+#     and the certbot certificate is deleted, so Voxely can own 80/443. If other sites
+#     exist (or --keep-nginx), nginx, certbot and all certificates stay untouched.
 #   • old ufw rules (3000, 4000, 7880, 7443, 7882/udp)
 #   • the old checkout (only with --app-dir)
 #
@@ -63,7 +65,15 @@ as_old_user() {
 # ── pm2 ──────────────────────────────────────────────────────────────────────
 step "pm2"
 if as_old_user sh -c 'command -v pm2' >/dev/null 2>&1; then
-  as_old_user pm2 delete voxely-backend voxely-frontend >/dev/null 2>&1 && note "removed pm2 apps" || note "no voxely pm2 apps"
+  PM2_APPS="voxely-backend voxely-frontend dc-backend dc-frontend"
+  if [ -n "$APP_DIR" ] && [ -f "$APP_DIR/ecosystem.config.cjs" ]; then
+    PM2_APPS="$PM2_APPS $(grep -oE "name:[[:space:]]*['\"][^'\"]+['\"]" "$APP_DIR/ecosystem.config.cjs" | sed -E "s/^name:[[:space:]]*['\"]//; s/['\"]\$//" | tr '\n' ' ')"
+  fi
+  removed=""
+  for app in $(printf '%s' "$PM2_APPS" | tr -s ' ' '\n' | sort -u); do
+    as_old_user pm2 delete "$app" >/dev/null 2>&1 && removed="$removed $app"
+  done
+  note "removed pm2 apps:${removed:- none found}"
   as_old_user pm2 save --force >/dev/null 2>&1 || true
   if [ "$(as_old_user pm2 jlist 2>/dev/null | tr -d '[:space:]')" = "[]" ]; then
     for unit in /etc/systemd/system/pm2-*.service; do
@@ -98,17 +108,33 @@ fi
 
 # ── nginx + certbot ──────────────────────────────────────────────────────────
 step "nginx and certbot"
+OTHER_SITES=""
+if [ -d /etc/nginx/sites-enabled ]; then
+  OTHER_SITES=$(find /etc/nginx/sites-enabled -mindepth 1 -maxdepth 1 ! -name voxely ! -name default -printf '%f ' 2>/dev/null)
+fi
+if [ -n "$OTHER_SITES" ] && [ "$KEEP_NGINX" -eq 0 ]; then
+  KEEP_NGINX=1
+  note "nginx also serves: $OTHER_SITES-> nginx and certbot stay, Voxely will run behind nginx"
+fi
 DOMAINS=""
 if [ -f /etc/nginx/sites-available/voxely ]; then
   DOMAINS=$(sed -n 's/^\s*server_name\s\+\([^;]*\);.*/\1/p' /etc/nginx/sites-available/voxely | tr ' ' '\n' | grep -v '^_$' | sort -u | tr '\n' ' ')
 fi
 rm -f /etc/nginx/sites-enabled/voxely /etc/nginx/sites-available/voxely && note "removed nginx site 'voxely'"
-if command -v certbot >/dev/null 2>&1; then
-  for d in $DOMAINS; do
-    certbot delete --non-interactive --cert-name "$d" >/dev/null 2>&1 && note "deleted certificate $d" || true
-  done
+if [ "$KEEP_NGINX" -eq 1 ]; then
+  # Other sites keep running; the certificate of the Voxely domain is reused by setup-server.sh.
+  if command -v nginx >/dev/null 2>&1 && systemctl is-active --quiet nginx; then
+    if nginx -t >/dev/null 2>&1; then systemctl reload nginx && note "nginx reloaded (other sites unaffected)"
+    else echo "warning: nginx -t fails after removing the voxely site – check with: sudo nginx -t" >&2; fi
+  fi
+else
+  if command -v certbot >/dev/null 2>&1; then
+    for d in $DOMAINS; do
+      certbot delete --non-interactive --cert-name "$d" >/dev/null 2>&1 && note "deleted certificate $d" || true
+    done
+  fi
+  rm -f /etc/cron.d/certbot-renew
 fi
-rm -f /etc/cron.d/certbot-renew
 if command -v nginx >/dev/null 2>&1 && [ "$KEEP_NGINX" -eq 0 ]; then
   systemctl disable --now nginx >/dev/null 2>&1 || true
   systemctl disable --now certbot.timer >/dev/null 2>&1 || true
@@ -142,10 +168,12 @@ if [ -n "$APP_DIR" ]; then
   rm -rf -- "$APP_DIR" && note "deleted $APP_DIR"
 fi
 
-for port in 80 443; do
-  if [ -n "$(ss -ltnH "sport = :$port" 2>/dev/null)" ]; then
-    echo "warning: port $port is still in use:" >&2
-    ss -ltnpH "sport = :$port" >&2
-  fi
-done
+if [ "$KEEP_NGINX" -eq 0 ]; then
+  for port in 80 443; do
+    if [ -n "$(ss -ltnH "sport = :$port" 2>/dev/null)" ]; then
+      echo "warning: port $port is still in use:" >&2
+      ss -ltnpH "sport = :$port" >&2
+    fi
+  done
+fi
 printf '\n\033[32mLegacy installation removed. Next: sudo ./deploy/setup-server.sh --domain … --email …\033[0m\n'
