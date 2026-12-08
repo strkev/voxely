@@ -26,6 +26,11 @@ Commands:
   users delete <name|id> [--yes]     DSGVO Art. 17 deletion of a user and all their data
   users logout <name|id>             Revoke all sessions of a user
   sessions purge                     Delete expired sessions
+
+  invites allow <name|id>            Let a user create invite codes in the app
+  invites deny <name|id>             Withdraw it (also revokes their open codes)
+  invites list [name|id]             All codes: who created them, who used them
+  invites revoke <code>              Revoke an unused code
 `
 
 func Run(ctx context.Context, st *store.Store, args []string, stdout io.Writer) error {
@@ -63,7 +68,50 @@ func Run(ctx context.Context, st *store.Store, args []string, stdout io.Writer) 
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "Revoked %d session(s) of %s. Open connections close within 10 minutes.\n", n, u.Name)
+		fmt.Fprintf(stdout, "Revoked %d session(s) of %s. Open connections close within a minute.\n", n, u.Name)
+		return nil
+	case "invites allow", "invites deny":
+		if len(args) < 3 {
+			return fmt.Errorf("usage: invites %s <name|id>", args[1])
+		}
+		u, err := resolve(ctx, st, args[2])
+		if err != nil {
+			return err
+		}
+		allow := args[1] == "allow"
+		if err := st.SetCanInvite(ctx, u.ID, allow); err != nil {
+			return err
+		}
+		if allow {
+			fmt.Fprintf(stdout, "%s can now create invite codes (Settings → Account → Invite friends).\n", u.Name)
+		} else {
+			fmt.Fprintf(stdout, "%s can no longer create invite codes; their open codes were revoked.\n", u.Name)
+		}
+		return nil
+	case "invites list":
+		by := ""
+		if len(args) > 2 {
+			u, err := resolve(ctx, st, args[2])
+			if err != nil {
+				return err
+			}
+			by = u.ID
+		}
+		return listInvites(ctx, st, by, stdout)
+	case "invites revoke":
+		if len(args) < 3 {
+			return errors.New("usage: invites revoke <code>")
+		}
+		code, ok := validate.InviteCode(args[2])
+		if !ok {
+			return fmt.Errorf("%q is not a user invite code", args[2])
+		}
+		if err := st.RevokeInvite(ctx, code, ""); errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("code %s not found or already used/revoked", code)
+		} else if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Revoked %s.\n", code)
 		return nil
 	case "sessions purge":
 		n, err := st.PurgeExpiredSessions(ctx)
@@ -98,9 +146,13 @@ func listUsers(ctx context.Context, st *store.Store, out io.Writer) error {
 		return err
 	}
 	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "ID\tNAME\tCREATED\tACTIVE SESSIONS")
+	fmt.Fprintln(tw, "ID\tNAME\tCREATED\tACTIVE SESSIONS\tCAN INVITE\tINVITED BY")
 	for _, u := range users {
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\n", u.ID, u.Name, u.CreatedAt.Format(time.DateTime), u.Sessions)
+		can := "-"
+		if u.CanInvite {
+			can = "yes"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\t%s\n", u.ID, u.Name, u.CreatedAt.Format(time.DateTime), u.Sessions, can, deref(u.InvitedBy, "-"))
 	}
 	fmt.Fprintf(tw, "\n%d user(s)\n", len(users))
 	return tw.Flush()
@@ -152,4 +204,36 @@ func deleteUser(ctx context.Context, st *store.Store, ref string, yes bool, out 
 	}
 	fmt.Fprintf(out, "Deleted user %s and all associated data (sessions, friendships, requests, room access).\n", u.Name)
 	return nil
+}
+
+func deref(p *string, def string) string {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
+func listInvites(ctx context.Context, st *store.Store, by string, out io.Writer) error {
+	invites, err := st.Invites(ctx, by)
+	if err != nil {
+		return err
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "CODE\tCREATED BY\tCREATED\tEXPIRES\tSTATUS")
+	now := time.Now()
+	for _, inv := range invites {
+		status := "open"
+		switch {
+		case inv.UsedAt != nil:
+			status = "used by " + deref(inv.UsedBy, "(deleted user)") + " on " + inv.UsedAt.Format(time.DateTime)
+		case inv.RevokedAt != nil:
+			status = "revoked"
+		case now.After(inv.ExpiresAt):
+			status = "expired"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", inv.Code, deref(inv.Inviter, "(deleted user)"),
+			inv.CreatedAt.Format(time.DateTime), inv.ExpiresAt.Format(time.DateTime), status)
+	}
+	fmt.Fprintf(tw, "\n%d code(s)\n", len(invites))
+	return tw.Flush()
 }

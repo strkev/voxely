@@ -36,6 +36,9 @@ type env struct {
 	t      *testing.T
 	srv    *httptest.Server
 	origin string
+	st     *store.Store
+	hub    *realtime.Hub
+	server *server.Server
 }
 
 func setup(t *testing.T) *env {
@@ -63,12 +66,15 @@ func setup(t *testing.T) *env {
 func newEnv(t *testing.T, pool *pgxpool.Pool) *env {
 	e := &env{t: t}
 	st := store.New(pool)
+	e.st = st
 	cfg := &config.Config{
 		Env:                "development",
 		LiveKitAPIKey:      "devkey",
 		LiveKitAPISecret:   "dev-secret-dev-secret-dev-secret-dev-secret",
 		LiveKitInternalURL: "http://127.0.0.1:1",
 		SessionTTL:         time.Hour,
+		InviteTTL:          time.Hour,
+		InviteMaxOpen:      2,
 	}
 	// The origin is only known once the test server listens.
 	var handler http.Handler
@@ -78,7 +84,9 @@ func newEnv(t *testing.T, pool *pgxpool.Pool) *env {
 	cfg.PublicOrigin = e.origin
 	u, _ := url.Parse(e.origin)
 	hub := realtime.NewHub(st, []string{u.Host})
-	handler = server.New(cfg, st, hub, http.Dir(t.TempDir())).Handler()
+	e.hub = hub
+	e.server = server.New(cfg, st, hub, http.Dir(t.TempDir()))
+	handler = e.server.Handler()
 	return e
 }
 

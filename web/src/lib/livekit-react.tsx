@@ -430,7 +430,16 @@ export function RoomAudioRenderer() {
     const tracks = useTracks([Track.Source.Microphone, Track.Source.ScreenShareAudio, Track.Source.Unknown], {
         onlySubscribed: true,
     });
-    const remote = tracks.filter(t => !t.participant.isLocal && isTrackReference(t) && t.publication.kind === Track.Kind.Audio);
+    // One <audio> element per remote MediaStreamTrack – never two for the same
+    // track, even if it were briefly listed twice during a reconnect.
+    const seen = new Set<string>();
+    const remote = tracks.filter(t => {
+        if (t.participant.isLocal || !isTrackReference(t) || t.publication.kind !== Track.Kind.Audio) return false;
+        const id = t.publication.track?.mediaStreamTrack?.id ?? t.publication.trackSid;
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+    });
     return (
         <div class="lk-room-audio-renderer" hidden>
             {remote.map(t => (

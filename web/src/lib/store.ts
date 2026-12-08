@@ -78,6 +78,10 @@ function shallowEqual(a: unknown, b: unknown): boolean {
 
 interface PersistOptions<T> {
     name: string;
+    /** Schema version of the stored state (default 0). */
+    version?: number;
+    /** Upgrades state stored by an older version (called once, before it is applied). */
+    migrate?: (state: Partial<T>, storedVersion: number) => Partial<T>;
     onRehydrateStorage?: () => ((state: T | undefined) => void) | void;
 }
 
@@ -100,7 +104,7 @@ export function persist<T>(init: StateCreator<T>, options: PersistOptions<T>): S
                 const state = get() as Record<string, unknown>;
                 const data: Record<string, unknown> = {};
                 for (const [k, v] of Object.entries(state)) if (typeof v !== 'function') data[k] = v;
-                localStorage.setItem(options.name, JSON.stringify({ state: data, version: 0 }));
+                localStorage.setItem(options.name, JSON.stringify({ state: data, version: options.version ?? 0 }));
             } catch { /* storage may be unavailable */ }
         }
         const after = options.onRehydrateStorage?.();
@@ -108,8 +112,14 @@ export function persist<T>(init: StateCreator<T>, options: PersistOptions<T>): S
             try {
                 const raw = localStorage.getItem(options.name);
                 if (raw) {
-                    const parsed = JSON.parse(raw) as { state?: Partial<T> };
-                    if (parsed && typeof parsed.state === 'object') set(parsed.state as Partial<T>);
+                    const parsed = JSON.parse(raw) as { state?: Partial<T>; version?: number };
+                    if (parsed && parsed.state && typeof parsed.state === 'object') {
+                        const stored = typeof parsed.version === 'number' ? parsed.version : 0;
+                        let state = parsed.state;
+                        if (options.migrate && stored !== (options.version ?? 0)) state = options.migrate(state, stored);
+                        set(state);
+                        if (stored !== (options.version ?? 0)) save();
+                    }
                 }
             } catch { /* ignore corrupt storage */ }
             if (after) after(get());

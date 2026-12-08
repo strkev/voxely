@@ -26,7 +26,7 @@ const tabs: { id: TabId; label: string; icon: React.ElementType }[] = [
     { id: 'video', label: 'Video', icon: Video },
     { id: 'sharing', label: 'Screen Share', icon: Monitor },
     { id: 'interface', label: 'Interface', icon: Palette },
-    { id: 'sounds', label: 'Sounds', icon: Bell },
+    { id: 'sounds', label: 'Notifications & Sounds', icon: Bell },
     { id: 'profile', label: 'My Profile', icon: User },
     { id: 'account', label: 'Account', icon: Lock },
 ];

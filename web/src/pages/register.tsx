@@ -27,7 +27,8 @@ function RegisterForm() {
     const [name, setName] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
-    const [inviteCode, setInviteCode] = useState('');
+    // Invite links look like /register?invite=K7QM-2XPA-9DRT
+    const [inviteCode, setInviteCode] = useState(() => new URLSearchParams(location.search).get('invite')?.slice(0, 64) ?? '');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 

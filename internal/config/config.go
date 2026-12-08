@@ -36,6 +36,10 @@ type Config struct {
 
 	InviteCodes []string
 
+	// User invite codes (users the admin allowed with `voxely-admin invites allow`).
+	InviteTTL     time.Duration // validity of a code
+	InviteMaxOpen int           // unused codes a user may hold at once
+
 	SessionTTL time.Duration
 
 	// WebDir serves the frontend from disk instead of the embedded copy
@@ -92,6 +96,8 @@ func Load(dbOnly bool) (*Config, error) {
 		LiveKitPublicURL:   getenv("LIVEKIT_PUBLIC_URL", ""),
 		WebDir:             getenv("VOXELY_WEB_DIR", ""),
 		SessionTTL:         14 * 24 * time.Hour,
+		InviteTTL:          7 * 24 * time.Hour,
+		InviteMaxOpen:      5,
 	}
 
 	var errs []error
@@ -118,6 +124,23 @@ func Load(dbOnly bool) (*Config, error) {
 			errs = append(errs, fmt.Errorf("VOXELY_SESSION_TTL must be a duration >= 1h"))
 		} else {
 			c.SessionTTL = d
+		}
+	}
+
+	if v := getenv("VOXELY_INVITE_TTL", ""); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Hour || d > 90*24*time.Hour {
+			errs = append(errs, fmt.Errorf("VOXELY_INVITE_TTL must be a duration between 1h and 2160h"))
+		} else {
+			c.InviteTTL = d
+		}
+	}
+	if v := getenv("VOXELY_INVITE_MAX_OPEN", ""); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 100 {
+			errs = append(errs, fmt.Errorf("VOXELY_INVITE_MAX_OPEN must be 1–100"))
+		} else {
+			c.InviteMaxOpen = n
 		}
 	}
 

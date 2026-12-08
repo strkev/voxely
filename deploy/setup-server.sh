@@ -223,6 +223,7 @@ cat > /usr/local/bin/voxely-admin <<'EOF'
 #!/bin/sh
 # Internal administration for Voxely (not reachable over the network).
 #   voxely-admin users list | users export <name> [file] | users delete <name> | users logout <name> | sessions purge
+#                invites allow|deny <name> | invites list [name] | invites revoke <code>
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }
 exec runuser -u voxely -- sh -c 'set -a; . /etc/voxely/voxely.env; set +a; exec /usr/local/bin/voxely admin "$@"' voxely-admin "$@"
 EOF
