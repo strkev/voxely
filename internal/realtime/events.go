@@ -325,6 +325,8 @@ func (h *Hub) onCallResponse(ctx context.Context, c *Conn, callerID string, acce
 	if !validate.UUID(callerID) || !h.takePendingCall(callerID, c.userID) || !h.areFriends(ctx, c.userID, callerID) {
 		return
 	}
+	// The call rang on all of the callee's devices: stop it on the others.
+	h.emitToUserExcept(c.userID, c, "call:handled", map[string]any{"callerId": callerID, "accepted": accepted})
 	if !accepted {
 		h.EmitToUser(callerID, "call:rejected", map[string]any{"fromUserId": c.userID})
 		return

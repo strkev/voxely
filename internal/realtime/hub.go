@@ -190,6 +190,18 @@ func (h *Hub) EmitToUser(userID, event string, data any) {
 	}
 }
 
+// emitToUserExcept sends to every connection of the user except one.
+func (h *Hub) emitToUserExcept(userID string, except *Conn, event string, data any) {
+	msg := encode(event, data)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for c := range h.byUser[userID] {
+		if c != except {
+			c.enqueue(msg)
+		}
+	}
+}
+
 // connection reports whether the user has an open connection and whether
 // they appear online to friends (not invisible).
 func (h *Hub) connection(userID string) (connected, visible bool) {
