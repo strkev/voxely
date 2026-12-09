@@ -203,6 +203,44 @@ ist automatisch mit dem Einladenden befreundet. Ein Nutzer kann höchstens
 Gültigkeit und Limit ändern: `VOXELY_INVITE_TTL=72h` bzw. `VOXELY_INVITE_MAX_OPEN=3` in
 `/etc/voxely/voxely.env` eintragen, dann `sudo systemctl restart voxely`.
 
+### Admin-Panel in der App
+
+Freigeschaltete Nutzer sehen im Konto-Menü oben rechts den Eintrag **Admin** (`/admin`):
+
+* **Jetzt:** Nutzer online, in Räumen, belegte Räume, klingelnde Anrufe, heute aktive Nutzer
+* **Server:** CPU mit Load, Arbeitsspeicher, Swap, freier Platz auf `/`, Netzwerk ein/aus,
+  dazu Arbeitsspeicher und CPU der Dienste Voxely, LiveKit und PostgreSQL. Verlauf der letzten Stunde.
+* **Konten:** Anzahl, neue (7/30 Tage), aktive (24 h/7 Tage), Größe der Datenbank,
+  Kontenzahl über die Zeit und Aktivität pro Tag (Tageshöchstwerte, ab jetzt erfasst)
+* **Nutzerliste:** Name, registriert, zuletzt aktiv bzw. online, eingeladen von, Rechte.
+  Keine IP-Adressen.
+* **Aktionen pro Nutzer** („Manage“): Daten exportieren (DSGVO Art. 15, JSON),
+  Einladungsrecht geben/entziehen, überall abmelden, Konto löschen. Zum Löschen muss der
+  Name eingetippt und das **eigene** Passwort eingegeben werden.
+
+Admins können im Panel weder sich selbst noch andere Admins ändern. Admin-Rechte werden nur
+hier auf dem Server vergeben. Jede Aktion steht im Log (`journalctl -u voxely | grep "admin action"`).
+Das Recht wird bei jeder Anfrage geprüft, Entziehen wirkt sofort.
+
+| Aufgabe | Befehl |
+|---|---|
+| Admin-Panel freischalten | `sudo voxely-admin admins allow <name>` |
+| Recht entziehen | `sudo voxely-admin admins deny <name>` |
+| Wer hat das Recht | `sudo voxely-admin admins list` |
+
+Die Server-Werte kommen aus `/proc` und den systemd-Cgroups. Auf Servern, die vor dieser Version
+eingerichtet wurden, verbirgt die systemd-Unit `/proc` noch (`ProcSubset=pid`). Dann zeigt das
+Panel „System values are not available“. Einmal die neue Unit einspielen (oder das Setup erneut
+ausführen, siehe *LiveKit, Skripte und Dienste aktualisieren*):
+
+```bash
+sudo install -m 0644 deploy/systemd/voxely.service /etc/systemd/system/voxely.service
+```
+
+```bash
+sudo systemctl daemon-reload && sudo systemctl restart voxely
+```
+
 ---
 
 ## Zertifikat

@@ -1,17 +1,55 @@
 import { useEffect, useRef } from 'react';
 import { useRoomContext } from '@/lib/livekit-react';
-import { Track } from 'livekit-client';
-import { useSettingsStore, VIDEO_PRESETS } from '@/store/useSettingsStore';
+import { RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
+import { useSettingsStore, VIDEO_PRESETS, SCREEN_SHARE_RESOLUTIONS } from '@/store/useSettingsStore';
+
+/**
+ * Applies frame rate and resolution to a running screen share without asking
+ * for the screen again: the capture track gets new constraints and the RTP
+ * sender a new frame-rate cap. Also used right after a share starts, because
+ * Safari ignores the frame rate passed to getDisplayMedia when no size is set.
+ */
+async function applyScreenShareSettings(pub: LocalTrackPublication) {
+    const track = pub.track;
+    if (!track) return;
+    const { screenShareResolution: res, screenShareFps: fps } = useSettingsStore.getState();
+    const constraints: MediaTrackConstraints = { frameRate: fps };
+    if (res !== 'Source') {
+        const { width, height } = SCREEN_SHARE_RESOLUTIONS[res];
+        constraints.width = { ideal: width };
+        constraints.height = { ideal: height };
+    }
+    try {
+        await track.mediaStreamTrack.applyConstraints(constraints);
+    } catch (err) {
+        console.warn('[LiveQualitySync] screen share constraints not applied:', err);
+    }
+    const sender = track.sender;
+    if (!sender) return;
+    try {
+        const params = sender.getParameters();
+        if (!params.encodings?.length) return;
+        params.encodings.forEach(e => { e.maxFramerate = fps; });
+        await sender.setParameters(params);
+    } catch (err) {
+        console.warn('[LiveQualitySync] screen share frame rate cap not applied:', err);
+    }
+}
+
+function screenSharePublications(room: ReturnType<typeof useRoomContext>) {
+    return Array.from(room.localParticipant.videoTrackPublications.values()).filter(
+        p => p.source === Track.Source.ScreenShare && p.track,
+    );
+}
 
 export function useVideoQualitySync() {
     const room = useRoomContext();
     const videoQuality = useSettingsStore(s => s.videoQuality);
     const screenShareResolution = useSettingsStore(s => s.screenShareResolution);
     const screenShareFps = useSettingsStore(s => s.screenShareFps);
+    const screenShareAudio = useSettingsStore(s => s.screenShareAudio);
 
     const prevVideoQualityRef = useRef(videoQuality);
-    const prevScreenResRef = useRef(screenShareResolution);
-    const prevScreenFpsRef = useRef(screenShareFps);
 
     useEffect(() => {
         if (prevVideoQualityRef.current === videoQuality) return;
@@ -34,13 +72,29 @@ export function useVideoQualitySync() {
         }
     }, [room, videoQuality]);
 
+    // A share that is already running follows changes immediately.
     useEffect(() => {
-        prevScreenResRef.current = screenShareResolution;
-    }, [screenShareResolution]);
+        for (const pub of screenSharePublications(room)) void applyScreenShareSettings(pub);
+    }, [room, screenShareResolution, screenShareFps]);
 
+    // Screen share audio is always captured (if the user ticks it in the
+    // browser's picker) and only muted, so it can be switched on and off live.
     useEffect(() => {
-        prevScreenFpsRef.current = screenShareFps;
-    }, [screenShareFps]);
+        const pub = room.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);
+        if (pub?.track) void (screenShareAudio ? pub.unmute() : pub.mute());
+    }, [room, screenShareAudio]);
+
+    // A newly started share gets the frame-rate cap and the audio setting.
+    useEffect(() => {
+        const onPublished = (pub: LocalTrackPublication) => {
+            if (pub.source === Track.Source.ScreenShare) void applyScreenShareSettings(pub);
+            if (pub.source === Track.Source.ScreenShareAudio && !useSettingsStore.getState().screenShareAudio) void pub.mute();
+        };
+        room.on(RoomEvent.LocalTrackPublished, onPublished);
+        return () => {
+            room.off(RoomEvent.LocalTrackPublished, onPublished);
+        };
+    }, [room]);
 
     return null;
 }

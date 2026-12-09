@@ -200,6 +200,14 @@ export default function RoomPage() {
     const videoDeviceId = startDevices?.video;
     const buildRoom = useCallback(({ worker, keyProvider }: { worker: Worker; keyProvider: import('livekit-client').BaseKeyProvider }) => new Room({
         encryption: { keyProvider, worker },
+        // Each viewer only receives the quality its tile needs (camera and
+        // screen share alike); video of tiles that are hidden or in a
+        // background tab is paused. 'screen' keeps the full sharpness on
+        // high-DPI displays, so a large tile still gets the top layer.
+        adaptiveStream: { pixelDensity: 'screen' },
+        // Publishers stop encoding layers nobody is subscribed to – saves
+        // upload and CPU, especially on laptops and phones.
+        dynacast: true,
         videoCaptureDefaults: {
             deviceId: videoDeviceId || undefined,
             resolution: { width: qPreset.width, height: qPreset.height, frameRate: qPreset.frameRate },

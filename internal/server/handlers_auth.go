@@ -180,7 +180,11 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, u store.Pu
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
-	writeJSON(w, http.StatusOK, map[string]any{"user": u})
+	isAdmin, err := s.store.IsAdmin(r.Context(), u.ID)
+	if err != nil {
+		slog.Warn("admin flag", "err", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "isAdmin": isAdmin})
 }
 
 func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, u store.PublicUser, sessionHash []byte) {

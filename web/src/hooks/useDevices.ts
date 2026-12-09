@@ -14,6 +14,15 @@ export interface DevicesResult {
     activeAudioOutputId: string;
 }
 
+/** 'granted' | 'denied' | 'prompt', or 'unknown' where the browser cannot tell. */
+async function permissionState(name: 'camera' | 'microphone'): Promise<PermissionState | 'unknown'> {
+    try {
+        return (await navigator.permissions.query({ name: name as PermissionName })).state;
+    } catch {
+        return 'unknown';
+    }
+}
+
 /**
  * Encapsulates device enumeration logic.
  * - When inside a LiveKit Room context, delegates to `useMediaDeviceSelect`.
@@ -47,36 +56,32 @@ export function useDevices(): DevicesResult {
             try {
                 let devices = await navigator.mediaDevices.enumerateDevices();
 
-                // If labels are empty, permissions haven't been granted yet.
-                // Request a temporary stream to trigger the browser permission prompt.
+                // Without labels the page has not been granted access yet in
+                // this visit (Safari/Firefox only reveal labels after a
+                // capture, even when access is remembered – then this capture
+                // is silent). One combined request = one browser prompt
+                // instead of two; a kind the user blocked is not asked again.
                 const hasLabels = devices.some(d => d.label);
                 if (!hasLabels && navigator.mediaDevices.getUserMedia) {
-                    try {
-                        const hasAudio = devices.some(d => d.kind === 'audioinput');
-                        const hasVideo = devices.some(d => d.kind === 'videoinput');
-
-                        if (hasAudio) {
-                            try {
-                                const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                                audioStream.getTracks().forEach(t => t.stop());
-                            } catch (e) {
-                                console.warn('useDevices: Audio permission denied or failed', e);
+                    const wantAudio = devices.some(d => d.kind === 'audioinput') && (await permissionState('microphone')) !== 'denied';
+                    const wantVideo = devices.some(d => d.kind === 'videoinput') && (await permissionState('camera')) !== 'denied';
+                    const probe = async (c: MediaStreamConstraints) => {
+                        const stream = await navigator.mediaDevices.getUserMedia(c);
+                        stream.getTracks().forEach(t => t.stop());
+                    };
+                    if (wantAudio || wantVideo) {
+                        try {
+                            await probe({ audio: wantAudio, video: wantVideo });
+                        } catch (e) {
+                            // e.g. camera busy or one kind refused: try each on its own.
+                            if (wantAudio && wantVideo) {
+                                await probe({ audio: true }).catch(() => {});
+                                await probe({ video: true }).catch(() => {});
+                            } else {
+                                console.warn('useDevices: media permission denied or failed', e);
                             }
                         }
-
-                        if (hasVideo) {
-                            try {
-                                const videoStream = await navigator.mediaDevices.getUserMedia({ video: true });
-                                videoStream.getTracks().forEach(t => t.stop());
-                            } catch (e) {
-                                console.warn('useDevices: Video permission denied or failed', e);
-                            }
-                        }
-
-                        // Refresh device list now that labels should be available
                         devices = await navigator.mediaDevices.enumerateDevices();
-                    } catch (e) {
-                        console.warn('useDevices: Individual permission requests failed', e);
                     }
                 }
 

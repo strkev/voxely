@@ -17,7 +17,7 @@ import (
 )
 
 // SPA routes that are rendered client-side and therefore return index.html.
-var spaRoutes = []string{"/", "/login", "/register", "/dashboard", "/settings"}
+var spaRoutes = []string{"/", "/login", "/register", "/dashboard", "/settings", "/admin"}
 
 func isSPARoute(p string) bool {
 	for _, r := range spaRoutes {

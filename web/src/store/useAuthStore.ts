@@ -11,6 +11,8 @@ export interface User {
 
 interface AuthState {
     user: User | null;
+    /** May open the read-only admin panel (granted with `voxely-admin admins allow`). */
+    isAdmin: boolean;
     isLoading: boolean; // true while checkAuth is in progress
     setAuth: (user: User) => void;
     checkAuth: () => Promise<void>;
@@ -27,20 +29,21 @@ interface AuthState {
  */
 export const useAuthStore = create<AuthState>()((set, get) => ({
     user: null,
+    isAdmin: false,
     isLoading: true,
 
     setAuth: user => set({ user }),
 
     checkAuth: async () => {
         set({ isLoading: true });
-        const r = await api<{ user: User }>('/api/auth/me');
-        set({ user: r.ok ? r.data.user : null, isLoading: false });
+        const r = await api<{ user: User; isAdmin?: boolean }>('/api/auth/me');
+        set({ user: r.ok ? r.data.user : null, isAdmin: r.ok && !!r.data.isAdmin, isLoading: false });
     },
 
     logout: async () => {
         await api('/api/auth/logout', { method: 'POST' });
         realtime.disconnect();
-        set({ user: null });
+        set({ user: null, isAdmin: false });
     },
 
     deleteAccount: async password => {
@@ -64,7 +67,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 // A revoked/expired session (e.g. logout in another tab) signs this tab out.
 realtime.on('session:revoked', () => {
     if (useAuthStore.getState().user) {
-        useAuthStore.setState({ user: null });
+        useAuthStore.setState({ user: null, isAdmin: false });
         realtime.disconnect();
     }
 });

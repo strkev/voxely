@@ -27,6 +27,10 @@ Commands:
   users logout <name|id>             Revoke all sessions of a user
   sessions purge                     Delete expired sessions
 
+  admins allow <name|id>             Give a user the admin panel in the app (load, users, delete/export)
+  admins deny <name|id>              Withdraw it (takes effect immediately)
+  admins list                        Users who can see the admin panel
+
   invites allow <name|id>            Let a user create invite codes in the app
   invites deny <name|id>             Withdraw it (also revokes their open codes)
   invites list [name|id]             All codes: who created them, who used them
@@ -86,6 +90,37 @@ func Run(ctx context.Context, st *store.Store, args []string, stdout io.Writer) 
 			fmt.Fprintf(stdout, "%s can now create invite codes (Settings → Account → Invite friends).\n", u.Name)
 		} else {
 			fmt.Fprintf(stdout, "%s can no longer create invite codes; their open codes were revoked.\n", u.Name)
+		}
+		return nil
+	case "admins allow", "admins deny":
+		if len(args) < 3 {
+			return fmt.Errorf("usage: admins %s <name|id>", args[1])
+		}
+		u, err := resolve(ctx, st, args[2])
+		if err != nil {
+			return err
+		}
+		allow := args[1] == "allow"
+		if err := st.SetAdmin(ctx, u.ID, allow); err != nil {
+			return err
+		}
+		if allow {
+			fmt.Fprintf(stdout, "%s can now open the admin panel (account menu → Admin, or /admin).\n", u.Name)
+		} else {
+			fmt.Fprintf(stdout, "%s can no longer open the admin panel.\n", u.Name)
+		}
+		return nil
+	case "admins list":
+		names, err := st.AdminNames(ctx)
+		if err != nil {
+			return err
+		}
+		if len(names) == 0 {
+			fmt.Fprintln(stdout, "No admins. Grant with: voxely-admin admins allow <name>")
+			return nil
+		}
+		for _, n := range names {
+			fmt.Fprintln(stdout, n)
 		}
 		return nil
 	case "invites list":

@@ -34,7 +34,10 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
 * **Medien:** WebRTC über LiveKit, Rauschunterdrückung, virtuelle Hintergründe (lokal, MediaPipe).
 * **PWA:** installierbar auf Desktop und Mobilgeräten.
 * **Interne Administration:** `voxely-admin` auf dem Server (Benutzer auflisten, exportieren,
-  löschen, abmelden, Einladungsrecht vergeben) – ohne Admin-Schnittstelle im Netz.
+  löschen, abmelden, Einladungsrecht und Admin-Recht vergeben).
+* **Admin-Panel:** Für freigeschaltete Nutzer (`voxely-admin admins allow <name>`) zeigt `/admin`
+  Serverlast, Dienste, Nutzung, Kontenentwicklung und die Nutzerliste. Dort lassen sich Konten
+  exportieren, abmelden und löschen und das Einladungsrecht vergeben.
 
 ---
 

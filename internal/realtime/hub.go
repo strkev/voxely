@@ -62,6 +62,10 @@ type Hub struct {
 
 	notifier    Notifier // Web Push; nil when disabled
 	originHosts []string
+
+	// Users who had the app open today (only the count leaves the hub).
+	activeDay   string
+	activeUsers map[string]struct{}
 }
 
 type pendingCall struct {
@@ -134,12 +138,19 @@ func (h *Hub) register(ctx context.Context, c *Conn) {
 	}
 	first := len(set) == 0
 	set[c] = struct{}{}
+	if day := time.Now().Format(time.DateOnly); day != h.activeDay || h.activeUsers == nil {
+		h.activeDay, h.activeUsers = day, make(map[string]struct{})
+	}
+	h.activeUsers[c.userID] = struct{}{}
 	if _, ok := h.status[c.userID]; !ok {
 		h.status[c.userID] = StatusOnline
 	}
 	myStatus := h.status[c.userID]
 	h.mu.Unlock()
 
+	if err := h.store.TouchUserActive(ctx, c.userID); err != nil {
+		slog.Debug("touch user active", "err", err)
+	}
 	h.sendPresenceSnapshot(ctx, c)
 	h.replayPendingCalls(ctx, c)
 
@@ -506,6 +517,52 @@ func (h *Hub) broadcastOpenRooms(ctx context.Context, userIDs ...string) {
 		}
 		h.EmitToUser(uid, "friend:open-rooms-list", h.openRoomsFor(ctx, uid))
 	}
+}
+
+// ── Statistics (admin panel) ─────────────────────────────────────────────────
+
+// Snapshot is the current load of the realtime hub. It contains counts only,
+// plus which users are online (for the admin user list).
+type Snapshot struct {
+	OnlineUsers  int `json:"onlineUsers"`
+	Connections  int `json:"connections"`
+	Rooms        int `json:"rooms"`
+	InRooms      int `json:"inRooms"`
+	RingingCalls int `json:"ringingCalls"`
+	ActiveToday  int `json:"activeToday"`
+
+	Day    string          `json:"-"`
+	Online map[string]bool `json:"-"`
+}
+
+func (h *Hub) Snapshot() Snapshot {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	s := Snapshot{
+		OnlineUsers:  len(h.byUser),
+		RingingCalls: len(h.pendingCalls),
+		Day:          time.Now().Format(time.DateOnly),
+		Online:       make(map[string]bool, len(h.byUser)),
+	}
+	for uid, conns := range h.byUser {
+		s.Connections += len(conns)
+		s.Online[uid] = true
+	}
+	inRoom := make(map[string]struct{})
+	for _, r := range h.rooms {
+		if len(r.members) == 0 {
+			continue
+		}
+		s.Rooms++
+		for _, m := range r.members {
+			inRoom[m.userID] = struct{}{}
+		}
+	}
+	s.InRooms = len(inRoom)
+	if h.activeDay == s.Day {
+		s.ActiveToday = len(h.activeUsers)
+	}
+	return s
 }
 
 // ── Janitor ──────────────────────────────────────────────────────────────────

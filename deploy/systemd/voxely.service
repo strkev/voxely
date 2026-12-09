@@ -36,7 +36,8 @@ ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
 ProtectProc=invisible
-ProcSubset=pid
+# ProcSubset=pid would hide /proc/stat, /proc/meminfo etc., which the admin
+# panel reads for the server load. Other processes stay invisible.
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
