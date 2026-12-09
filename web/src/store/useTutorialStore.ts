@@ -43,10 +43,10 @@ const DASHBOARD_STEPS: TutorialStep[] = [
         state: 'typing'
     },
     {
-        targetSelector: '[data-tutorial="join-room-section"]',
-        title: "Join Room",
-        message: "Have a code? Enter it here to join a room instantly.",
-        state: 'locking'
+        targetSelector: '[data-tutorial="add-friends"]',
+        title: "Add Friends",
+        message: "Add people by their username. Then you can call them, invite them to rooms and start groups.",
+        state: 'friends'
     },
     {
         targetSelector: '[data-tutorial="open-rooms-section"]',

@@ -3,7 +3,7 @@ import { useRouter } from '@/lib/router';
 import { useAuthStore } from "@/store/useAuthStore";
 import { ShieldCheck, Server, Smartphone, LogIn, UserPlus } from '@/lib/icons';
 
-import Image from '@/lib/img';
+import Logo from '@/components/ui/Logo';
 
 export default function Home() {
   const router = useRouter();
@@ -40,7 +40,7 @@ export default function Home() {
         </span>
 
         <div className="flex items-center gap-3 sm:gap-6 justify-center">
-          <Image src="/logo_192x192.png" alt="Voxely Logo" width={96} height={96} priority className="w-16 h-16 sm:w-24 sm:h-24 object-contain logo-dark-mode" />
+          <Logo className="w-16 h-16 sm:w-24 sm:h-24 shrink-0" />
           <h1 className="text-4xl sm:text-6xl md:text-7xl font-bold text-text-main tracking-tight leading-[1.1]">
             Voxely
           </h1>

@@ -343,17 +343,15 @@ func (h *Hub) UserInRoom(userID, roomID string) bool {
 var ErrNoAccess = errors.New("no access to room")
 
 // CheckRoomAccess enforces the room access policy:
-//   - normal rooms: anyone logged in who knows the 128-bit id;
 //   - groups: members only;
-//   - call rooms: users on the access list, or friends of a current
-//     participant while the room is marked open.
+//   - normal and call rooms: the creator, users on the access list (invited
+//     or called in), or friends of a current participant while the room is
+//     marked open. Knowing the room id alone is not enough: rooms are no
+//     longer shared by link, people reach each other through friends.
 func (h *Hub) CheckRoomAccess(ctx context.Context, userID, roomID string) (store.Room, error) {
 	room, err := h.store.RoomByID(ctx, roomID)
 	if err != nil {
 		return room, err
-	}
-	if room.Kind == "room" {
-		return room, nil
 	}
 	if room.Kind == "group" {
 		if _, err := h.store.GroupRole(ctx, roomID, userID); err != nil {
@@ -362,6 +360,9 @@ func (h *Hub) CheckRoomAccess(ctx context.Context, userID, roomID string) (store
 			}
 			return room, err
 		}
+		return room, nil
+	}
+	if room.CreatedBy != nil && *room.CreatedBy == userID {
 		return room, nil
 	}
 	ok, err := h.store.HasRoomAccess(ctx, roomID, userID)

@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
-import { ShieldCheck, ShieldAlert, X, Check } from '@/lib/icons';
+import { ShieldCheck, ShieldAlert, ChevronRight, Check } from '@/lib/icons';
 import { useKeyManager } from '@/lib/livekit-react';
 import { safetyNumber } from '@/lib/e2ee/identity';
 import type { KeyState, MemberInfo, RoomKeyManager } from '@/lib/e2ee/room-keys';
@@ -57,8 +57,11 @@ function StatusBadge({ status }: { status: Verification }) {
  * (in person or over another channel), nobody – not even the server – is
  * sitting in the middle of the key exchange. A verified key is remembered
  * on this device; a different key later triggers a warning.
+ *
+ * A panel on the right (in place of the chat, same width), so the room stays
+ * visible while people read their numbers to each other.
  */
-export function EncryptionInfoModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
+export function EncryptionSidebar({ isOpen, onClose, width }: { isOpen: boolean; onClose: () => void; width: number }) {
     const km = useKeyManager();
     const state = useKeyState(km);
     const me = useAuthStore(s => s.user?.id);
@@ -79,27 +82,28 @@ export function EncryptionInfoModal({ isOpen, onClose }: { isOpen: boolean; onCl
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, memberKey, state.selfPublicKey]);
 
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-        document.addEventListener('keydown', onKey);
-        return () => document.removeEventListener('keydown', onKey);
-    }, [isOpen, onClose]);
-
     if (!isOpen || typeof document === 'undefined') return null;
 
+    const wide = typeof window !== 'undefined' && window.innerWidth >= 640;
     return createPortal(
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onClick={onClose}>
-            <div className="bg-raised rounded-2xl shadow-xl w-full max-w-md p-6 max-h-[85vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-                <div className="flex items-center justify-between mb-3">
-                    <div className={`flex items-center gap-3 ${state.ready ? 'text-success' : 'text-primary'}`}>
-                        {state.ready ? <ShieldCheck className="w-6 h-6" /> : <ShieldAlert className="w-6 h-6" />}
-                        <h2 className="text-xl font-bold text-text-main">End-to-end encryption</h2>
+        <>
+            {/* Mobile: the panel covers the room; tap outside to close */}
+            <div className="fixed inset-0 top-16 z-[45] bg-black/40 sm:hidden" onClick={onClose} />
+            <aside
+                aria-label="End-to-end encryption"
+                className="fixed top-16 right-0 bottom-0 z-[50] flex flex-col w-full sm:w-auto bg-background border-l border-line-subtle"
+                style={{ width: wide ? `${width}px` : undefined }}
+            >
+                <div className="flex items-center justify-between px-4 py-3 border-b shrink-0 border-line-subtle bg-surface">
+                    <div className="flex items-center gap-2">
+                        {state.ready ? <ShieldCheck className="w-4 h-4 text-success" /> : <ShieldAlert className="w-4 h-4 text-primary" />}
+                        <span className="font-semibold text-sm text-text-main">End-to-end encryption</span>
                     </div>
-                    <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-text-muted hover:text-text-main hover:bg-surface-3 transition-colors">
-                        <X className="w-5 h-5" />
+                    <button onClick={onClose} aria-label="Close encryption details" className="p-1 rounded-lg text-text-muted transition-colors hover:bg-tint hover:text-text-main">
+                        <ChevronRight className="w-4 h-4" />
                     </button>
                 </div>
+                <div className="flex-1 overflow-y-auto px-4 py-4">
 
                 <p className="text-sm text-text-muted mb-4 leading-relaxed">
                     {state.ready
@@ -152,8 +156,9 @@ export function EncryptionInfoModal({ isOpen, onClose }: { isOpen: boolean; onCl
                     Compare a number with that person over another channel (in person, phone). If it matches on both screens, your connection to them is
                     not intercepted. This device remembers who you verified and warns you if their key changes.
                 </p>
-            </div>
-        </div>,
+                </div>
+            </aside>
+        </>,
         document.body,
     );
 }

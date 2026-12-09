@@ -78,7 +78,7 @@ scripts/               dev.sh, install-tools.sh
 | `friendships` | symmetrische Freundschaften (zwei Zeilen) |
 | `friend_requests` | offene Anfragen |
 | `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call` / `group`), letzte Aktivität |
-| `room_access` | wer einen `call`-Raum betreten darf |
+| `room_access` | wer einen Raum (`room` / `call`) betreten darf: Eingeladene und Angerufene (der Ersteller über `rooms.created_by`) |
 | `room_members` | Mitglieder einer Gruppe: Rolle (`owner` / `admin` / `member`, genau ein Owner), Push bei Aktivität ja/nein, hinzugefügt am |
 | `chat_epochs` | Gruppenchat: Epochen-Nummer pro Gruppe, Erzeuger (ohne Fremdschlüssel) und dessen öffentliche Kontoschlüssel zum Zeitpunkt der Erzeugung |
 | `chat_epoch_keys` | Epochen-Schlüssel, im Browser für das Konto eines Mitglieds verpackt und vom Erzeuger signiert |
@@ -91,7 +91,8 @@ werden stündlich gelöscht – Gruppen ausgenommen.
 
 ### Gruppen
 
-Eine Gruppe ist ein fester Raum (`kind = 'group'`) mit Namen im Klartext und festen Mitgliedern.
+Eine Gruppe ist ein fester Raum (`kind = 'group'`) mit Namen im Klartext (höchstens 32 Zeichen,
+damit er in die Leiste oben im Raum passt) und festen Mitgliedern.
 
 * **Zutritt** nur für Mitglieder (`room:join`, LiveKit-Token und `GET /api/rooms/{id}`).
   Öffnen für Freunde gibt es bei Gruppen nicht; Einladungen nur an Mitglieder.
@@ -166,7 +167,7 @@ Eine Gruppe ist ein fester Raum (`kind = 'group'`) mit Namen im Klartext und fes
 | Clickjacking | `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
 | Brute Force / Spam | Rate-Limits pro IP und pro Benutzername (Login, Registrierung, Freundschaftsanfragen, Räume, Tokens, Gruppenchat-Nachrichten und -Epochen, API allgemein) |
 | Große Anfragen | JSON-Bodys max. 16 KiB (Ausnahmen: Gruppenchat-Nachricht ≈ 22 KiB für 16 KiB Chiffretext, neue Epoche 64 KiB), unbekannte Felder werden abgelehnt; WebSocket-Nachrichten max. 16 KiB |
-| Raum-Zugriff | Raum-IDs mit 128 Bit Zufall; `call`-Räume nur für Eingeladene oder Freunde von Anwesenden in einem geöffneten Raum; LiveKit-Token erst nach `room:join` im Hub |
+| Raum-Zugriff | Raum-IDs mit 128 Bit Zufall, aber die ID allein reicht nicht (Räume werden nicht per Link geteilt): Räume nur für Ersteller, Eingeladene/Angerufene oder Freunde von Anwesenden in einem geöffneten Raum; Gruppen nur für Mitglieder; LiveKit-Token erst nach `room:join` im Hub |
 | Anrufe | Annehmen nur für einen tatsächlich klingelnden Anruf (max. 2 min); sonst könnte ein Freund jemanden in einen Anruf ziehen oder dessen aktuelle Raum-ID erfahren |
 | Identitätsfälschung | LiveKit-Identität und Anzeigename kommen aus der Sitzung, nie vom Client |
 | Transport | HTTPS mit HSTS, TLS ≥ 1.2, HTTP nur für ACME und Redirect; der lokale Port 127.0.0.1:8080 beantwortet in Produktion nur `/healthz` |

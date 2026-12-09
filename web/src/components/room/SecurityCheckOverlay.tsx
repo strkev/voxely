@@ -4,7 +4,7 @@ import { Mascot } from '@/components/voxy';
 import { Lock } from '@/lib/icons';
 import { useConnectionState } from '@/lib/livekit-react';
 import { ConnectionState } from 'livekit-client';
-import { useE2EEReady } from '@/components/room/EncryptionInfoModal';
+import { useE2EEReady } from '@/components/room/EncryptionSidebar';
 
 /**
  * Full-screen overlay that shows the Voxy "locking" mascot animation

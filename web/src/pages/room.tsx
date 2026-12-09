@@ -36,7 +36,7 @@ import { AddAndCallModal } from '@/components/room/AddAndCallModal';
 import { CustomControlBar } from '@/components/room/CustomControlBar';
 import { ReactionsProvider } from '@/components/room/Reactions';
 import { WeakConnectionNotice } from '@/components/room/ConnectionQuality';
-import { KeyChangeWarning } from '@/components/room/EncryptionInfoModal';
+import { KeyChangeWarning } from '@/components/room/EncryptionSidebar';
 import { SecurityCheckOverlay } from '@/components/room/SecurityCheckOverlay';
 
 import { Room } from 'livekit-client';
@@ -127,6 +127,7 @@ export default function RoomPage() {
     // UI Store access
     const {
         chatOpen, setChatOpen, chatSidebarWidth,
+        e2eeOpen, setE2eeOpen,
         setUnread,
         friendsSidebarOpen, setFriendsSidebarOpen,
         isRoomOpen: uiIsRoomOpen, setIsRoomOpen: setUiIsRoomOpen,
@@ -136,6 +137,8 @@ export default function RoomPage() {
         chatOpen: s.chatOpen,
         setChatOpen: s.setChatOpen,
         chatSidebarWidth: s.chatSidebarWidth,
+        e2eeOpen: s.e2eeOpen,
+        setE2eeOpen: s.setE2eeOpen,
         setUnread: s.setUnread,
         friendsSidebarOpen: s.friendsSidebarOpen,
         setFriendsSidebarOpen: s.setFriendsSidebarOpen,
@@ -300,7 +303,6 @@ export default function RoomPage() {
         initiateCall(addAndCall.id, roomId);
     }, [addAndCall, roomId, initiateCall]);
 
-    const [copied, setCopied] = useState(false);
     const controlBarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => {
         setControlBarVisible(true);
@@ -342,7 +344,9 @@ export default function RoomPage() {
         setIsSecureContext(isSecure);
     }, []);
 
-    const availableWidth = windowWidth - (chatOpen && windowWidth >= 640 ? chatSidebarWidth : 0);
+    // Chat and encryption details share the right-hand panel (one at a time).
+    const rightPanelOpen = chatOpen || e2eeOpen;
+    const availableWidth = windowWidth - (rightPanelOpen && windowWidth >= 640 ? chatSidebarWidth : 0);
     const isCompact = availableWidth < 700;
 
     // ── Missing Mic Indication ──────────────────────────────────────────────
@@ -409,20 +413,17 @@ export default function RoomPage() {
 
 
 
-    // Escape key closes chat sidebar
+    // Escape key closes the right-hand panel (chat or encryption details)
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && chatOpen) setChatOpen(false);
+            if (e.key !== 'Escape') return;
+            const ui = useUIStore.getState(); // current state, not the last render's
+            if (ui.chatOpen) setChatOpen(false);
+            if (ui.e2eeOpen) setE2eeOpen(false);
         };
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [chatOpen, setChatOpen]);
-
-    const handleCopyLink = () => {
-        navigator.clipboard.writeText(`${window.location.origin}/room/${roomId}`);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-    };
+    }, [setChatOpen, setE2eeOpen]);
 
     if (roomError) {
         return <ConnectionError reason={roomError} onRetry={retry} />;
@@ -445,7 +446,7 @@ export default function RoomPage() {
     return (
         <div
             className={`fixed inset-0 top-16 overflow-hidden transition-[padding-right] duration-300 bg-background`}
-            style={{ paddingRight: mounted && chatOpen && window.innerWidth >= 640 ? `${chatSidebarWidth}px` : '0px' }}
+            style={{ paddingRight: mounted && rightPanelOpen && window.innerWidth >= 640 ? `${chatSidebarWidth}px` : '0px' }}
         >
             {room && keyManager && (
             <KeyManagerProvider value={keyManager}>
@@ -466,8 +467,6 @@ export default function RoomPage() {
                     roomName={roomName}
                     user={user}
                     incomingRequests={incomingRequests}
-                    handleCopyLink={handleCopyLink}
-                    copied={copied}
                     handleToggleOpenRoom={handleToggleOpenRoom}
                     isCompact={isCompact}
                     isDark={isDark}
@@ -492,7 +491,7 @@ export default function RoomPage() {
                 {/* Collapsible control bar */}
                 {controlBarVisible ? (
                     <div
-                        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-200 ${chatOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
+                        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-200 ${rightPanelOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
                         onMouseEnter={() => {
                             if (autoHideControlBar && controlBarTimerRef.current) {
                                 clearTimeout(controlBarTimerRef.current);
@@ -511,7 +510,7 @@ export default function RoomPage() {
                 ) : (
                     <button
                         onClick={() => setControlBarVisible(true)}
-                        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-40 bg-glass hover:bg-surface backdrop-blur-md border border-glass-line rounded-full shadow-lg p-2 transition-all duration-200 hover:scale-105 ${chatOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
+                        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-40 bg-glass hover:bg-surface backdrop-blur-md border border-glass-line rounded-full shadow-lg p-2 transition-all duration-200 hover:scale-105 ${rightPanelOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
                         title="Show controls"
                     >
                         <ChevronUp className="w-4 h-4 text-text-main" />

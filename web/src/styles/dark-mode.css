@@ -43,11 +43,6 @@
   color-scheme: dark;
 }
 
-/* The logo is a black-on-transparent PNG */
-.dark .logo-dark-mode {
-  filter: invert(1) hue-rotate(180deg) brightness(0.85);
-}
-
 /* Native form controls */
 .dark input::placeholder,
 .dark textarea::placeholder {

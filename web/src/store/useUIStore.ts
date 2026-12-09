@@ -52,11 +52,13 @@ export const useUIStore = create<UIState>((set) => ({
     roomKind: 'room',
     setRoomKind: (kind) => set({ roomKind: kind }),
     e2eeOpen: false,
-    setE2eeOpen: (open) => set({ e2eeOpen: open }),
+    // Chat and encryption details share the right-hand panel: opening one closes the other.
+    setE2eeOpen: (open) => set(open ? { e2eeOpen: true, chatOpen: false } : { e2eeOpen: false }),
     chatOpen: false,
-    setChatOpen: (open) => set((state) => ({ 
-        chatOpen: typeof open === 'function' ? open(state.chatOpen) : open 
-    })),
+    setChatOpen: (open) => set((state) => {
+        const next = typeof open === 'function' ? open(state.chatOpen) : open;
+        return next ? { chatOpen: true, e2eeOpen: false } : { chatOpen: false };
+    }),
     chatSidebarWidth: 320,
     setChatSidebarWidth: (width) => set({ chatSidebarWidth: width }),
     unread: 0,

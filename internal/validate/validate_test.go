@@ -72,3 +72,19 @@ func TestInviteCode(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupName(t *testing.T) {
+	if n, ok := GroupName("  Friday Gaming  "); !ok || n != "Friday Gaming" {
+		t.Errorf("GroupName trims: %q %v", n, ok)
+	}
+	long := "abcdefghijklmnopqrstuvwxyzäöüßab" // 32 runes
+	if _, ok := GroupName(long); !ok {
+		t.Error("32 characters must be allowed")
+	}
+	if _, ok := GroupName(long + "c"); ok {
+		t.Error("33 characters must be rejected")
+	}
+	if _, ok := RoomName(long + long[:20]); !ok {
+		t.Error("room names keep the 60-character limit")
+	}
+}

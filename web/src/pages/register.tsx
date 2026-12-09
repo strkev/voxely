@@ -1,7 +1,7 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from '@/lib/router';
 import { Link } from '@/lib/router';
-import Image from '@/lib/img';
+import Logo from '@/components/ui/Logo';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -87,7 +87,7 @@ function RegisterForm() {
             <div className="w-full max-w-md bg-surface p-8 rounded-video shadow-flat border border-line-subtle">
                 <div className="text-center mb-8">
                     <div className="flex justify-center mb-6">
-                        <Image src="/logo_192x192.png" alt="Voxely Logo" width={64} height={64} priority className="w-16 h-16 object-contain logo-dark-mode" />
+                        <Logo className="w-16 h-16 shrink-0" />
                     </div>
                     <h1 className="text-2xl font-semibold text-text-main mb-2">Create an account</h1>
                     <p className="text-text-muted text-sm">Join to start your real-time communication</p>

@@ -275,8 +275,14 @@ func TestEndToEnd(t *testing.T) {
 	if len(roomID) != 22 {
 		t.Fatalf("room id not 128-bit: %q", roomID)
 	}
-	if code, _ := bob.do("GET", "/api/rooms/"+roomID, nil); code != 200 {
-		t.Fatalf("bob get room: %d", code)
+	// Knowing the id is not enough (rooms are not shared by link).
+	for name, c := range map[string]*client{"bob (friend)": bob, "carol (stranger)": carol} {
+		if code, _ := c.do("GET", "/api/rooms/"+roomID, nil); code != http.StatusForbidden {
+			t.Fatalf("%s opened an uninvited room: %d", name, code)
+		}
+	}
+	if code, _ := alice.do("GET", "/api/rooms/"+roomID, nil); code != 200 {
+		t.Fatalf("creator get room: %d", code)
 	}
 	if code, _ := bob.do("GET", "/api/rooms/AAAAAAAAAAAAAAAAAAAAAA", nil); code != http.StatusNotFound {
 		t.Fatalf("unknown room: %d", code)
@@ -294,6 +300,24 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("alice should be alone: %v", joinedA)
 	}
 	aliceConn := joinedA["self"].(map[string]any)["connId"].(string)
+
+	// Open to friends: friends of someone inside may enter, others may not.
+	wa.send("room:set-open", map[string]any{"roomId": roomID, "isOpen": true})
+	wa.expect("room:open-status")
+	if code, _ := bob.do("GET", "/api/rooms/"+roomID, nil); code != 200 {
+		t.Fatalf("friend could not enter an open room: %d", code)
+	}
+	if code, _ := carol.do("GET", "/api/rooms/"+roomID, nil); code != http.StatusForbidden {
+		t.Fatalf("stranger entered an open room: %d", code)
+	}
+	wa.send("room:set-open", map[string]any{"roomId": roomID, "isOpen": false})
+	wa.expect("room:open-status")
+	if code, _ := bob.do("GET", "/api/rooms/"+roomID, nil); code != http.StatusForbidden {
+		t.Fatalf("friend entered a closed room: %d", code)
+	}
+	// An invitation lets the friend in, also while the room is closed.
+	wa.send("friend:invite", map[string]string{"friendId": bobID, "roomId": roomID})
+	wb.expect("friend:invite-received")
 
 	wb.send("room:join", map[string]string{"roomId": roomID, "publicKey": pubKey(t)})
 	joinedB := wb.expect("room:joined")
@@ -316,7 +340,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatal("server must not hand out E2EE keys")
 	}
 
-	// Carol may open a normal room by link, but cannot relay into it unless joined.
+	// Carol is not in the room and cannot relay into it.
 	wc := carol.ws()
 	wc.send("e2ee:key", map[string]any{"to": bobConn, "keyIndex": 0, "payload": "eA=="})
 

@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from '@/lib/router';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useFriendsStore, Friend } from '@/store/useFriendsStore';
 import { useFriends } from '@/components/FriendsProvider';
@@ -10,21 +9,14 @@ import { FriendRequestsModal } from '@/components/FriendRequestsModal';
 import { RoomInviteBanner } from '@/components/RoomInviteBanner';
 import { GroupsSection } from '@/components/groups/GroupsSection';
 import { getContrastColor } from '@/lib/colors';
-import { Users, ShieldCheck, Clock, Video, DoorOpen, Info } from '@/lib/icons';
+import { Users, ShieldCheck, Clock, Video, DoorOpen, Info, Phone, UserPlus } from '@/lib/icons';
 import { Mascot } from '@/components/voxy';
 import { useTutorialStore } from '@/store/useTutorialStore';
 import { TutorialSpotlight } from '@/components/TutorialSpotlight';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 
-/** Accepts a bare room code or a pasted room link. */
-function parseRoomCode(input: string): string | null {
-    const m = /(?:^|\/room\/)([A-Za-z0-9_-]{22})(?:[/?#].*)?$/.exec(input.trim());
-    return m ? m[1] : null;
-}
-
 export default function DashboardPage() {
-    const [joinRoomId, setJoinRoomId] = useState('');
     const [mounted, setMounted] = useState(false);
     const [showFriendsModal, setShowFriendsModal] = useState(false);
     const [mobileFriendsOpen, setMobileFriendsOpen] = useState(false);
@@ -78,16 +70,6 @@ export default function DashboardPage() {
         router.push(`/room/${res.data.room.id}`);
     };
 
-    const handleJoinRoom = (e: React.FormEvent<HTMLFormElement>) => {
-        e.preventDefault();
-        const id = parseRoomCode(joinRoomId);
-        if (!id) {
-            toast.error('That is not a valid room code.');
-            return;
-        }
-        router.push(`/room/${id}`);
-    };
-
     const getInitials = (name: string) => name.split(' ').map((w: string) => w[0]).join('').toUpperCase().slice(0, 2);
 
     return (
@@ -130,7 +112,7 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between mb-8 sm:mb-12 animate-slide-up overflow-visible">
                     <div className="min-w-0">
                         <h1 className="text-2xl sm:text-3xl font-semibold text-text-main mb-2 truncate">Welcome, {user.name}</h1>
-                        <p className="text-text-muted">Create a new room or join an existing one to start chatting.</p>
+                        <p className="text-text-muted">Call a friend, open a room or meet up with your group.</p>
 
                         {/* Tutorial Button - hidden on mobile */}
                         <div className="mt-4 hidden md:block">
@@ -230,7 +212,7 @@ export default function DashboardPage() {
                     <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-line-subtle flex flex-col h-full animate-slide-up animation-delay-200" data-tutorial="create-room">
                         <div className="mb-6">
                             <h2 className="text-xl font-medium text-text-main mb-2">Create a Room</h2>
-                            <p className="text-sm text-text-muted">Start a secure real-time channel for your friends or team.</p>
+                            <p className="text-sm text-text-muted">Open a secure room and invite your friends into it.</p>
                         </div>
 
                         <form onSubmit={handleCreateRoom} className="mt-auto flex flex-col justify-end">
@@ -255,29 +237,43 @@ export default function DashboardPage() {
                         </form>
                     </div>
 
-                    {/* Join Room Card */}
-                    <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-line-subtle flex flex-col h-full animate-slide-up animation-delay-300" data-tutorial="join-room-section">
+                    {/* Add Friends Card: friends are how people find each other (calls, rooms, groups) */}
+                    <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-line-subtle flex flex-col h-full animate-slide-up animation-delay-300" data-tutorial="add-friends">
                         <div className="mb-6">
-                            <h2 className="text-xl font-medium text-text-main mb-2">Join a Room</h2>
-                            <p className="text-sm text-text-muted">Have a room code? Enter it below to join the conversation.</p>
+                            <h2 className="text-xl font-medium text-text-main mb-2">Add Friends</h2>
+                            <p className="text-sm text-text-muted">Calls, rooms and groups are for friends. Add someone by their username.</p>
                         </div>
 
-                        <form onSubmit={handleJoinRoom} className="mt-auto space-y-4">
-                            <div>
-                                <label className="block text-sm font-medium text-text-main mb-1.5 ml-1">Room Code or Link</label>
-                                <Input
-                                    type="text"
-                                    placeholder="E.g., Q2hhbmdlTWVQbGVhc2Ux"
-                                    value={joinRoomId}
-                                    onChange={(e) => setJoinRoomId(e.currentTarget.value)}
-                                    required
-                                />
-                                <p className="text-xs text-text-muted mt-1.5 ml-1">Ask the room creator to share the link or code with you.</p>
+                        <div className="mt-auto flex flex-col justify-end">
+                            <div className="hidden sm:flex flex-col gap-2.5 mb-5 mt-2">
+                                <div className="flex items-center gap-2 text-sm text-text-muted">
+                                    <Phone className="w-4 h-4 text-primary opacity-80" />
+                                    <span>Call them directly</span>
+                                </div>
+                                <div className="flex items-center gap-2 text-sm text-text-muted">
+                                    <DoorOpen className="w-4 h-4 text-primary opacity-80" />
+                                    <span>See and join their open rooms</span>
+                                </div>
+                                <div className="flex items-center gap-2 text-sm text-text-muted">
+                                    <Users className="w-4 h-4 text-primary opacity-80" />
+                                    <span>Start a group together</span>
+                                </div>
                             </div>
-                            <Button type="submit" variant="outline" className="w-full h-14 sm:h-12 transition-transform hover:scale-[1.02] active:scale-[0.98]">
-                                Join Room
+                            <Button
+                                type="button"
+                                variant="outline"
+                                onClick={() => setShowFriendsModal(true)}
+                                className="relative w-full h-14 sm:h-12 mt-auto transition-transform hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
+                            >
+                                <UserPlus className="w-4 h-4" />
+                                Add a Friend
+                                {incomingRequests.length > 0 && (
+                                    <span className="ml-1 min-w-[20px] h-5 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center px-1.5">
+                                        {incomingRequests.length > 9 ? '9+' : incomingRequests.length}
+                                    </span>
+                                )}
                             </Button>
-                        </form>
+                        </div>
                     </div>
 
                 </div>
