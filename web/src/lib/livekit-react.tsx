@@ -19,7 +19,9 @@ import {
     RoomEvent,
     Track,
     type RemoteParticipant,
+    type ScreenShareCaptureOptions,
     type TrackPublication,
+    type TrackPublishOptions,
 } from 'livekit-client';
 import type { RoomKeyManager } from './e2ee/room-keys';
 import { concreteDeviceId } from './devices';
@@ -126,8 +128,10 @@ export function LiveKitRoom({
                 if (cancelled) return;
                 cb.current.onConnected?.();
                 try {
-                    if (audio) await room.localParticipant.setMicrophoneEnabled(true);
-                    if (video) await room.localParticipant.setCameraEnabled(true);
+                    // Both at once = a single browser permission prompt.
+                    if (audio && video) await room.localParticipant.enableCameraAndMicrophone();
+                    else if (audio) await room.localParticipant.setMicrophoneEnabled(true);
+                    else if (video) await room.localParticipant.setCameraEnabled(true);
                 } catch (err) {
                     console.warn('[livekit] could not enable local media', err);
                 }
@@ -290,7 +294,11 @@ export function useIsMuted(ref: { participant?: Participant; source: Track.Sourc
     return pub ? pub.isMuted : true;
 }
 
-export function useTrackToggle({ source }: { source: Track.Source }) {
+export function useTrackToggle({ source, screenShareOptions }: {
+    source: Track.Source;
+    /** Read when a screen share starts, so the latest settings are used. */
+    screenShareOptions?: () => { capture: ScreenShareCaptureOptions; publish?: TrackPublishOptions };
+}) {
     const { localParticipant } = useLocalParticipant();
     const [pending, setPending] = useState(false);
     const enabled =
@@ -306,14 +314,17 @@ export function useTrackToggle({ source }: { source: Track.Source }) {
             try {
                 if (source === Track.Source.Microphone) await localParticipant.setMicrophoneEnabled(next);
                 else if (source === Track.Source.Camera) await localParticipant.setCameraEnabled(next);
-                else if (source === Track.Source.ScreenShare) await localParticipant.setScreenShareEnabled(next, { audio: true });
+                else if (source === Track.Source.ScreenShare) {
+                    const opts = next ? screenShareOptions?.() : undefined;
+                    await localParticipant.setScreenShareEnabled(next, opts?.capture ?? { audio: true }, opts?.publish);
+                }
             } catch (err) {
                 console.warn('[livekit] toggle failed', source, err);
             } finally {
                 setPending(false);
             }
         },
-        [enabled, localParticipant, source],
+        [enabled, localParticipant, source, screenShareOptions],
     );
     return { toggle, enabled, pending };
 }

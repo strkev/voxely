@@ -21,6 +21,7 @@ import RegisterPage from '@/pages/register';
 const DashboardPage = lazy(() => import('@/pages/dashboard'));
 const SettingsPage = lazy(() => import('@/pages/settings'));
 const RoomPage = lazy(() => import('@/pages/room'));
+const AdminPage = lazy(() => import('@/pages/admin'));
 
 const ROOM_RE = /^\/room\/([A-Za-z0-9_-]{22})\/?$/;
 
@@ -45,6 +46,8 @@ function Routes() {
             return <DashboardPage />;
         case '/settings':
             return <SettingsPage />;
+        case '/admin':
+            return <AdminPage />;
         default:
             return <NotFound />;
     }

@@ -4,8 +4,8 @@ import { ScreenShare } from '@/lib/icons';
 
 export function SharingTab() {
     const {
-        screenShareResolution, screenShareFps,
-        setScreenShareResolution, setScreenShareFps,
+        screenShareResolution, screenShareFps, screenShareAudio,
+        setScreenShareResolution, setScreenShareFps, setScreenShareAudio,
     } = useSettingsStore();
 
     return (
@@ -34,6 +34,14 @@ export function SharingTab() {
                                 {r}
                             </SettingsOptionButton>
                         ))}
+                    </div>
+                </div>
+
+                <div className="space-y-4">
+                    <p className="text-[11px] font-bold text-text-muted uppercase tracking-widest pl-1">Sound</p>
+                    <div className="grid grid-cols-2 gap-2">
+                        <SettingsOptionButton active={screenShareAudio} onClick={() => setScreenShareAudio(true)}>Share sound</SettingsOptionButton>
+                        <SettingsOptionButton active={!screenShareAudio} onClick={() => setScreenShareAudio(false)}>No sound</SettingsOptionButton>
                     </div>
                 </div>
 

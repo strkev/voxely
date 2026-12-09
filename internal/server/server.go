@@ -17,6 +17,7 @@ import (
 
 	"github.com/strkev/voxely/internal/auth"
 	"github.com/strkev/voxely/internal/config"
+	"github.com/strkev/voxely/internal/metrics"
 	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/ratelimit"
 	"github.com/strkev/voxely/internal/realtime"
@@ -24,11 +25,12 @@ import (
 )
 
 type Server struct {
-	cfg   *config.Config
-	store *store.Store
-	hub   *realtime.Hub
-	web   http.FileSystem
-	push  *push.Service // nil = Web Push disabled
+	cfg     *config.Config
+	store   *store.Store
+	hub     *realtime.Hub
+	web     http.FileSystem
+	push    *push.Service      // nil = Web Push disabled
+	metrics *metrics.Collector // nil = no load statistics in the admin panel
 
 	apiLimiter     *ratelimit.Limiter // per IP, all /api requests
 	loginIPLimiter *ratelimit.Limiter // failed logins per IP
@@ -103,6 +105,14 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/rooms", s.requireAuth(s.handleCreateRoom))
 	mux.Handle("GET /api/rooms/{id}", s.requireAuth(s.handleGetRoom))
 	mux.Handle("POST /api/livekit/token", s.requireAuth(s.handleLiveKitToken))
+
+	// Admin panel (admin rights are granted on the server's command line)
+	mux.Handle("GET /api/admin/overview", s.requireAdmin(s.handleAdminOverview))
+	mux.Handle("GET /api/admin/users", s.requireAdmin(s.handleAdminUsers))
+	mux.Handle("DELETE /api/admin/users/{id}", s.requireAdmin(s.handleAdminDeleteUser))
+	mux.Handle("POST /api/admin/users/{id}/logout", s.requireAdmin(s.handleAdminLogoutUser))
+	mux.Handle("PUT /api/admin/users/{id}/can-invite", s.requireAdmin(s.handleAdminSetCanInvite))
+	mux.Handle("GET /api/admin/users/{id}/export", s.requireAdmin(s.handleAdminExportUser))
 
 	// Realtime
 	mux.Handle("GET /ws", s.requireAuth(s.handleWS))

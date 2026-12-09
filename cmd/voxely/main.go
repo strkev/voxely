@@ -28,6 +28,7 @@ import (
 	"github.com/strkev/voxely/internal/admin"
 	"github.com/strkev/voxely/internal/config"
 	"github.com/strkev/voxely/internal/db"
+	"github.com/strkev/voxely/internal/metrics"
 	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/realtime"
 	"github.com/strkev/voxely/internal/server"
@@ -166,6 +167,9 @@ func serve(ctx context.Context) error {
 	} else {
 		srv.SetPush(p)
 	}
+	collector := metrics.New(hub, st, version, cfg.LiveKitInternalURL)
+	go collector.Run(ctx)
+	srv.SetMetrics(collector)
 	handler := srv.Handler()
 
 	base := func(addr string, h http.Handler) *http.Server {

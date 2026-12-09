@@ -25,12 +25,30 @@ export const QUALITY_OPTIONS: VideoQuality[] = ['360p', '720p', '1080p', '1440p'
 export const SCREEN_RES_OPTIONS: ScreenShareResolution[] = ['720p', '1080p', '1440p', '4K', 'Source'];
 export const SCREEN_FPS_OPTIONS: ScreenShareFps[] = [5, 15, 30, 60];
 
+const isSafari = () => /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
+
+/**
+ * Capture size for getDisplayMedia (LiveKit `resolution`). 'Source' asks for
+ * the native size: without a resolution LiveKit caps at 1080p in Chromium and
+ * Firefox, so we pass a very large "ideal" there. Safari gets no resolution at
+ * all (it captures uncapped, and any size constraint triggers a WebKit bug
+ * with low-resolution captures); its frame rate is applied after capture.
+ */
+export function screenShareCaptureResolution(res: ScreenShareResolution, fps: ScreenShareFps) {
+    if (res === 'Source') {
+        return isSafari() ? undefined : { width: 7680, height: 4320, frameRate: fps };
+    }
+    return { ...SCREEN_SHARE_RESOLUTIONS[res], frameRate: fps };
+}
+
 interface SettingsState {
     soundsEnabled: boolean;
     soundVolume: number; // 0–1
     videoQuality: VideoQuality;
     screenShareResolution: ScreenShareResolution;
     screenShareFps: ScreenShareFps;
+    /** Transmit the shared tab's/system audio (if the browser captured it). */
+    screenShareAudio: boolean;
     showDevInfo: boolean;
     controlBarVisible: boolean;
     autoHideControlBar: boolean;
@@ -57,6 +75,7 @@ interface SettingsState {
     setVideoQuality: (v: VideoQuality) => void;
     setScreenShareResolution: (v: ScreenShareResolution) => void;
     setScreenShareFps: (v: ScreenShareFps) => void;
+    setScreenShareAudio: (v: boolean) => void;
     setShowDevInfo: (v: boolean) => void;
     setControlBarVisible: (v: boolean) => void;
     setAutoHideControlBar: (v: boolean) => void;
@@ -82,6 +101,7 @@ export const useSettingsStore = create<SettingsState>()(
             videoQuality: '1080p',
             screenShareResolution: 'Source',
             screenShareFps: 60,
+            screenShareAudio: true,
             showDevInfo: false,
             controlBarVisible: true,
             autoHideControlBar: false,
@@ -107,6 +127,7 @@ export const useSettingsStore = create<SettingsState>()(
             setVideoQuality: (v) => set({ videoQuality: v }),
             setScreenShareResolution: (v) => set({ screenShareResolution: v }),
             setScreenShareFps: (v) => set({ screenShareFps: v }),
+            setScreenShareAudio: (v) => set({ screenShareAudio: v }),
             setShowDevInfo: (v) => set({ showDevInfo: v }),
             setControlBarVisible: (v) => set({ controlBarVisible: v }),
             setAutoHideControlBar: (v) => set({ autoHideControlBar: v }),

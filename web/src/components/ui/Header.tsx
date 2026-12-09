@@ -3,7 +3,7 @@ import { Link } from '@/lib/router';
 import { useRouter, usePathname } from '@/lib/router';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useLeaveGuardStore } from '@/store/useLeaveGuardStore';
-import { ChevronDown, LogOut, LayoutDashboard, Settings, Users } from '@/lib/icons';
+import { ChevronDown, LogOut, LayoutDashboard, Settings, ShieldCheck, Users } from '@/lib/icons';
 import { FriendRequestsModal } from '@/components/FriendRequestsModal';
 import { SettingsModal } from '@/components/SettingsModal';
 import { useFriendsStore, UserStatus } from '@/store/useFriendsStore';
@@ -14,6 +14,7 @@ import Image from '@/lib/img';
 export function Header() {
     const user = useAuthStore(s => s.user);
     const logout = useAuthStore(s => s.logout);
+    const isAdmin = useAuthStore(s => s.isAdmin);
     const [mounted, setMounted] = useState(false);
     const [open, setOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
@@ -160,6 +161,16 @@ export function Header() {
                                             <LayoutDashboard className="w-4 h-4 text-text-muted" />
                                             Dashboard
                                         </button>
+
+                                        {isAdmin && (
+                                            <button
+                                                onClick={() => { setOpen(false); navigateOrGuard('/admin'); }}
+                                                className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-gray-50 transition-colors"
+                                            >
+                                                <ShieldCheck className="w-4 h-4 text-text-muted" />
+                                                Admin
+                                            </button>
+                                        )}
 
                                         <button
                                             onClick={() => { setOpen(false); setShowSettings(true); }}
