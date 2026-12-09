@@ -33,8 +33,16 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
         return () => document.removeEventListener('keydown', onKey);
     }, [onClose]);
 
+    // The page behind stays put; only the modal's content scrolls.
+    useEffect(() => {
+        const html = document.documentElement;
+        const prev = html.style.overflow;
+        html.style.overflow = 'hidden';
+        return () => { html.style.overflow = prev; };
+    }, []);
+
     return createPortal(
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm" onMouseDown={onClose}>
+        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm overscroll-contain" onMouseDown={onClose}>
             <div
                 role="dialog"
                 aria-modal="true"
@@ -48,7 +56,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
                         <X className="w-4 h-4" />
                     </button>
                 </div>
-                <div className="px-5 pb-5 overflow-y-auto">{children}</div>
+                <div className="px-5 pb-5 min-h-0 overflow-y-auto overscroll-contain">{children}</div>
             </div>
         </div>,
         document.body,

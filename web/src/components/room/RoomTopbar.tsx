@@ -7,6 +7,8 @@ import { ChatSidebar } from '@/components/ChatSidebar';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
 import { useGroupChat } from '@/hooks/useGroupChat';
 import { toast } from '@/lib/toast';
+import { GroupSettingsModal } from '@/components/groups/GroupModals';
+import { useGroupsStore } from '@/store/useGroupsStore';
 import { User } from '@/store/useAuthStore';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
 
@@ -95,6 +97,9 @@ export function RoomTopbar({
     const e2eeReady = useE2EEReady();
     const showE2EE = useUIStore(s => s.e2eeOpen);
     const setShowE2EE = useUIStore(s => s.setE2eeOpen);
+    const group = useGroupsStore(s => (roomKind === 'group' ? s.groups.find(g => g.id === roomId) : undefined));
+    const [showGroupSettings, setShowGroupSettings] = React.useState(false);
+    const closeGroupSettings = useCallback(() => setShowGroupSettings(false), []);
     const keyWarnings = useKeyWarnings();
 
     // End-to-end encrypted chat over the LiveKit data channel (gone when the call ends)
@@ -229,15 +234,20 @@ export function RoomTopbar({
             </button>
             <EncryptionInfoModal isOpen={showE2EE} onClose={() => setShowE2EE(false)} />
 
-            {/* Group name */}
-            {roomKind === 'group' && roomName && (
-                <div
-                    className="min-w-0 flex items-center gap-2 h-[42px] px-3.5 rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border bg-glass border-glass-line text-text-main"
-                    title={`Group: ${roomName}`}
+            {/* Group name: opens members and settings */}
+            {roomKind === 'group' && (group?.name || roomName) && (
+                <button
+                    onClick={() => setShowGroupSettings(true)}
+                    className="min-w-0 flex items-center gap-2 h-[42px] px-3.5 rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border bg-glass border-glass-line text-text-main hover:bg-surface hover:border-primary/40 transition-colors"
+                    title={`${group?.name || roomName}: members and settings`}
+                    aria-label={`Group ${group?.name || roomName}: members and settings`}
                 >
                     <Users className="w-4 h-4 shrink-0 text-primary" />
-                    <span className="truncate max-w-[10rem] sm:max-w-[16rem]">{roomName}</span>
-                </div>
+                    <span className="truncate max-w-[10rem] sm:max-w-[16rem]">{group?.name || roomName}</span>
+                </button>
+            )}
+            {showGroupSettings && group && (
+                <GroupSettingsModal groupId={group.id} onClose={closeGroupSettings} />
             )}
 
             <div className="flex-1 min-w-[8px]" />
