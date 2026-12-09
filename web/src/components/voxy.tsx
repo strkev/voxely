@@ -151,7 +151,7 @@ export const Mascot: React.FC<MascotProps> = ({
                         transformOrigin: shouldShowBelow ? 'top center' : 'bottom center'
                     }}
                 >
-                    <span className={`leading-snug text-center w-full ${isTutorial ? 'text-[15px] font-medium' : 'text-[16px] font-medium'}`}>
+                    <span className={`leading-snug text-center w-full ${isTutorial ? 'text-sm font-medium' : 'text-base font-medium'}`}>
                         {message || getTooltipText()}
                     </span>
 
@@ -169,20 +169,20 @@ export const Mascot: React.FC<MascotProps> = ({
                             </div>
 
                             <div className="flex items-center gap-2">
-                                <span className="text-[10px] text-zinc-400 font-bold mr-1">
+                                <span className="text-xs text-zinc-400 font-bold mr-1">
                                     {currentStep + 1} / {totalSteps}
                                 </span>
                                 {currentStep < totalSteps - 1 ? (
                                     <button
                                         onClick={(e) => { e.stopPropagation(); onNext?.(); }}
-                                        className="px-4 py-1.5 rounded-xl bg-primary hover:bg-[#E0484D] text-xs font-bold transition-colors cursor-pointer"
+                                        className="px-4 py-1.5 rounded-xl bg-primary hover:bg-primary-hover text-xs font-bold transition-colors cursor-pointer"
                                     >
                                         Next
                                     </button>
                                 ) : (
                                     <button
                                         onClick={(e) => { e.stopPropagation(); onEnd?.(); }}
-                                        className="px-4 py-1.5 rounded-xl bg-primary hover:bg-[#E0484D] text-xs font-bold transition-colors cursor-pointer"
+                                        className="px-4 py-1.5 rounded-xl bg-primary hover:bg-primary-hover text-xs font-bold transition-colors cursor-pointer"
                                     >
                                         Done
                                     </button>
@@ -208,7 +208,7 @@ export const Mascot: React.FC<MascotProps> = ({
             {/* Maskottchen Container - Drop-Shadow erscheint IMMER bei Hover */}
             <div className={`w-64 h-64 flex items-center justify-center transition-all duration-300 cursor-pointer overflow-visible relative group-hover:scale-105 transition-transform duration-500 ${isTutorial ? 'scale-105' : ''}`}>
                 {/* Der Rote Glow-Effekt im Hintergrund - Verkleinert und Unschärfe reduziert um Clipping zu vermeiden */}
-                <div className={`absolute inset-8 bg-[#FF5A5F] blur-[30px] rounded-full transition-opacity duration-500 pointer-events-none ${isTutorial ? 'opacity-30' : 'opacity-0 group-hover:opacity-20'}`}></div>
+                <div className={`absolute inset-8 bg-primary blur-[30px] rounded-full transition-opacity duration-500 pointer-events-none ${isTutorial ? 'opacity-30' : 'opacity-0 group-hover:opacity-20'}`}></div>
                 {state === 'waving' && <WavingMascot isAnimating={isAnimating} id={uId} />}
                 {state === 'typing' && <TypingMascot isAnimating={isAnimating} id={uId} />}
                 {state === 'locking' && <LockingMascot isAnimating={isAnimating} id={uId} />}

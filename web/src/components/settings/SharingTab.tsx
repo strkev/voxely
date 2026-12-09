@@ -22,7 +22,7 @@ export function SharingTab() {
                 </div>
 
                 <div className="space-y-4">
-                    <p className="text-[11px] font-bold text-text-muted uppercase tracking-widest pl-1">Resolution</p>
+                    <p className="text-xs font-bold text-text-muted uppercase tracking-widest pl-1">Resolution</p>
                     <div className="flex gap-2 flex-wrap">
                         {SCREEN_RES_OPTIONS.map((r: ScreenShareResolution) => (
                             <SettingsOptionButton
@@ -38,7 +38,7 @@ export function SharingTab() {
                 </div>
 
                 <div className="space-y-4">
-                    <p className="text-[11px] font-bold text-text-muted uppercase tracking-widest pl-1">Sound</p>
+                    <p className="text-xs font-bold text-text-muted uppercase tracking-widest pl-1">Sound</p>
                     <div className="grid grid-cols-2 gap-2">
                         <SettingsOptionButton active={screenShareAudio} onClick={() => setScreenShareAudio(true)}>Share sound</SettingsOptionButton>
                         <SettingsOptionButton active={!screenShareAudio} onClick={() => setScreenShareAudio(false)}>No sound</SettingsOptionButton>
@@ -46,7 +46,7 @@ export function SharingTab() {
                 </div>
 
                 <div className="space-y-4">
-                    <p className="text-[11px] font-bold text-text-muted uppercase tracking-widest pl-1">Frame Rate</p>
+                    <p className="text-xs font-bold text-text-muted uppercase tracking-widest pl-1">Frame Rate</p>
                     <div className="grid grid-cols-4 gap-2">
                         {SCREEN_FPS_OPTIONS.map((f: ScreenShareFps) => (
                             <SettingsOptionButton

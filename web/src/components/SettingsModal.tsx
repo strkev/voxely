@@ -94,7 +94,7 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
         >
             <div className="bg-surface rounded-3xl shadow-2xl border border-white/10 w-full max-w-4xl flex flex-col md:flex-row overflow-hidden h-[600px] max-h-[90vh]">
                 {/* Sidebar Navigation */}
-                <div className={`w-full md:w-64 bg-gray-50 border-b md:border-b-0 md:border-r border-gray-100 flex flex-col shrink-0 transition-all duration-300 ${isNavExpanded ? 'h-auto' : 'h-auto md:h-full'}`}>
+                <div className={`w-full md:w-64 bg-surface-2 border-b md:border-b-0 md:border-r border-line-subtle flex flex-col shrink-0 transition-all duration-300 ${isNavExpanded ? 'h-auto' : 'h-auto md:h-full'}`}>
                     <div className="p-6 md:p-8 flex items-center justify-between">
                         <h2 className="text-xl font-bold text-text-main flex items-center gap-2">
                             <Settings className="w-5 h-5 text-primary" />
@@ -103,7 +103,7 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
                         {/* Close Button on Mobile (Upper Right) */}
                         <button
                             onClick={onClose}
-                            className="md:hidden p-2 rounded-xl text-text-muted hover:bg-gray-100 transition-colors"
+                            className="md:hidden p-2 rounded-xl text-text-muted hover:bg-surface-3 transition-colors"
                         >
                             <X className="w-5 h-5" />
                         </button>
@@ -127,8 +127,8 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
                 </div>
 
                 {/* Content Area */}
-                <div className="flex-1 flex flex-col min-w-0 bg-white min-h-0">
-                    <div className="flex flex-col border-b border-gray-50 shrink-0">
+                <div className="flex-1 flex flex-col min-w-0 bg-surface min-h-0">
+                    <div className="flex flex-col border-b border-line-subtle shrink-0">
                         <div className="flex items-center justify-between px-6 md:px-8 py-4 md:py-6">
                             <h3 className="text-base font-bold text-text-main">
                                 {tabs.find(t => t.id === activeTab)?.label}
@@ -144,7 +144,7 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
                                 {/* Desktop Close Button */}
                                 <button
                                     onClick={onClose}
-                                    className="hidden md:block p-2 rounded-xl text-text-muted hover:text-text-main hover:bg-gray-100 transition-colors"
+                                    className="hidden md:block p-2 rounded-xl text-text-muted hover:text-text-main hover:bg-surface-3 transition-colors"
                                 >
                                     <X className="w-5 h-5" />
                                 </button>

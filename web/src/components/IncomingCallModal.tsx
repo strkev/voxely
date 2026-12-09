@@ -84,11 +84,11 @@ export const IncomingCallModal: React.FC = () => {
                                     ? `${incomingCall.participants.length + 1} in room` 
                                     : "Waiting for you"}
                             </h2>
-                            <p className="text-gray-400 text-center mb-6">
+                            <p className="text-text-faint text-center mb-6">
                                 {incomingCall.caller.name} is inviting you
                             </p>
 
-                            <p className="text-gray-400 text-center mb-8">
+                            <p className="text-text-faint text-center mb-8">
                                 {incomingCall.participants.length + 1 > 1 
                                     ? "Would you like to join the room?" 
                                     : "Would you like to join?"}
@@ -97,7 +97,7 @@ export const IncomingCallModal: React.FC = () => {
                             <div className="flex gap-4 w-full">
                                 <button
                                     onClick={() => respondToCall(incomingCall.caller.id, false)}
-                                    className="flex-1 flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-semibold py-4 rounded-xl transition-all active:scale-95 shadow-lg shadow-red-500/20"
+                                    className="flex-1 flex items-center justify-center gap-2 bg-danger-strong hover:bg-danger-strong-hover text-white font-semibold py-4 rounded-xl transition-all active:scale-95 shadow-lg shadow-red-500/20"
                                 >
                                     <PhoneOff size={24} />
                                     Decline

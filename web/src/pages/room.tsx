@@ -22,6 +22,7 @@ import { useFriendsStore } from '@/store/useFriendsStore';
 import { useLeaveGuardStore } from '@/store/useLeaveGuardStore';
 import { AutoStartAudio } from '@/components/room/AutoStartAudio';
 import { useUIStore } from '@/store/useUIStore';
+import { useGroupsStore } from '@/store/useGroupsStore';
 import { toast } from '@/lib/toast';
 import { RoomModals } from '@/components/room/RoomModals';
 import { RoomTopbar } from '@/components/room/RoomTopbar';
@@ -32,6 +33,9 @@ import { ConnectionError } from '@/components/room/ConnectionError';
 import { SecureContextWarning } from '@/components/room/SecureContextWarning';
 import { LeaveConfirmModal } from '@/components/room/LeaveConfirmModal';
 import { CustomControlBar } from '@/components/room/CustomControlBar';
+import { ReactionsProvider } from '@/components/room/Reactions';
+import { WeakConnectionNotice } from '@/components/room/ConnectionQuality';
+import { KeyChangeWarning } from '@/components/room/EncryptionInfoModal';
 import { SecurityCheckOverlay } from '@/components/room/SecurityCheckOverlay';
 
 import { Room } from 'livekit-client';
@@ -52,7 +56,7 @@ function FriendsSidebarWithPresence({
     onInvite: (friendId: string) => void;
     onOpenRequests: () => void;
     onClose: () => void;
-    onToggleOpen: (isOpen: boolean) => void;
+    onToggleOpen?: (isOpen: boolean) => void;
     onCall: (friendId: string) => void;
 }) {
     const participants = useParticipants();
@@ -145,7 +149,7 @@ export default function RoomPage() {
         toast.custom((t) => (
             <div
                 className={`${t.visible ? 'animate-in slide-in-from-top-4 fade-in' : 'animate-out fade-out zoom-out-95'
-                    } duration-300 max-w-[300px] w-full bg-white dark:bg-gray-900/95 backdrop-blur-xl border border-gray-200 dark:border-white/10 shadow-2xl dark:shadow-black/40 rounded-2xl p-4 pointer-events-auto flex items-start flex-col gap-1 transition-all text-left cursor-pointer hover:border-primary/40 dark:hover:border-primary/40`}
+                    } duration-300 max-w-[300px] w-full bg-surface backdrop-blur-xl border border-line shadow-2xl rounded-2xl p-4 pointer-events-auto flex items-start flex-col gap-1 transition-all text-left cursor-pointer hover:border-primary/40`}
                 onClick={() => {
                     toast.dismiss(t.id);
                     if (msg.name === 'System') {
@@ -157,9 +161,9 @@ export default function RoomPage() {
             >
                 <div className="flex items-center gap-2">
                     <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse" />
-                    <span className="text-xs font-bold text-gray-900 dark:text-white truncate">{msg.name}</span>
+                    <span className="text-xs font-bold text-text-main truncate">{msg.name}</span>
                 </div>
-                <p className="text-sm text-gray-600 dark:text-gray-300 line-clamp-2 leading-relaxed break-words w-full">
+                <p className="text-sm text-text-muted line-clamp-2 leading-relaxed break-words w-full">
                     {msg.text}
                 </p>
             </div>
@@ -245,9 +249,17 @@ export default function RoomPage() {
         toggleRoomOpen(roomId, isOpen);
     }, [toggleRoomOpen, roomId, setUiIsRoomOpen]);
 
+    const roomKind = useUIStore(s => s.roomKind);
     const handleInviteFriend = useCallback((friendId: string) => {
+        if (roomKind === 'group') {
+            const group = useGroupsStore.getState().groups.find(g => g.id === roomId);
+            if (!group?.members.some(m => m.id === friendId)) {
+                toast.error('Only group members can join. Add them in the group settings first.');
+                return;
+            }
+        }
         sendRoomInvite(friendId, roomId);
-    }, [sendRoomInvite, roomId]);
+    }, [sendRoomInvite, roomId, roomKind]);
 
     const handleCallFriend = useCallback((friendId: string) => {
         initiateCall(friendId);
@@ -397,7 +409,7 @@ export default function RoomPage() {
 
     return (
         <div
-            className={`fixed inset-0 top-16 overflow-hidden transition-[padding-right] duration-300 ${isDark ? 'bg-gray-950' : 'bg-[#F7F7F7]'}`}
+            className={`fixed inset-0 top-16 overflow-hidden transition-[padding-right] duration-300 bg-background`}
             style={{ paddingRight: mounted && chatOpen && window.innerWidth >= 640 ? `${chatSidebarWidth}px` : '0px' }}
         >
             {room && keyManager && (
@@ -412,6 +424,7 @@ export default function RoomPage() {
                 style={{ height: '100%', width: '100%', background: 'transparent', position: 'relative' }}
                 onDisconnected={() => router.push('/dashboard')}
             >
+                <ReactionsProvider>
                 {/* Top bar */}
                 <RoomTopbar
                     roomId={roomId}
@@ -428,6 +441,11 @@ export default function RoomPage() {
                 />
                 <AutoStartAudio />
                 <SecurityCheckOverlay />
+                {/* Notices below the room's button row */}
+                <div className="fixed top-28 left-1/2 -translate-x-1/2 z-[46] flex flex-col items-center gap-2 pointer-events-none">
+                    <KeyChangeWarning />
+                    <WeakConnectionNotice />
+                </div>
                 <RoomEffects />
                 <VideoConferenceView />
                 <RoomAudioRenderer />
@@ -452,12 +470,12 @@ export default function RoomPage() {
                             }
                         }}
                     >
-                        <CustomControlBar isDark={isDark} />
+                        <CustomControlBar />
                     </div>
                 ) : (
                     <button
                         onClick={() => setControlBarVisible(true)}
-                        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-40 bg-white/80 hover:bg-white backdrop-blur-md border border-white/60 rounded-full shadow-lg p-2 transition-all duration-200 hover:scale-105 ${chatOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
+                        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-40 bg-glass hover:bg-surface backdrop-blur-md border border-glass-line rounded-full shadow-lg p-2 transition-all duration-200 hover:scale-105 ${chatOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
                         title="Show controls"
                     >
                         <ChevronUp className="w-4 h-4 text-text-main" />
@@ -480,12 +498,13 @@ export default function RoomPage() {
                                 onInvite={handleInviteFriend}
                                 onOpenRequests={() => setShowFriendsModal(true)}
                                 onClose={() => setFriendsSidebarOpen(false)}
-                                onToggleOpen={handleToggleOpenRoom}
+                                onToggleOpen={roomKind === 'group' ? undefined : handleToggleOpenRoom}
                                 onCall={handleCallFriend}
                             />
                         </div>
                     </>
                 )}
+                </ReactionsProvider>
             </LiveKitRoom>
             </KeyManagerProvider>
             )}

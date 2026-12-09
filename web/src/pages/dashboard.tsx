@@ -8,6 +8,7 @@ import { useFriends } from '@/components/FriendsProvider';
 import { FriendsSidebar } from '@/components/FriendsSidebar';
 import { FriendRequestsModal } from '@/components/FriendRequestsModal';
 import { RoomInviteBanner } from '@/components/RoomInviteBanner';
+import { GroupsSection } from '@/components/groups/GroupsSection';
 import { getContrastColor } from '@/lib/colors';
 import { Users, ShieldCheck, Clock, Video, DoorOpen, Info } from '@/lib/icons';
 import { Mascot } from '@/components/voxy';
@@ -58,7 +59,7 @@ export default function DashboardPage() {
 
     if (!mounted || isLoading) return (
         <div className="flex-1 flex items-center justify-center">
-            <div className="w-8 h-8 border-3 border-gray-200 border-t-primary rounded-full animate-spin" />
+            <div className="w-8 h-8 border-3 border-line border-t-primary rounded-full animate-spin" />
         </div>
     );
     if (!user) return null;
@@ -113,13 +114,13 @@ export default function DashboardPage() {
             {/* Mobile Friends Toggle */}
             <button
                 onClick={() => setMobileFriendsOpen(o => !o)}
-                className="fixed bottom-4 right-4 z-30 sm:hidden flex items-center gap-1.5 bg-white/90 backdrop-blur-md border border-gray-200 rounded-full px-3.5 py-2.5 text-xs font-medium text-text-main shadow-lg hover:bg-white transition-all"
+                className="fixed bottom-4 right-4 z-30 sm:hidden flex items-center gap-1.5 bg-glass backdrop-blur-md border border-line rounded-full px-3.5 py-2.5 text-xs font-medium text-text-main shadow-lg hover:bg-surface transition-all"
                 aria-label="Toggle friends sidebar"
             >
                 <Users className="w-4 h-4" />
                 Friends
                 {incomingRequests.length > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white ring-2 ring-white animate-pulse-soft">
+                    <span className="absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-primary text-xs font-bold text-white ring-2 ring-white animate-pulse-soft">
                         {incomingRequests.length > 9 ? '9+' : incomingRequests.length}
                     </span>
                 )}
@@ -129,7 +130,7 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between mb-8 sm:mb-12 animate-slide-up overflow-visible">
                     <div className="min-w-0">
                         <h1 className="text-2xl sm:text-3xl font-semibold text-text-main mb-2 truncate">Welcome, {user.name}</h1>
-                        <p className="text-text-muted">Create a new space or join an existing one to start chatting.</p>
+                        <p className="text-text-muted">Create a new room or join an existing one to start chatting.</p>
 
                         {/* Tutorial Button - hidden on mobile */}
                         <div className="mt-4 hidden md:block">
@@ -160,12 +161,75 @@ export default function DashboardPage() {
                     </div>
                 </div>
 
+                <GroupsSection />
+
+                {/* Active Friends' Rooms Widget */}
+                <div className="mb-8 sm:mb-12 animate-slide-up animation-delay-100" data-tutorial="open-rooms-section">
+                    <h2 className="text-xl font-medium text-text-main mb-4 flex items-center gap-2">
+                        <DoorOpen className="w-5 h-5 text-primary" />
+                        Active Friends&apos; Rooms
+                    </h2>
+
+                    {openRooms.length === 0 ? (
+                        <div className="bg-surface border border-dashed border-line rounded-2xl px-5 py-4 flex items-center gap-3 text-sm text-text-muted">
+                            <DoorOpen className="w-5 h-5 shrink-0 text-text-faint" />
+                            <p>None of your friends has a room open right now. Create one below and invite them.</p>
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                            {openRooms.map(room => {
+                                const participantFriends = room.participants
+                                    .map(fid => friends.find(f => f.id === fid))
+                                    .filter(Boolean) as Friend[];
+
+                                return (
+                                    <div key={room.roomId} className="bg-surface border border-line-subtle p-5 rounded-2xl flex flex-col gap-4 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 shadow-flat">
+                                        <div className="flex items-start justify-between">
+                                            <div className="min-w-0">
+                                                <h3 className="font-semibold text-text-main truncate text-lg flex items-center gap-2">
+                                                    <Users className="w-5 h-5 text-primary opacity-80" />
+                                                    {room.totalParticipantCount} in room
+                                                </h3>
+                                            </div>
+                                            <Button
+                                                variant="primary"
+                                                size="sm"
+                                                className="shrink-0"
+                                                onClick={() => router.push(`/room/${room.roomId}`)}
+                                            >
+                                                Join
+                                            </Button>
+                                        </div>
+                                        <div className="flex -space-x-2 overflow-hidden items-center mt-auto">
+                                            {participantFriends.slice(0, 5).map(f => (
+                                                <div
+                                                    key={f.id}
+                                                    className="shrink-0 relative flex h-8 w-8 rounded-full items-center justify-center text-xs font-bold"
+                                                    style={{ backgroundColor: f.avatarColor || '#EB5D63', color: getContrastColor(f.avatarColor || '#EB5D63') }}
+                                                    title={f.name}
+                                                >
+                                                    {getInitials(f.name)}
+                                                </div>
+                                            ))}
+                                            {participantFriends.length > 5 && (
+                                                <div className="shrink-0 relative flex h-8 w-8 rounded-full bg-surface-3 items-center justify-center text-xs font-bold text-text-muted border border-line">
+                                                    +{participantFriends.length - 5}
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    )}
+                </div>
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
 
                     {/* Create Room Card */}
-                    <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-gray-100 flex flex-col h-full animate-slide-up animation-delay-100" data-tutorial="create-room">
+                    <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-line-subtle flex flex-col h-full animate-slide-up animation-delay-200" data-tutorial="create-room">
                         <div className="mb-6">
-                            <h2 className="text-xl font-medium text-text-main mb-2">Create a Space</h2>
+                            <h2 className="text-xl font-medium text-text-main mb-2">Create a Room</h2>
                             <p className="text-sm text-text-muted">Start a secure real-time channel for your friends or team.</p>
                         </div>
 
@@ -192,9 +256,9 @@ export default function DashboardPage() {
                     </div>
 
                     {/* Join Room Card */}
-                    <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-gray-100 flex flex-col h-full animate-slide-up animation-delay-200" data-tutorial="join-room-section">
+                    <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-line-subtle flex flex-col h-full animate-slide-up animation-delay-300" data-tutorial="join-room-section">
                         <div className="mb-6">
-                            <h2 className="text-xl font-medium text-text-main mb-2">Join a Space</h2>
+                            <h2 className="text-xl font-medium text-text-main mb-2">Join a Room</h2>
                             <p className="text-sm text-text-muted">Have a room code? Enter it below to join the conversation.</p>
                         </div>
 
@@ -211,81 +275,13 @@ export default function DashboardPage() {
                                 <p className="text-xs text-text-muted mt-1.5 ml-1">Ask the room creator to share the link or code with you.</p>
                             </div>
                             <Button type="submit" variant="outline" className="w-full h-14 sm:h-12 transition-transform hover:scale-[1.02] active:scale-[0.98]">
-                                Join Space
+                                Join Room
                             </Button>
                         </form>
                     </div>
 
                 </div>
 
-                {/* Active Friends' Rooms Widget */}
-                <div className="mt-8 sm:mt-12 animate-slide-up animation-delay-300" data-tutorial="open-rooms-section">
-                    <h2 className="text-xl font-medium text-text-main mb-4 flex items-center gap-2">
-                        <DoorOpen className="w-5 h-5 text-primary" />
-                        Active Friends&apos; Rooms
-                    </h2>
-
-                    {openRooms.length === 0 ? (
-                        <div className="bg-surface border border-gray-100 rounded-2xl p-8 sm:p-10 text-center flex flex-col items-center justify-center min-h-[160px] shadow-flat">
-                            <div className="scale-[0.45] -my-20">
-                                <Mascot
-                                    state="support"
-                                    trigger="hover"
-                                    message="No active rooms yet. Why not create one?"
-                                />
-                            </div>
-                            <p className="text-text-muted text-sm max-w-sm mt-4">
-                                None of your friends have their rooms open. Wait for someone to open their space or invite them directly!
-                            </p>
-                        </div>
-                    ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                            {openRooms.map(room => {
-                                const participantFriends = room.participants
-                                    .map(fid => friends.find(f => f.id === fid))
-                                    .filter(Boolean) as Friend[];
-
-                                return (
-                                    <div key={room.roomId} className="bg-surface border border-gray-100 p-5 rounded-2xl flex flex-col gap-4 hover:-translate-y-0.5 hover:shadow-md transition-all duration-200 shadow-flat">
-                                        <div className="flex items-start justify-between">
-                                            <div className="min-w-0">
-                                                <h3 className="font-semibold text-text-main truncate text-lg flex items-center gap-2">
-                                                    <Users className="w-5 h-5 text-primary opacity-80" />
-                                                    {room.totalParticipantCount} in room
-                                                </h3>
-                                            </div>
-                                            <Button
-                                                variant="primary"
-                                                size="sm"
-                                                className="shrink-0"
-                                                onClick={() => router.push(`/room/${room.roomId}`)}
-                                            >
-                                                Join
-                                            </Button>
-                                        </div>
-                                        <div className="flex -space-x-2 overflow-hidden items-center mt-auto">
-                                            {participantFriends.slice(0, 5).map(f => (
-                                                <div
-                                                    key={f.id}
-                                                    className="shrink-0 relative flex h-8 w-8 rounded-full items-center justify-center text-xs font-bold"
-                                                    style={{ backgroundColor: f.avatarColor || '#FF5A5F', color: getContrastColor(f.avatarColor || '#FF5A5F') }}
-                                                    title={f.name}
-                                                >
-                                                    {getInitials(f.name)}
-                                                </div>
-                                            ))}
-                                            {participantFriends.length > 5 && (
-                                                <div className="shrink-0 relative flex h-8 w-8 rounded-full bg-gray-100 items-center justify-center text-xs font-bold text-gray-600 border border-gray-200">
-                                                    +{participantFriends.length - 5}
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    )}
-                </div>
             </div>
 
             {/* Room Invite Banner */}

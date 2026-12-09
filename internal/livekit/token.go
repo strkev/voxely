@@ -20,6 +20,9 @@ type VideoGrant struct {
 	// Participants may not change their own name/metadata: identity and name
 	// are authoritative values from the Voxely server.
 	CanUpdateOwnMetadata bool `json:"canUpdateOwnMetadata"`
+	// Server-side administration (RoomService), never in a participant token.
+	RoomAdmin  bool `json:"roomAdmin,omitempty"`
+	RoomCreate bool `json:"roomCreate,omitempty"`
 }
 
 type claims struct {
@@ -44,8 +47,7 @@ type TokenParams struct {
 
 // NewToken signs a LiveKit join token.
 func NewToken(p TokenParams, now time.Time) (string, error) {
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
-	body, err := json.Marshal(claims{
+	return sign(p.APISecret, claims{
 		Issuer:    p.APIKey,
 		Subject:   p.Identity,
 		Name:      p.Name,
@@ -60,11 +62,16 @@ func NewToken(p TokenParams, now time.Time) (string, error) {
 			CanPublishData: true,
 		},
 	})
+}
+
+func sign(secret string, c claims) (string, error) {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	body, err := json.Marshal(c)
 	if err != nil {
 		return "", err
 	}
 	signingInput := header + "." + base64.RawURLEncoding.EncodeToString(body)
-	mac := hmac.New(sha256.New, []byte(p.APISecret))
+	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(signingInput))
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
 }

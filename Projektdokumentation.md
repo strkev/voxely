@@ -29,7 +29,7 @@ Docker, nginx, certbot, pm2.
 - `/login`, `/register` – Anmeldung, Registrierung mit Einladungscode
 - `/dashboard` – Freunde, Räume anlegen und beitreten (Code oder Link)
 - `/room/<id>` – Audio/Video, Bildschirmfreigabe, verschlüsselter Chat und Dateien
-- `/settings` – Profil, Audio/Video, Qualität, Konto
+- Einstellungen (Profil, Audio/Video, Qualität, Konto) als Dialog über das Benutzermenü, keine eigene Seite
 
 **Wichtige Komponenten**
 - `AuthProvider` – Sitzung prüfen (Cookie), Abmeldung bei Sitzungsende

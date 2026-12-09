@@ -18,6 +18,7 @@ interface ChatSidebarProps {
     messages: ChatMessage[];
     typingUsers?: TypingUser[];
     sendMessage: (text: string) => void;
+    onReact?: (messageId: string, index: number) => void;
     sendTyping?: (isTyping: boolean) => void;
     connected: boolean;
     isOpen: boolean;
@@ -40,6 +41,7 @@ export function ChatSidebar({
     messages,
     typingUsers = [],
     sendMessage,
+    onReact,
     sendTyping,
     connected,
     isOpen,
@@ -172,13 +174,13 @@ export function ChatSidebar({
                 onClick={onToggle}
                 aria-label={isOpen ? 'Close chat' : 'Open chat'}
                 title={isOpen ? 'Close chat' : 'Open chat'}
-                className="relative flex items-center bg-white/90 hover:bg-white border border-[rgba(220,220,220,0.85)] hover:border-primary/40 text-text-main hover:text-primary rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm"
+                className="relative flex items-center bg-glass hover:bg-surface border border-glass-line hover:border-primary/40 text-text-main hover:text-primary rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm"
             >
                 <MessageSquare className="w-4 h-4" />
                 <span className={`topbar-btn-inner ${forceCompact ? 'topbar-btn-inner--compact' : ''}`}>Chat</span>
                 {/* Unread badge */}
                 {unreadCount > 0 && !isOpen && (
-                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] min-h-[18px] bg-primary text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1 shadow-sm animate-pulse-soft z-50">
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] min-h-[18px] bg-primary text-white text-xs font-bold rounded-full flex items-center justify-center px-1 shadow-sm animate-pulse-soft z-50">
                         {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                 )}
@@ -198,7 +200,7 @@ export function ChatSidebar({
                         className={`
                             fixed top-16 right-0 bottom-0 z-[50]
                             flex flex-col
-                            ${isDark ? 'bg-[#121212] border-l border-white/5' : 'bg-[#F7F7F7] border-l border-gray-200'}
+                            bg-background border-l border-line-subtle
                             ${isOpen ? 'flex' : 'hidden'}
                             w-full sm:w-auto
                         `}
@@ -217,27 +219,26 @@ export function ChatSidebar({
                         {/* Header */}
                         <div className={`
                     flex items-center justify-between px-4 py-3 border-b shrink-0
-                    ${isDark ? 'border-white/5 bg-[#121212]' : 'border-gray-200 bg-white'}
+                    border-line-subtle bg-surface
                 `}>
                             <div className="flex items-center gap-2">
                                 <MessageSquare className="w-4 h-4 text-primary" />
-                                <span className={`font-semibold text-sm ${isDark ? 'text-white' : 'text-text-main'}`}>Room Chat</span>
+                                <span className={`font-semibold text-sm text-text-main`}>Room Chat</span>
                                 {/* Connection indicator */}
                                 {connected ? (
                                     <span title="e2e encryption active" className="flex items-center justify-center">
-                                        <ShieldCheck className="w-4 h-4 text-green-500 hover:text-green-600 transition-colors" />
+                                        <ShieldCheck className="w-4 h-4 text-green-500 hover:text-success transition-colors" />
                                     </span>
                                 ) : (
                                     <span title="Chat encryption starting or failed" className="flex items-center justify-center">
-                                        <ShieldAlert className="w-4 h-4 text-red-500 hover:text-red-600 transition-colors" />
+                                        <ShieldAlert className="w-4 h-4 text-danger hover:text-danger transition-colors" />
                                     </span>
                                 )}
                             </div>
                             <button
                                 onClick={onToggle}
                                 aria-label="Close chat"
-                                className={`p-1 rounded-lg text-text-muted transition-colors ${isDark ? 'hover:bg-white/5 hover:text-white' : 'hover:bg-gray-100 hover:text-text-main'
-                                    }`}
+                                className="p-1 rounded-lg text-text-muted transition-colors hover:bg-tint hover:text-text-main"
                             >
                                 <ChevronRight className="w-4 h-4" />
                             </button>
@@ -301,6 +302,7 @@ export function ChatSidebar({
                                             msg={msg}
                                             isOwn={msg.userId === currentUserId}
                                             currentUserId={currentUserId}
+                                            onReact={onReact}
                                         />
                                     )
                                 ))
@@ -316,7 +318,7 @@ export function ChatSidebar({
                                 <button
                                     onClick={scrollToBottom}
                                     aria-label="Scroll to latest messages"
-                                    className="sticky bottom-2 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-primary text-white shadow-lg flex items-center justify-center hover:bg-[#E0484D] transition-colors z-10"
+                                    className="sticky bottom-2 left-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-primary text-white shadow-lg flex items-center justify-center hover:bg-primary-hover transition-colors z-10"
                                 >
                                     <ChevronDown className="w-4 h-4" />
                                 </button>

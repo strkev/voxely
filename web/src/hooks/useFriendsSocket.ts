@@ -5,6 +5,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useRouter } from '@/lib/router';
 import { toast } from '@/lib/toast';
 import { useUIStore } from '@/store/useUIStore';
+import { useGroupsStore } from '@/store/useGroupsStore';
 
 /**
  * Connects to the Go realtime hub (`/ws`) for presence, friend and call events.
@@ -45,6 +46,7 @@ export function useFriendsSocket(userId: string | null) {
         // 1. Initial data fetch – the list appears even while the socket connects.
         fetchFriends();
         fetchRequests();
+        void useGroupsStore.getState().fetchGroups();
 
         const socket = realtime;
         const offs: (() => void)[] = [];
@@ -55,6 +57,7 @@ export function useFriendsSocket(userId: string | null) {
         on('reconnect', () => {
             fetchFriends();
             fetchRequests();
+            void useGroupsStore.getState().fetchGroups();
             // Request fresh presence data from server after reconnect
             socket.emit('presence:request-sync');
         });
@@ -83,6 +86,15 @@ export function useFriendsSocket(userId: string | null) {
 
         on('friend:invite-received', (data: Omit<RoomInvitation, 'receivedAt'>) => {
             setInvitation({ ...data, receivedAt: Date.now() });
+        });
+
+        // Groups: membership/role/name changes, and who is in a group room
+        on('groups:changed', () => {
+            void useGroupsStore.getState().fetchGroups();
+        });
+        on('group:presence', ({ roomId, participants }: { roomId: string; participants: string[] }) => {
+            if (typeof roomId !== 'string' || !Array.isArray(participants)) return;
+            useGroupsStore.getState().setPresence(roomId, participants.filter(p => typeof p === 'string'));
         });
 
         on('friend:open-rooms-list', (rooms: OpenRoom[]) => {
@@ -172,6 +184,7 @@ export function useFriendsSocket(userId: string | null) {
             offs.forEach(off => off());
             socket.disconnect();
             useFriendsStore.getState().reset();
+            useGroupsStore.setState({ groups: [], loaded: false });
         };
     }, [userId, setOnlineList, setUserOnline, setUserOffline, setUserStatus, setMyStatus, setInvitation, setOpenRooms, addIncomingRequest, removeIncomingRequest, removeOutgoingRequest, addFriend, removeFriendById, updateFriendProfile, fetchFriends, fetchRequests, setIncomingCall, clearIncomingCall, setOutgoingCall, clearOutgoingCall, router]);
 

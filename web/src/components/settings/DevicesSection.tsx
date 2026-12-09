@@ -61,14 +61,14 @@ export function DevicesSection({ refreshKey = 0 }: { refreshKey?: number }) {
             {devices && (
                 <ul className="space-y-2">
                     {devices.map(d => (
-                        <li key={d.id} className="flex items-center gap-3 p-3 rounded-2xl border border-gray-100 bg-gray-50">
+                        <li key={d.id} className="flex items-center gap-3 p-3 rounded-2xl border border-line-subtle bg-surface-2">
                             <Monitor className="w-5 h-5 text-text-muted shrink-0" />
                             <div className="min-w-0 flex-1">
                                 <p className="text-sm font-semibold truncate">
                                     {d.device || 'Unknown device'}
-                                    {d.current && <span className="ml-2 text-[10px] font-bold text-primary uppercase">This device</span>}
+                                    {d.current && <span className="ml-2 text-xs font-bold text-primary uppercase">This device</span>}
                                 </p>
-                                <p className="text-[11px] text-text-muted">
+                                <p className="text-xs text-text-muted">
                                     {d.online ? 'Active now' : `Last active ${ago(d.lastSeenAt)}`} · signed in {new Date(d.createdAt).toLocaleDateString()}
                                 </p>
                             </div>
@@ -77,7 +77,7 @@ export function DevicesSection({ refreshKey = 0 }: { refreshKey?: number }) {
                                     type="button"
                                     onClick={() => signOut(d.id)}
                                     disabled={busy !== null}
-                                    className="h-9 px-3 rounded-xl text-xs font-bold text-red-600 border border-red-100 bg-white hover:border-red-500 disabled:opacity-60 flex items-center gap-1.5"
+                                    className="h-9 px-3 rounded-xl text-xs font-bold text-danger border border-danger-line bg-surface hover:border-danger disabled:opacity-60 flex items-center gap-1.5"
                                     aria-label={`Sign out ${d.device}`}
                                 >
                                     {busy === d.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
@@ -93,12 +93,12 @@ export function DevicesSection({ refreshKey = 0 }: { refreshKey?: number }) {
                     type="button"
                     onClick={signOutOthers}
                     disabled={busy !== null}
-                    className="w-full h-11 rounded-2xl text-xs font-bold border border-gray-200 hover:border-red-500 hover:text-red-600 transition-all disabled:opacity-60"
+                    className="w-full h-11 rounded-2xl text-xs font-bold border border-line hover:border-danger hover:text-danger transition-all disabled:opacity-60"
                 >
                     {busy === 'others' ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : `Sign out all other devices (${others})`}
                 </button>
             )}
-            {error && <div className="p-3 bg-red-50 text-red-600 rounded-2xl text-xs text-center">{error}</div>}
+            {error && <div className="p-3 bg-danger-soft text-danger rounded-2xl text-xs text-center">{error}</div>}
         </div>
     );
 }

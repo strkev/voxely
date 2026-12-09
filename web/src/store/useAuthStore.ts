@@ -2,6 +2,7 @@ import { create } from '@/lib/store';
 import { api } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
 import { resetIdentity } from '@/lib/e2ee/identity';
+import { forgetAccountKeys, passwordChange, passwordProof } from '@/lib/e2ee/account';
 
 export interface User {
     id: string;
@@ -19,7 +20,9 @@ interface AuthState {
     logout: () => Promise<void>;
     /** Deletes the account (password required). Returns an error message or null. */
     deleteAccount: (password: string) => Promise<string | null>;
-    updateProfile: (data: Record<string, string>) => Promise<{ success: boolean; error?: string }>;
+    updateProfile: (data: Record<string, unknown>) => Promise<{ success: boolean; error?: string }>;
+    /** Changes the password (plus optional profile fields in the same request). */
+    changePassword: (current: string, next: string, extra?: Record<string, string>) => Promise<{ success: boolean; error?: string }>;
 }
 
 /**
@@ -42,16 +45,25 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
     logout: async () => {
         await api('/api/auth/logout', { method: 'POST' });
+        await forgetAccountKeys();
         realtime.disconnect();
         set({ user: null, isAdmin: false });
     },
 
     deleteAccount: async password => {
-        if (!get().user) return 'Not signed in';
-        const r = await api('/api/auth/me', { method: 'DELETE', body: { password } });
+        const user = get().user;
+        if (!user) return 'Not signed in';
+        let proof: string;
+        try {
+            proof = await passwordProof(user.name, password);
+        } catch (e) {
+            return (e as Error).message;
+        }
+        const r = await api('/api/auth/me', { method: 'DELETE', body: { password: proof } });
         if (!r.ok) return r.data.error ?? 'Could not delete the account';
         realtime.disconnect();
         await resetIdentity();
+        await forgetAccountKeys();
         set({ user: null });
         return null;
     },
@@ -59,6 +71,23 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     updateProfile: async data => {
         const r = await api<{ user: User }>('/api/auth/me', { method: 'PATCH', body: data });
         if (!r.ok) return { success: false, error: r.data.error || 'Update failed' };
+        set({ user: r.data.user });
+        return { success: true };
+    },
+
+    changePassword: async (current, next, extra = {}) => {
+        const user = get().user;
+        if (!user) return { success: false, error: 'Not signed in' };
+        let change: Awaited<ReturnType<typeof passwordChange>>;
+        try {
+            change = await passwordChange(user.name, current, next);
+        } catch (e) {
+            return { success: false, error: (e as Error).message || 'Could not change the password' };
+        }
+        if ('error' in change) return { success: false, error: change.error };
+        const r = await api<{ user: User }>('/api/auth/me', { method: 'PATCH', body: { ...extra, ...change.fields } });
+        if (!r.ok) return { success: false, error: r.data.error || 'Update failed' };
+        await change.commit(r.data.user.id);
         set({ user: r.data.user });
         return { success: true };
     },

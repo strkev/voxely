@@ -1,0 +1,287 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// ── Groups ───────────────────────────────────────────────────────────────────
+//
+// A group is a room of kind "group" with a fixed member list (room_members).
+// It is never purged for inactivity: it lives until its owner deletes it or
+// the last member leaves. Roles:
+//
+//	owner  – everything, incl. naming admins and deleting the group (exactly one)
+//	admin  – rename, add friends as members, remove plain members
+//	member – enter the room, leave the group
+
+const (
+	RoleOwner  = "owner"
+	RoleAdmin  = "admin"
+	RoleMember = "member"
+
+	MaxGroupMembers = 100
+)
+
+type GroupMember struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	AvatarColor string    `json:"avatarColor"`
+	Role        string    `json:"role"`
+	AddedAt     time.Time `json:"addedAt"`
+}
+
+type Group struct {
+	ID        string        `json:"id"`
+	Name      string        `json:"name"`
+	CreatedAt time.Time     `json:"createdAt"`
+	Members   []GroupMember `json:"members"`
+	// Of the user the group was loaded for:
+	MyRole string `json:"myRole"`
+	Notify bool   `json:"notify"`
+}
+
+// CreateGroup stores a new group with its owner and initial members.
+func (s *Store) CreateGroup(ctx context.Context, id, name, ownerID string, memberIDs []string) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO rooms (id, name, kind, created_by) VALUES ($1, $2, 'group', $3)`,
+			id, name, ownerID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO room_members (room_id, user_id, role) VALUES ($1, $2, 'owner')`,
+			id, ownerID); err != nil {
+			return err
+		}
+		for _, uid := range memberIDs {
+			if uid == ownerID {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO room_members (room_id, user_id) VALUES ($1, $2)
+				ON CONFLICT DO NOTHING`, id, uid); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Store) groupMembers(ctx context.Context, q pgx.Tx, roomID string) ([]GroupMember, error) {
+	var rows pgx.Rows
+	var err error
+	const sql = `
+		SELECT u.id::text, u.name, u.avatar_color, m.role, m.added_at
+		FROM room_members m JOIN users u ON u.id = m.user_id
+		WHERE m.room_id = $1
+		ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, lower(u.name)`
+	if q != nil {
+		rows, err = q.Query(ctx, sql, roomID)
+	} else {
+		rows, err = s.db.Query(ctx, sql, roomID)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[GroupMember])
+}
+
+// GroupsForUser lists the groups a user belongs to, with all members.
+func (s *Store) GroupsForUser(ctx context.Context, userID string) ([]Group, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT r.id, r.name, r.created_at, m.role, m.notify
+		FROM room_members m JOIN rooms r ON r.id = m.room_id
+		WHERE m.user_id = $1 AND r.kind = 'group'
+		ORDER BY lower(r.name), r.created_at`, userID)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Group, error) {
+		var g Group
+		err := row.Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify)
+		return g, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range groups {
+		if groups[i].Members, err = s.groupMembers(ctx, nil, groups[i].ID); err != nil {
+			return nil, err
+		}
+	}
+	return groups, nil
+}
+
+// GroupForUser loads one group as seen by a member. ErrNotFound if the room
+// is not a group or the user is not a member.
+func (s *Store) GroupForUser(ctx context.Context, roomID, userID string) (Group, error) {
+	var g Group
+	err := s.db.QueryRow(ctx, `
+		SELECT r.id, r.name, r.created_at, m.role, m.notify
+		FROM room_members m JOIN rooms r ON r.id = m.room_id
+		WHERE r.id = $1 AND m.user_id = $2 AND r.kind = 'group'`, roomID, userID).
+		Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return g, ErrNotFound
+	}
+	if err != nil {
+		return g, err
+	}
+	g.Members, err = s.groupMembers(ctx, nil, roomID)
+	return g, err
+}
+
+// GroupRole returns the user's role in a group, or ErrNotFound.
+func (s *Store) GroupRole(ctx context.Context, roomID, userID string) (string, error) {
+	var role string
+	err := s.db.QueryRow(ctx, `SELECT role FROM room_members WHERE room_id = $1 AND user_id = $2`,
+		roomID, userID).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return role, err
+}
+
+// GroupMemberIDs returns all member ids; with notifyOnly, only those who want
+// a push when someone enters the group room.
+func (s *Store) GroupMemberIDs(ctx context.Context, roomID string, notifyOnly bool) ([]string, error) {
+	rows, err := s.db.Query(ctx,
+		`SELECT user_id::text FROM room_members WHERE room_id = $1 AND (NOT $2 OR notify)`, roomID, notifyOnly)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// AddGroupMember adds a plain member. ErrConflict if already a member,
+// ErrLimit if the group is full.
+func (s *Store) AddGroupMember(ctx context.Context, roomID, userID string) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var n int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM room_members WHERE room_id = $1`, roomID).Scan(&n); err != nil {
+			return err
+		}
+		if n >= MaxGroupMembers {
+			return ErrLimit
+		}
+		tag, err := tx.Exec(ctx, `INSERT INTO room_members (room_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+			roomID, userID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrConflict
+		}
+		return nil
+	})
+}
+
+// SetGroupRole switches a member between admin and member. The owner's role
+// cannot be changed this way.
+func (s *Store) SetGroupRole(ctx context.Context, roomID, userID, role string) error {
+	if role != RoleAdmin && role != RoleMember {
+		return ErrNoPermission
+	}
+	tag, err := s.db.Exec(ctx, `UPDATE room_members SET role = $3
+		WHERE room_id = $1 AND user_id = $2 AND role <> 'owner'`, roomID, userID, role)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) SetGroupNotify(ctx context.Context, roomID, userID string, notify bool) error {
+	tag, err := s.db.Exec(ctx, `UPDATE room_members SET notify = $3 WHERE room_id = $1 AND user_id = $2`,
+		roomID, userID, notify)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) RenameRoom(ctx context.Context, roomID, name string) error {
+	_, err := s.db.Exec(ctx, `UPDATE rooms SET name = $2 WHERE id = $1`, roomID, name)
+	return err
+}
+
+// RemoveGroupMember takes a user out of a group. If it was the owner, the
+// longest-serving admin (else member) becomes owner. If nobody is left, the
+// group is deleted; deleted reports that.
+func (s *Store) RemoveGroupMember(ctx context.Context, roomID, userID string) (deleted bool, err error) {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var e error
+		deleted, e = removeGroupMember(ctx, tx, roomID, userID)
+		return e
+	})
+	return deleted, err
+}
+
+func removeGroupMember(ctx context.Context, tx pgx.Tx, roomID, userID string) (bool, error) {
+	var role string
+	err := tx.QueryRow(ctx, `DELETE FROM room_members WHERE room_id = $1 AND user_id = $2 RETURNING role`,
+		roomID, userID).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	if role != RoleOwner {
+		return false, nil
+	}
+	var heir string
+	err = tx.QueryRow(ctx, `SELECT user_id::text FROM room_members WHERE room_id = $1
+		ORDER BY (role = 'admin') DESC, added_at, user_id LIMIT 1`, roomID).Scan(&heir)
+	if errors.Is(err, pgx.ErrNoRows) {
+		_, err = tx.Exec(ctx, `DELETE FROM rooms WHERE id = $1`, roomID)
+		return true, err
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = tx.Exec(ctx, `UPDATE room_members SET role = 'owner' WHERE room_id = $1 AND user_id = $2`, roomID, heir)
+	return false, err
+}
+
+// handOverGroups runs inside account deletion: every group the user owns
+// gets a new owner (or is deleted when the user was its only member).
+func handOverGroups(ctx context.Context, tx pgx.Tx, userID string) error {
+	rows, err := tx.Query(ctx, `SELECT room_id FROM room_members WHERE user_id = $1 AND role = 'owner'`, userID)
+	if err != nil {
+		return err
+	}
+	owned, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, roomID := range owned {
+		if _, err := removeGroupMember(ctx, tx, roomID, userID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// GroupMemberships lists the groups a user is in (for the data export).
+type GroupMembership struct {
+	RoomID string    `json:"roomId"`
+	Name   string    `json:"name"`
+	Role   string    `json:"role"`
+	Since  time.Time `json:"since"`
+}
+
+func (s *Store) GroupMemberships(ctx context.Context, userID string) ([]GroupMembership, error) {
+	rows, err := s.db.Query(ctx, `SELECT r.id, r.name, m.role, m.added_at
+		FROM room_members m JOIN rooms r ON r.id = m.room_id WHERE m.user_id = $1 ORDER BY m.added_at`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[GroupMembership])
+}

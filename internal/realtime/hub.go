@@ -63,6 +63,8 @@ type Hub struct {
 	notifier    Notifier // Web Push; nil when disabled
 	originHosts []string
 
+	groupPushAt map[string]time.Time // last "someone is in the group" push per group
+
 	// Users who had the app open today (only the count leaves the hub).
 	activeDay   string
 	activeUsers map[string]struct{}
@@ -93,6 +95,7 @@ func NewHub(st *store.Store, originHosts []string) *Hub {
 		friendCache:  make(map[string][]string),
 		pendingCalls: make(map[string]pendingCall),
 		originHosts:  originHosts,
+		groupPushAt:  make(map[string]time.Time),
 	}
 }
 
@@ -341,6 +344,7 @@ var ErrNoAccess = errors.New("no access to room")
 
 // CheckRoomAccess enforces the room access policy:
 //   - normal rooms: anyone logged in who knows the 128-bit id;
+//   - groups: members only;
 //   - call rooms: users on the access list, or friends of a current
 //     participant while the room is marked open.
 func (h *Hub) CheckRoomAccess(ctx context.Context, userID, roomID string) (store.Room, error) {
@@ -349,6 +353,15 @@ func (h *Hub) CheckRoomAccess(ctx context.Context, userID, roomID string) (store
 		return room, err
 	}
 	if room.Kind == "room" {
+		return room, nil
+	}
+	if room.Kind == "group" {
+		if _, err := h.store.GroupRole(ctx, roomID, userID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return room, ErrNoAccess
+			}
+			return room, err
+		}
 		return room, nil
 	}
 	ok, err := h.store.HasRoomAccess(ctx, roomID, userID)
@@ -467,7 +480,8 @@ func (h *Hub) openRoomsFor(ctx context.Context, userID string) []openRoom {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, lr := range h.rooms {
-		if !lr.open {
+		// Group rooms are shown to their members in the group list instead.
+		if !lr.open || lr.kind == "group" {
 			continue
 		}
 		seen := map[string]bool{}

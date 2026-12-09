@@ -12,7 +12,7 @@
 
 @keyframes avatar-speak-glow {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--user-color, #FF5A5F) 70%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--user-color, var(--color-primary)) 70%, transparent);
     transform: scale(1);
   }
 
@@ -98,8 +98,8 @@
 
 /* Red glow on the tile itself */
 .lk-participant-tile[data-lk-speaking="true"]:not([data-lk-source="screen_share"]):not(.lk-screen-share-tile) {
-  border: 3px solid var(--user-color, #FF5A5F) !important;
-  box-shadow: inset 0 0 20px color-mix(in srgb, var(--user-color, #FF5A5F) 40%, transparent) !important;
+  border: 3px solid var(--user-color, var(--color-primary)) !important;
+  box-shadow: inset 0 0 20px color-mix(in srgb, var(--user-color, var(--color-primary)) 40%, transparent) !important;
   outline: none !important;
 }
 
@@ -144,8 +144,8 @@
 }
 
 .lk-disconnect-button:hover {
-  background-color: #E0484D !important;
-  border-color: #E0484D !important;
+  background-color: var(--color-primary-hover) !important;
+  border-color: var(--color-primary-hover) !important;
 }
 
 /* Ensure livekit grid/focus containers fill their parent */

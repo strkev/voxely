@@ -97,6 +97,9 @@ func (h *Hub) onSetStatus(ctx context.Context, c *Conn, st Status) {
 	h.EmitToUser(c.userID, "friend:status-changed", map[string]any{"userId": c.userID, "status": st})
 	if (st == StatusInvisible) != (old == StatusInvisible) {
 		h.broadcastOpenRooms(ctx, c.userID)
+		if lr := h.currentRoom(c.userID); lr != nil && lr.kind == "group" {
+			h.broadcastGroupPresence(ctx, lr.id)
+		}
 	}
 }
 
@@ -153,6 +156,12 @@ func (h *Hub) onInvite(ctx context.Context, c *Conn, friendID, roomID string) {
 		return
 	}
 	_, name, kind, users := h.roomSnapshot(lr)
+	if kind == "group" {
+		// Only members can enter; inviting anyone else would lead nowhere.
+		if _, err := h.store.GroupRole(ctx, roomID, friendID); err != nil {
+			return
+		}
+	}
 	if kind == "call" {
 		if err := h.store.GrantRoomAccess(ctx, roomID, friendID); err != nil {
 			slog.Error("grant room access", "err", err)
@@ -424,6 +433,7 @@ func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string)
 	c.roomID = roomID
 	c.publicKey = publicKey
 	c.joinedAt = time.Now()
+	wasEmpty := len(lr.members) == 0
 	existing := make([]memberInfo, 0, len(lr.members))
 	for _, m := range lr.members {
 		existing = append(existing, memberOf(m))
@@ -445,6 +455,15 @@ func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string)
 
 	_ = h.store.TouchRoom(ctx, roomID)
 	h.broadcastOpenRooms(ctx, c.userID)
+	if room.Kind == "group" {
+		h.broadcastGroupPresence(ctx, roomID)
+		if wasEmpty {
+			h.mu.Lock()
+			joinerName := c.name
+			h.mu.Unlock()
+			go h.groupBecameActive(context.WithoutCancel(ctx), roomID, room.Name, c.userID, joinerName)
+		}
+	}
 }
 
 func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
@@ -468,6 +487,7 @@ func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
 	if len(lr.members) == 0 {
 		lr.timer = time.AfterFunc(emptyRoomGrace, func() { h.reapRoom(roomID) })
 	}
+	isGroup := lr.kind == "group"
 	h.mu.Unlock()
 
 	msg := encode("room:member-left", map[string]string{"connId": c.id, "userId": c.userID})
@@ -475,6 +495,9 @@ func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
 		m.enqueue(msg)
 	}
 	h.broadcastOpenRooms(ctx, c.userID)
+	if isGroup {
+		h.broadcastGroupPresence(ctx, roomID)
+	}
 }
 
 func (h *Hub) reapRoom(roomID string) {
@@ -502,6 +525,11 @@ func (h *Hub) onSetOpen(ctx context.Context, c *Conn, roomID string, isOpen bool
 	if c.roomID != roomID || lr == nil {
 		h.mu.Unlock()
 		c.emit("room:error", map[string]string{"roomId": roomID, "code": "forbidden", "message": "You are not in this room."})
+		return
+	}
+	if lr.kind == "group" {
+		// Only members may enter a group; "open to friends" does not apply.
+		h.mu.Unlock()
 		return
 	}
 	lr.open = isOpen

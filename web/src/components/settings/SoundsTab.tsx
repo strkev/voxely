@@ -54,7 +54,7 @@ export function SoundsTab() {
                             <SettingsOptionButton
                                 key={key}
                                 onClick={() => playSound(key, soundVolume)}
-                                className="flex items-center gap-2 px-4 py-3 text-[11px]"
+                                className="flex items-center gap-2 px-4 py-3 text-xs"
                             >
                                 <div className="w-1.5 h-1.5 rounded-full bg-primary/40" />
                                 {label}

@@ -1,14 +1,16 @@
-import { useState, Suspense } from 'react';
+import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from '@/lib/router';
 import { Link } from '@/lib/router';
 import Image from '@/lib/img';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { useAuthStore, type User } from '@/store/useAuthStore';
-import { api } from '@/lib/api';
+import { useAuthStore } from '@/store/useAuthStore';
+import { registerWithPassword, warmUpKdf } from '@/lib/e2ee/account';
+import { isAcceptablePassword } from '@/lib/password-strength';
+import { PasswordStrengthMeter } from '@/components/ui/PasswordStrengthMeter';
 import { ChevronLeft } from '@/lib/icons';
 
-const ALLOWED_PREFIXES = ['/room/', '/dashboard', '/settings'];
+const ALLOWED_PREFIXES = ['/room/', '/dashboard'];
 function getSafeRedirect(url: string | null): string {
     if (!url || !url.startsWith('/') || url.includes('//') || url.includes('\\')) return '/dashboard';
     if (ALLOWED_PREFIXES.some(p => url.startsWith(p))) return url;
@@ -36,12 +38,18 @@ function RegisterForm() {
     const searchParams = useSearchParams();
     const redirectTo = getSafeRedirect(searchParams.get('redirect'));
     const setAuth = useAuthStore((state) => state.setAuth);
+    useEffect(warmUpKdf, []);
 
     const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
         setLoading(true);
         setError('');
 
+        if (!isAcceptablePassword(password, [name])) {
+            setError('Please choose a stronger password (at least “Medium”).');
+            setLoading(false);
+            return;
+        }
         if (password !== confirmPassword) {
             setError('Passwords do not match');
             setLoading(false);
@@ -49,7 +57,7 @@ function RegisterForm() {
         }
 
         try {
-            const res = await api<{ user: User }>('/api/auth/register', { body: { name, password, inviteCode } });
+            const res = await registerWithPassword(name.trim(), password, inviteCode);
             const data = res.data;
 
             if (!res.ok) {
@@ -76,7 +84,7 @@ function RegisterForm() {
                     Back
                 </button>
             </div>
-            <div className="w-full max-w-md bg-surface p-8 rounded-video shadow-flat border border-gray-100">
+            <div className="w-full max-w-md bg-surface p-8 rounded-video shadow-flat border border-line-subtle">
                 <div className="text-center mb-8">
                     <div className="flex justify-center mb-6">
                         <Image src="/logo_192x192.png" alt="Voxely Logo" width={64} height={64} priority className="w-16 h-16 object-contain logo-dark-mode" />
@@ -86,7 +94,7 @@ function RegisterForm() {
                 </div>
 
                 {error && (
-                    <div className="mb-4 p-3 bg-red-50 text-red-600 rounded-card text-sm text-center">
+                    <div className="mb-4 p-3 bg-danger-soft text-danger rounded-card text-sm text-center">
                         {error}
                     </div>
                 )}
@@ -111,8 +119,11 @@ function RegisterForm() {
                             value={password}
                             onChange={(e) => setPassword(e.currentTarget.value)}
                             required
-                            minLength={8}
+                            minLength={10}
+                            autoComplete="new-password"
+                            aria-describedby="password-strength"
                         />
+                        <PasswordStrengthMeter id="password-strength" password={password} userInputs={[name]} />
                     </div>
                     <div>
                         <label className="block text-sm font-medium text-text-main mb-1.5 ml-1">Confirm Password</label>
@@ -122,7 +133,8 @@ function RegisterForm() {
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.currentTarget.value)}
                             required
-                            minLength={8}
+                            minLength={10}
+                            autoComplete="new-password"
                         />
                     </div>
                     <div>

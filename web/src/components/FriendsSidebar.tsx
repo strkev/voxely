@@ -134,18 +134,18 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
             </div>
 
             {/* Open Room Toggle (only visible in room) */}
-            {currentRoomId && (
-                <div className="px-4 py-3 border-b border-[rgba(0,0,0,0.05)] flex items-center justify-between">
+            {currentRoomId && onToggleOpen && (
+                <div className="px-4 py-3 border-b border-line-subtle flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         {isRoomOpen ? <Unlock className="w-4 h-4 text-primary" /> : <Lock className="w-4 h-4 text-text-muted" />}
                         <div className="flex flex-col">
                             <span className="text-sm font-medium text-text-main">Open Room</span>
-                            <span className="text-[10px] text-text-muted">Allow friends to join</span>
+                            <span className="text-xs text-text-muted">Allow friends to join</span>
                         </div>
                     </div>
                     <button
                         onClick={handleToggleOpenRoom}
-                        className={`relative w-9 h-5 rounded-full transition-colors duration-200 ${isRoomOpen ? 'bg-primary' : 'bg-gray-200'}`}
+                        className={`relative w-9 h-5 rounded-full transition-colors duration-200 ${isRoomOpen ? 'bg-primary' : 'bg-surface-4'}`}
                     >
                         <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform duration-200 ${isRoomOpen ? 'translate-x-4' : 'translate-x-0'}`} />
                     </button>

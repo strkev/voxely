@@ -77,6 +77,8 @@ func (s *Server) Handler() http.Handler {
 	// Auth
 	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/prelogin", s.handlePrelogin)
+	mux.Handle("POST /api/auth/key-backup", s.requireAuth(s.handleKeyBackup))
 	mux.Handle("POST /api/auth/logout", s.requireAuth(s.handleLogout))
 	mux.Handle("GET /api/auth/me", s.requireAuth(s.handleMe))
 	mux.Handle("PATCH /api/auth/me", s.requireAuth(s.handleUpdateMe))
@@ -107,6 +109,16 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/rooms", s.requireAuth(s.handleCreateRoom))
 	mux.Handle("GET /api/rooms/{id}", s.requireAuth(s.handleGetRoom))
 	mux.Handle("POST /api/livekit/token", s.requireAuth(s.handleLiveKitToken))
+
+	// Groups (named rooms with fixed members)
+	mux.Handle("GET /api/groups", s.requireAuth(s.handleGroups))
+	mux.Handle("POST /api/groups", s.requireAuth(s.handleCreateGroup))
+	mux.Handle("PATCH /api/groups/{id}", s.requireAuth(s.handleUpdateGroup))
+	mux.Handle("DELETE /api/groups/{id}", s.requireAuth(s.handleDeleteGroup))
+	mux.Handle("POST /api/groups/{id}/members", s.requireAuth(s.handleAddGroupMember))
+	mux.Handle("DELETE /api/groups/{id}/members/{userId}", s.requireAuth(s.handleRemoveGroupMember))
+	mux.Handle("PUT /api/groups/{id}/members/{userId}/role", s.requireAuth(s.handleSetGroupRole))
+	mux.Handle("PUT /api/groups/{id}/notify", s.requireAuth(s.handleSetGroupNotify))
 
 	// Admin panel (admin rights are granted on the server's command line)
 	mux.Handle("GET /api/admin/overview", s.requireAdmin(s.handleAdminOverview))

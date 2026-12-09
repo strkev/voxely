@@ -70,23 +70,73 @@ scripts/               dev.sh, install-tools.sh
 
 | Tabelle | Inhalt |
 |---|---|
-| `users` | Name (eindeutig, ohne Groß-/Kleinschreibung), Argon2id-Hash, Avatarfarbe, Einladungsrecht (`can_invite`), eingeladen von (`invited_by`) |
+| `users` | Name (eindeutig, ohne Groß-/Kleinschreibung), Argon2id-Hash des Login-Schlüssels, KDF-Parameter für den Browser, öffentliche Kontoschlüssel, verschlüsseltes `key_backup`, Avatarfarbe, Einladungsrecht (`can_invite`), eingeladen von (`invited_by`) |
 | `sessions` | SHA-256 des Sitzungstokens, öffentliche ID, grobe Gerätebezeichnung („Safari on iPhone“, keine IP), Benutzer, Ablaufzeit |
 | `invites` | Nutzer-Einladungscodes: Ersteller, Ablauf, eingelöst von/am, widerrufen am |
 | `push_subscriptions` | Web-Push-Abos, an eine Sitzung gebunden (Abmelden löscht das Abo mit) |
-| `server_keys` | beim ersten Start erzeugte Server-Schlüssel (VAPID) |
+| `server_keys` | beim ersten Start erzeugte Server-Schlüssel (VAPID, Pepper für Fake-`prelogin`-Antworten) |
 | `friendships` | symmetrische Freundschaften (zwei Zeilen) |
 | `friend_requests` | offene Anfragen |
-| `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call`), letzte Aktivität |
+| `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call` / `group`), letzte Aktivität |
 | `room_access` | wer einen `call`-Raum betreten darf |
+| `room_members` | Mitglieder einer Gruppe: Rolle (`owner` / `admin` / `member`, genau ein Owner), Push bei Aktivität ja/nein, hinzugefügt am |
 
-Chatnachrichten werden **nicht** gespeichert. Abgelaufene Sitzungen und Räume, die 30 Tage
-unbenutzt waren, werden stündlich gelöscht.
+Chatnachrichten werden **nicht** gespeichert (Konzept für einen dauerhaften Gruppenchat:
+[KONZEPT_GRUPPENCHAT.md](KONZEPT_GRUPPENCHAT.md)). Abgelaufene Sitzungen und Räume, die 30 Tage
+unbenutzt waren, werden stündlich gelöscht – Gruppen ausgenommen.
+
+### Gruppen
+
+Eine Gruppe ist ein fester Raum (`kind = 'group'`) mit Namen im Klartext und festen Mitgliedern.
+
+* **Zutritt** nur für Mitglieder (`room:join`, LiveKit-Token und `GET /api/rooms/{id}`).
+  Öffnen für Freunde gibt es bei Gruppen nicht; Einladungen nur an Mitglieder.
+* **Rollen:** Owner darf alles (Admins ernennen/zurückstufen, Gruppe löschen); Admins benennen um,
+  fügen eigene Freunde hinzu und entfernen normale Mitglieder; Mitglieder können austreten.
+* **Entfernen:** Der Hub wirft die Person aus dem Raum (`room:removed`), das E2EE-Schlüsselmanagement
+  rotiert den Raumschlüssel, und der Server entfernt sie zusätzlich über die LiveKit-RoomService-API.
+  Grenze: Ein vorher ausgestelltes LiveKit-Token (max. 6 h) könnte sich erneut mit der SFU verbinden,
+  bekäme dort aber nur Chiffretext mit einem Schlüssel, den die Person nicht hat.
+* **Lebensdauer:** Gruppen werden nicht automatisch gelöscht. Verlässt der Owner die Gruppe oder
+  löscht sein Konto, geht sie an den dienstältesten Admin, sonst an das dienstälteste Mitglied.
+  Tritt das letzte Mitglied aus, wird die Gruppe gelöscht.
+* **Anwesenheit & Push:** Mitglieder sehen live, wer im Gruppenraum ist (`group:presence`, ohne
+  unsichtbare Nutzer). Wird der Raum aktiv, bekommen offline Mitglieder mit eingeschaltetem
+  „Notify me“ eine Push-Nachricht (höchstens alle 10 min pro Gruppe).
 
 ## Authentifizierung & Sitzungen
 
-* Passwörter: Argon2id (m = 19 MiB, t = 2, p = 1), gleiche Antwortzeit bei unbekanntem Namen.
-  Aus der alten Version übernommene bcrypt-Hashes werden beim nächsten Login durch Argon2id ersetzt.
+* **Das Passwort verlässt den Browser nicht.** Der Browser streckt es mit Argon2id
+  (m = 64 MiB, t = 3, p = 1; Go-Code als WebAssembly in einem Worker, dieselbe Bibliothek wie der
+  Server) und leitet daraus per HKDF zwei Schlüssel ab:
+
+  ```
+  stretched = Argon2id(passwort (NFC), salt)          salt + Parameter: POST /api/auth/prelogin
+  loginKey  = HKDF(stretched, "voxely/v1/login")       → wird statt des Passworts gesendet
+  wrapKey   = HKDF(stretched, "voxely/v1/key-backup")  → bleibt im Browser
+  ```
+
+  Der Server behandelt `loginKey` wie früher ein Passwort und speichert davon nur einen
+  Argon2id-Hash (m = 19 MiB, t = 2, p = 1). Für unbekannte Namen antwortet `prelogin` mit festen,
+  aus einem Server-Geheimnis abgeleiteten Fake-Parametern; der Login hat gleiche Antwortzeit.
+* **Kontoschlüssel:** Jedes Konto hat ein ECDH- und ein ECDSA-Schlüsselpaar (P-256) und einen
+  AES-Tresorschlüssel. Die öffentlichen Schlüssel liegen im Klartext beim Server, die privaten
+  verschlüsselt mit `wrapKey` (`key_backup`, AES-256-GCM). Jedes Gerät, das das Passwort kennt,
+  bekommt sie beim Login zurück, unabhängig vom Browserspeicher. Lokal liegen sie als nicht
+  exportierbare `CryptoKey` in IndexedDB und werden beim Abmelden gelöscht. Noch nutzt sie keine
+  Funktion; sie sind die Grundlage für den dauerhaften Gruppenchat (siehe Konzept).
+* **Alte Konten** (ohne KDF-Parameter) werden beim nächsten Login still umgestellt: Der Browser
+  sendet ein letztes Mal das Passwort und im selben Request `loginKey`, Parameter und neue
+  Kontoschlüssel. Das Passwort bleibt dasselbe. bcrypt-Hashes aus der alten Node-Version werden
+  dabei ebenfalls ersetzt. Ältere Browser-Versionen, die gar kein `credentials`/`upgrade` senden,
+  funktionieren mit Konten, die noch nicht umgestellt sind, weiter wie bisher.
+* **Passwortstärke** wird nur im Browser geprüft (der Server sieht das Passwort nicht): neue
+  Passwörter müssen mindestens „Medium“ sein (≥ 10 Zeichen, geschätzt ≥ 45 Bit, keine
+  Allerweltspasswörter, nicht auf dem Benutzernamen aufgebaut). Bestehende Passwörter bleiben gültig.
+* **Passwort ändern:** Der Browser holt `key_backup` (nur gegen das aktuelle Passwort,
+  `POST /api/auth/key-backup`), entschlüsselt es und verschlüsselt es für das neue Passwort neu.
+  Grenze: Wer das Passwort vergisst, verliert die Kontoschlüssel; ein Wiederherstellungsschlüssel
+  ist als nächster Schritt vorgesehen.
 * Login erzeugt ein zufälliges 256-Bit-Token. Der Browser bekommt es als Cookie
   `__Host-voxely_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`); in der Datenbank liegt
   nur der SHA-256-Hash. Kein Token in `localStorage`, kein JWT.
@@ -126,7 +176,8 @@ Eine WebSocket-Verbindung pro Tab; Nachrichten sind JSON `{"event": "...", "data
 | `presence:request-sync`, `presence:set-status` | `friend:online-list`, `friend:online`, `friend:offline`, `friend:status-changed`, `friend:open-rooms-list` |
 | `friend:invite` | `friend:invite-received` |
 | `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered`, `call:handled` (an anderem Gerät angenommen/abgelehnt) |
-| `room:join`, `room:leave`, `room:set-open` | `room:joined`, `room:member-joined`, `room:member-left`, `room:open-status`, `room:error` |
+| `room:join`, `room:leave`, `room:set-open` | `room:joined`, `room:member-joined`, `room:member-left`, `room:open-status`, `room:error`, `room:removed` |
+| – | `groups:changed`, `group:presence` |
 | `e2ee:key`, `e2ee:request-key` | `e2ee:key`, `e2ee:key-requested` |
 
 Der Hub prüft jede Nachricht (Freundschaft, Raummitgliedschaft, Größen) und leitet
@@ -173,6 +224,10 @@ payload = AES-256-GCM(wrapKey, raumschlüssel, aad = "<roomId>|<generation>")
   zuletzt von ihm erhalten. Ein bösartiges Mitglied kann so keinen eigenen Schlüssel unterschieben,
   und der Server kann keinen älteren (einem Ausgeschiedenen bekannten) Schlüssel erneut einspielen.
 * Wer noch keinen Schlüssel hat, fragt alle 4 s nach (`e2ee:request-key`).
+* **Gemerkte Sicherheitsnummern:** Wer eine Sicherheitsnummer verglichen und als „verifiziert“
+  markiert hat, dessen Gerät merkt sich den öffentlichen Schlüssel des Gegenübers (localStorage,
+  pro Konto, nie an den Server). Taucht diese Person später mit einem anderen Schlüssel auf,
+  zeigt der Raum eine Warnung.
 
 ## Auslieferung des Frontends
 
@@ -207,7 +262,9 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | Methode & Pfad | Zweck |
 |---|---|
 | `GET /healthz` | Health-Check (Datenbank) |
-| `POST /api/auth/register`, `POST /api/auth/login` | Registrierung / Login (setzt Cookie) |
+| `POST /api/auth/prelogin` | Salt und Argon2id-Parameter für einen Namen (bzw. `legacy`) |
+| `POST /api/auth/register`, `POST /api/auth/login` | Registrierung / Login mit Login-Schlüssel (setzt Cookie; Login liefert `keyBackup`, stellt alte Konten um) |
+| `POST /api/auth/key-backup` | verschlüsselte Kontoschlüssel (nur gegen das aktuelle Passwort) |
 | `POST /api/auth/logout` | Sitzung beenden |
 | `GET`, `PATCH`, `DELETE /api/auth/me` | Profil lesen / ändern / Konto löschen (Passwort erforderlich) |
 | `GET /api/auth/devices`, `DELETE /api/auth/devices/{id}`, `POST /api/auth/devices/sign-out-others` | angemeldete Geräte |
@@ -217,6 +274,11 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/friends/request`, `GET /api/friends/requests` | Anfrage senden / offene Anfragen |
 | `POST /api/friends/requests/{id}/accept`, `DELETE /api/friends/requests/{id}` | annehmen / ablehnen |
 | `POST /api/rooms`, `GET /api/rooms/{id}` | Raum anlegen / Zugriff prüfen |
+| `GET`, `POST /api/groups` | eigene Gruppen (mit Anwesenden) / Gruppe anlegen |
+| `PATCH`, `DELETE /api/groups/{id}` | umbenennen (Owner/Admin) / löschen (Owner) |
+| `POST /api/groups/{id}/members`, `DELETE /api/groups/{id}/members/{userId}` | Freund hinzufügen / entfernen bzw. austreten |
+| `PUT /api/groups/{id}/members/{userId}/role` | Admin ernennen oder zurückstufen (Owner) |
+| `PUT /api/groups/{id}/notify` | Push bei Aktivität ein/aus |
 | `POST /api/livekit/token` | Medien-Token (nur nach `room:join`) |
 | `GET /ws` | Echtzeit-Hub |
 | `/rtc` | Proxy zur LiveKit-Signalisierung |

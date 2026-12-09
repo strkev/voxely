@@ -54,7 +54,7 @@ export function VideoTab({
                 <div className="space-y-6 pl-1">
                     {/* Device Selection FIRST */}
                     <div className="space-y-3">
-                        <label htmlFor="video-input-select" className="text-[11px] font-bold text-text-muted uppercase tracking-wider">Camera Device</label>
+                        <label htmlFor="video-input-select" className="text-xs font-bold text-text-muted uppercase tracking-wider">Camera Device</label>
                         <SettingsSelect
                             value={videoDeviceId}
                             onChange={(val) => setVideoDeviceId(val || null, videoDevices.find(d => d.deviceId === val)?.label ?? null)}
@@ -68,7 +68,7 @@ export function VideoTab({
 
                     {/* Camera Quality SECOND */}
                     <div className="space-y-4">
-                        <label className="text-[11px] font-bold text-text-muted uppercase tracking-wider">Camera Quality</label>
+                        <label className="text-xs font-bold text-text-muted uppercase tracking-wider">Camera Quality</label>
                         <div className="flex gap-2 flex-wrap">
                             {QUALITY_OPTIONS.map((q: VideoQuality) => (
                                 <SettingsOptionButton
@@ -85,7 +85,7 @@ export function VideoTab({
                 </div>
             </div>
 
-            <div className="h-px bg-gray-100 my-4" />
+            <div className="h-px bg-surface-3 my-4" />
 
             {/* Background Effects Group */}
             <div className="space-y-6">
@@ -101,7 +101,7 @@ export function VideoTab({
 
                 <div className="space-y-6 pl-1">
                     <div className="space-y-3">
-                        <div className="grid grid-cols-3 gap-2 bg-gray-50 p-1.5 rounded-[20px] border border-gray-100">
+                        <div className="grid grid-cols-3 gap-2 bg-surface-2 p-1.5 rounded-[20px] border border-line-subtle">
                             {[
                                 { id: 'none', label: 'None', icon: CircleSlash },
                                 { id: 'blur', label: 'Blur', icon: MonitorPlay },
@@ -114,12 +114,12 @@ export function VideoTab({
                                         key={effect.id}
                                         onClick={() => setVirtualBackground(effect.id as 'none' | 'blur' | 'image')}
                                         className={`flex flex-col items-center justify-center gap-1.5 py-4 rounded-[16px] transition-all ${isActive
-                                            ? 'bg-white text-primary shadow-sm'
+                                            ? 'bg-surface text-primary shadow-sm'
                                             : 'text-text-muted hover:text-text-main'
                                             }`}
                                     >
                                         <Icon className={`w-5 h-5 transition-transform duration-300 ${isActive ? 'scale-110' : 'opacity-70'}`} />
-                                        <span className="text-[10px] font-bold">{effect.label}</span>
+                                        <span className="text-xs font-bold">{effect.label}</span>
                                     </button>
                                 );
                             })}
@@ -128,7 +128,7 @@ export function VideoTab({
                         {/* Blur Intensity Slider */}
                         {virtualBackground === 'blur' && (
                             <div className="pt-2 animate-in fade-in slide-in-from-top-2 duration-200">
-                                <p className="text-[10px] font-bold text-text-muted uppercase tracking-wider mb-3 px-1">Blur Intensity</p>
+                                <p className="text-xs font-bold text-text-muted uppercase tracking-wider mb-3 px-1">Blur Intensity</p>
                                 <SettingsSlider
                                     value={blurRadius}
                                     onChange={setBlurRadius}
@@ -154,14 +154,14 @@ export function VideoTab({
                                 <div className="grid grid-cols-2 gap-3">
                                     <button
                                         onClick={() => fileInputRef.current?.click()}
-                                        className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 border-dashed border-gray-100 hover:border-primary hover:bg-primary/5 text-text-muted hover:text-primary transition-all aspect-video group"
+                                        className="flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 border-dashed border-line-subtle hover:border-primary hover:bg-primary/5 text-text-muted hover:text-primary transition-all aspect-video group"
                                     >
                                         <Upload className="w-5 h-5 opacity-50 group-hover:opacity-100 transition-opacity" />
-                                        <span className="text-[10px] font-bold uppercase tracking-widest">Upload Image</span>
+                                        <span className="text-xs font-bold uppercase tracking-widest">Upload Image</span>
                                     </button>
 
                                     {virtualBackgroundImage && (
-                                        <div className="relative group aspect-video rounded-2xl overflow-hidden border border-gray-100">
+                                        <div className="relative group aspect-video rounded-2xl overflow-hidden border border-line-subtle">
                                             {/* eslint-disable-next-line @next/next/no-img-element */}
                                             <img
                                                 src={virtualBackgroundImage}

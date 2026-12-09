@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect } from 'react';
-import { Users, Check, Link2, Unlock, Lock, LogOut, ImageIcon, ShieldCheck } from '@/lib/icons';
-import { EncryptionInfoModal, useE2EEReady } from '@/components/room/EncryptionInfoModal';
+import { Users, Check, Link2, Unlock, Lock, LogOut, ImageIcon, ShieldCheck, ShieldAlert } from '@/lib/icons';
+import { EncryptionInfoModal, useE2EEReady, useKeyWarnings } from '@/components/room/EncryptionInfoModal';
 import { useLocalParticipant, useChat, useConnectionState } from '@/lib/livekit-react';
 import { ConnectionState } from 'livekit-client';
 import { ChatSidebar } from '@/components/ChatSidebar';
@@ -17,6 +17,13 @@ export interface ChatMessage {
     name: string;
     timestamp: string; // ISO string
     fileTransfer?: Record<string, unknown>; // Avoid circular dependency with useFileTransfer
+    reactions?: ChatMessageReaction[];
+}
+
+export interface ChatMessageReaction {
+    index: number;   // into REACTIONS (lib/reactions)
+    names: string[]; // who reacted
+    mine: boolean;
 }
 
 export interface TypingUser {
@@ -46,7 +53,7 @@ function LocalCameraAwareQuickAction({ onOpenSettings }: { onOpenSettings: () =>
     return (
         <button
             onClick={onOpenSettings}
-            className="shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border bg-white/90 hover:bg-white text-text-main hover:text-primary border-[rgba(220,220,220,0.85)] hover:border-primary/40 leading-none"
+            className="shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border bg-glass hover:bg-surface text-text-main hover:text-primary border-glass-line hover:border-primary/40 leading-none"
             title="Update Background"
         >
             <ImageIcon className="w-4 h-4" />
@@ -77,16 +84,19 @@ export function RoomTopbar({
     const chatSidebarWidth = useUIStore(s => s.chatSidebarWidth);
     const setChatSidebarWidth = useUIStore(s => s.setChatSidebarWidth);
     const isRoomOpen = useUIStore(s => s.isRoomOpen);
+    const roomKind = useUIStore(s => s.roomKind);
 
     const handleRead = React.useCallback(() => {
         if (unread > 0) setUnread(0);
     }, [unread, setUnread]);
 
     const e2eeReady = useE2EEReady();
-    const [showE2EE, setShowE2EE] = React.useState(false);
+    const showE2EE = useUIStore(s => s.e2eeOpen);
+    const setShowE2EE = useUIStore(s => s.setE2eeOpen);
+    const keyWarnings = useKeyWarnings();
 
     // End-to-end encrypted chat over the LiveKit data channel
-    const { send, chatMessages } = useChat();
+    const { send, react, chatMessages } = useChat();
     const connectionState = useConnectionState();
     const chatConnected = connectionState === ConnectionState.Connected;
 
@@ -97,8 +107,19 @@ export function RoomTopbar({
             timestamp: new Date(m.timestamp).toISOString(),
             userId: m.from?.identity ?? 'unknown',
             name: m.from?.name ?? 'Unknown',
+            reactions: m.reactions
+                ? Object.entries(m.reactions).map(([index, who]) => ({
+                    index: Number(index),
+                    names: who.map(r => r.name),
+                    mine: who.some(r => r.identity === user?.id),
+                }))
+                : undefined,
         }));
-    }, [chatMessages]);
+    }, [chatMessages, user?.id]);
+
+    const reactToMessage = useCallback((messageId: string, index: number) => {
+        react(messageId, index).catch(console.error);
+    }, [react]);
 
     const sendMessage = useCallback((text: string) => {
         send(text).catch(console.error);
@@ -145,12 +166,12 @@ export function RoomTopbar({
             <button
                 onClick={() => setFriendsSidebarOpen(o => !o)}
                 aria-label="Friends"
-                className="shrink-0 flex items-center bg-white/90 hover:bg-white backdrop-blur-md border border-[rgba(220,220,220,0.85)] hover:border-primary/40 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium text-text-main hover:text-primary transition-all duration-150 shadow-sm"
+                className="shrink-0 flex items-center bg-glass hover:bg-surface backdrop-blur-md border border-glass-line hover:border-primary/40 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium text-text-main hover:text-primary transition-all duration-150 shadow-sm"
             >
                 <div className="relative flex items-center justify-center">
                     <Users className="w-4 h-4" />
                     {incomingRequests.length > 0 && (
-                        <span className="absolute -top-1.5 -right-1.5 flex h-3 w-3 items-center justify-center rounded-full bg-red-500 text-[8px] font-bold text-white border border-white/90 sm:border-white shadow-sm pointer-events-none">
+                        <span className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-danger-strong text-xs font-bold text-white border border-white/90 sm:border-white shadow-sm pointer-events-none">
                             {incomingRequests.length > 9 ? '9+' : incomingRequests.length}
                         </span>
                     )}
@@ -164,31 +185,33 @@ export function RoomTopbar({
                 aria-label="Copy room link"
                 className={`shrink-0 flex items-center backdrop-blur-md border rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium transition-all duration-150 shadow-sm ${
                     copied 
-                        ? 'bg-green-50 border-green-200 text-green-600'
-                        : 'bg-white/90 hover:bg-white border-[rgba(220,220,220,0.85)] hover:border-primary/40 text-text-main hover:text-primary'
+                        ? 'bg-success-soft border-green-200 text-success'
+                        : 'bg-glass hover:bg-surface border-glass-line hover:border-primary/40 text-text-main hover:text-primary'
                 }`}
             >
                 {copied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
                 <span className={`topbar-btn-inner ${isCompact ? 'topbar-btn-inner--compact' : ''}`}>{copied ? 'Copied!' : 'Share'}</span>
             </button>
 
-            {/* Open Room Status Indicator */}
-            <button
+            {/* Open Room Status Indicator (groups are members-only, so no toggle) */}
+            {roomKind !== 'group' && <button
                 onClick={() => handleToggleOpenRoom(!isRoomOpen)}
                 title={isRoomOpen ? 'Room is open to friends (click to close)' : 'Room is closed (click to open)'}
-                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none ${isRoomOpen ? 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/20 hover:border-primary/40' : 'bg-white/90 hover:bg-white text-text-muted hover:text-primary border-[rgba(220,220,220,0.85)] hover:border-primary/40'}`}
+                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none ${isRoomOpen ? 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/20 hover:border-primary/40' : 'bg-glass hover:bg-surface text-text-muted hover:text-primary border-glass-line hover:border-primary/40'}`}
             >
                 {isRoomOpen ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-            </button>
+            </button>}
 
             {/* End-to-end encryption status + safety numbers */}
             <button
                 onClick={() => setShowE2EE(true)}
-                title={e2eeReady ? 'End-to-end encrypted – verify safety numbers' : 'Establishing end-to-end encryption…'}
-                aria-label="Encryption details"
-                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none bg-white/90 hover:bg-white border-[rgba(220,220,220,0.85)] hover:border-primary/40 ${e2eeReady ? 'text-green-600' : 'text-text-muted animate-pulse'}`}
+                title={keyWarnings.length > 0
+                    ? 'A safety number changed – check it'
+                    : e2eeReady ? 'End-to-end encrypted – verify safety numbers' : 'Establishing end-to-end encryption…'}
+                aria-label={keyWarnings.length > 0 ? 'Encryption details: a safety number changed' : 'Encryption details'}
+                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none bg-glass hover:bg-surface border-glass-line hover:border-primary/40 ${keyWarnings.length > 0 ? 'text-amber-500' : e2eeReady ? 'text-success' : 'text-text-muted animate-pulse'}`}
             >
-                <ShieldCheck className="w-4 h-4" />
+                {keyWarnings.length > 0 ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
             </button>
             <EncryptionInfoModal isOpen={showE2EE} onClose={() => setShowE2EE(false)} />
 
@@ -201,6 +224,7 @@ export function RoomTopbar({
                 roomId={roomId}
                 currentUserId={user?.id ?? ''}
                 messages={messages}
+                onReact={reactToMessage}
                 typingUsers={[]} // Currently disabled for LiveKit native chat
                 sendMessage={sendMessage}
                 sendTyping={() => {}} // Disabled

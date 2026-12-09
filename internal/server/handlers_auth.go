@@ -2,6 +2,7 @@ package server
 
 import (
 	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -30,8 +31,10 @@ func (s *Server) inviteCodeValid(code string) bool {
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name       string `json:"name"`
-		Password   string `json:"password"`
+		Password   string `json:"password"` // the derived login key when Credentials is set
 		InviteCode string `json:"inviteCode"`
+		// Credentials: set by current browsers (password stretched in the browser).
+		Credentials *credentialsJSON `json:"credentials"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -59,7 +62,16 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Username must be 2–32 characters (letters, digits, space, . _ -)")
 		return
 	}
-	if !validate.Password(req.Password) {
+	var creds *store.Credentials
+	if req.Credentials != nil {
+		// Password strength is checked in the browser: the server never sees it.
+		kdf, keys, ok := req.Credentials.parse(true)
+		if !ok || !validLoginKey(req.Password) {
+			writeError(w, http.StatusBadRequest, "Invalid key material")
+			return
+		}
+		creds = &store.Credentials{KDF: kdf, Keys: keys}
+	} else if !validate.Password(req.Password) {
 		writeError(w, http.StatusBadRequest, "Password must be at least 8 characters")
 		return
 	}
@@ -71,9 +83,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var user store.PublicUser
 	var inviter string
 	if isUserCode {
-		user, inviter, err = s.store.RegisterWithInvite(r.Context(), name, hash, userCode)
+		user, inviter, err = s.store.RegisterWithInvite(r.Context(), name, hash, userCode, creds)
 	} else {
-		user, err = s.store.CreateUser(r.Context(), name, hash)
+		user, err = s.store.CreateUser(r.Context(), name, hash, creds)
 	}
 	if errors.Is(err, store.ErrInviteInvalid) {
 		s.registerLimit.Penalize(ip)
@@ -109,7 +121,12 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     string `json:"name"`
-		Password string `json:"password"`
+		Password string `json:"password"` // login key, or the password for legacy accounts
+		// Upgrade: sent with the password of a legacy account (see handlers_kdf.go).
+		Upgrade *struct {
+			LoginKey string `json:"loginKey"`
+			credentialsJSON
+		} `json:"upgrade"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -152,7 +169,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.loginUserLimit.Reset(nameKey)
-	if auth.NeedsRehash(user.PasswordHash) {
+	upgraded := false
+	if user.KDF == nil && req.Upgrade != nil {
+		// Legacy account, password just verified: switch to browser-side stretching.
+		kdf, keys, ok := req.Upgrade.parse(true)
+		if ok && validLoginKey(req.Upgrade.LoginKey) {
+			upgraded = s.applyCredentials(r, user.ID, req.Upgrade.LoginKey, kdf, keys) == nil
+		} else {
+			slog.Warn("ignoring invalid credential upgrade", "user", user.ID)
+		}
+	}
+	if !upgraded && auth.NeedsRehash(user.PasswordHash) {
 		// Imported (bcrypt) account: upgrade to Argon2id now that we know the password.
 		if hash, err := auth.HashPassword(r.Context(), req.Password); err == nil {
 			if _, err := s.store.UpdateUser(r.Context(), user.ID, store.UserUpdate{PasswordHash: &hash}); err != nil {
@@ -165,7 +192,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Internal server error")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": user.PublicUser})
+	resp := map[string]any{"user": user.PublicUser, "upgraded": upgraded}
+	if user.KDF != nil {
+		// The browser opens this with its wrap key and keeps the account keys.
+		if backup, err := s.store.KeyBackup(r.Context(), user.ID); err == nil && backup != nil {
+			resp["keyBackup"] = base64.StdEncoding.EncodeToString(backup)
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, u store.PublicUser, sessionHash []byte) {
@@ -192,7 +226,10 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, u store.
 		Name            *string `json:"name"`
 		AvatarColor     *string `json:"avatarColor"`
 		CurrentPassword *string `json:"currentPassword"`
-		NewPassword     *string `json:"newPassword"`
+		NewPassword     *string `json:"newPassword"` // new login key when Credentials is set
+		// Credentials for the new password: KDF parameters and the key backup
+		// re-encrypted for it (public keys only when the account gets new keys).
+		Credentials *credentialsJSON `json:"credentials"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -236,24 +273,46 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, u store.
 			writeError(w, http.StatusUnauthorized, "Current password is incorrect")
 			return
 		}
-		if !validate.Password(*req.NewPassword) {
-			writeError(w, http.StatusBadRequest, "New password must be at least 8 characters")
+		switch {
+		case req.Credentials != nil:
+			// A legacy account gets its account keys with this change.
+			kdf, keys, ok := req.Credentials.parse(full.KDF == nil)
+			if !ok || !validLoginKey(*req.NewPassword) {
+				writeError(w, http.StatusBadRequest, "Invalid key material")
+				return
+			}
+			if err := s.applyCredentials(r, u.ID, *req.NewPassword, kdf, keys); err != nil {
+				writeError(w, http.StatusServiceUnavailable, "Server busy, please retry")
+				return
+			}
+		case full.KDF != nil:
+			// Without a re-encrypted key backup the account keys would be lost.
+			writeError(w, http.StatusBadRequest, "Please reload the page and try again")
 			return
+		default:
+			if !validate.Password(*req.NewPassword) {
+				writeError(w, http.StatusBadRequest, "New password must be at least 8 characters")
+				return
+			}
+			hash, err := auth.HashPassword(r.Context(), *req.NewPassword)
+			if err != nil {
+				writeError(w, http.StatusServiceUnavailable, "Server busy, please retry")
+				return
+			}
+			upd.PasswordHash = &hash
 		}
-		hash, err := auth.HashPassword(r.Context(), *req.NewPassword)
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "Server busy, please retry")
-			return
-		}
-		upd.PasswordHash = &hash
 		passwordChanged = true
 	}
-	if upd.Name == nil && upd.AvatarColor == nil && upd.PasswordHash == nil {
+	if upd.Name == nil && upd.AvatarColor == nil && !passwordChanged {
 		writeError(w, http.StatusBadRequest, "No valid fields to update")
 		return
 	}
 
-	updated, err := s.store.UpdateUser(r.Context(), u.ID, upd)
+	updated := u
+	var err error
+	if upd.Name != nil || upd.AvatarColor != nil || upd.PasswordHash != nil {
+		updated, err = s.store.UpdateUser(r.Context(), u.ID, upd)
+	}
 	if errors.Is(err, store.ErrConflict) {
 		writeError(w, http.StatusConflict, "Username is already taken")
 		return

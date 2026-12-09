@@ -18,6 +18,12 @@ interface UIState {
     // Chat
     isRoomOpen: boolean;
     setIsRoomOpen: (open: boolean) => void;
+    /** 'room' | 'call' | 'group' of the room the user is in. */
+    roomKind: string;
+    setRoomKind: (kind: string) => void;
+    /** The safety-number dialog in the room. */
+    e2eeOpen: boolean;
+    setE2eeOpen: (open: boolean) => void;
     chatOpen: boolean;
     setChatOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
     chatSidebarWidth: number;
@@ -43,6 +49,10 @@ export const useUIStore = create<UIState>((set) => ({
     
     isRoomOpen: false,
     setIsRoomOpen: (open) => set({ isRoomOpen: open }),
+    roomKind: 'room',
+    setRoomKind: (kind) => set({ roomKind: kind }),
+    e2eeOpen: false,
+    setE2eeOpen: (open) => set({ e2eeOpen: open }),
     chatOpen: false,
     setChatOpen: (open) => set((state) => ({ 
         chatOpen: typeof open === 'function' ? open(state.chatOpen) : open 
