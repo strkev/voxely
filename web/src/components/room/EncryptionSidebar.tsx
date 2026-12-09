@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
-import { ShieldCheck, ShieldAlert, ChevronRight, Check } from '@/lib/icons';
+import { ShieldCheck, ShieldAlert, Check } from '@/lib/icons';
+import { RightPanel } from '@/components/room/RightPanel';
 import { useKeyManager } from '@/lib/livekit-react';
 import { safetyNumber } from '@/lib/e2ee/identity';
 import type { KeyState, MemberInfo, RoomKeyManager } from '@/lib/e2ee/room-keys';
@@ -58,10 +58,10 @@ function StatusBadge({ status }: { status: Verification }) {
  * sitting in the middle of the key exchange. A verified key is remembered
  * on this device; a different key later triggers a warning.
  *
- * A panel on the right (in place of the chat, same width), so the room stays
- * visible while people read their numbers to each other.
+ * A panel on the right (in place of the chat), so the room stays visible
+ * while people read their numbers to each other.
  */
-export function EncryptionSidebar({ isOpen, onClose, width }: { isOpen: boolean; onClose: () => void; width: number }) {
+export function EncryptionSidebar({ isOpen, onClose }: { isOpen: boolean; onClose: () => void }) {
     const km = useKeyManager();
     const state = useKeyState(km);
     const me = useAuthStore(s => s.user?.id);
@@ -82,84 +82,68 @@ export function EncryptionSidebar({ isOpen, onClose, width }: { isOpen: boolean;
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isOpen, memberKey, state.selfPublicKey]);
 
-    if (!isOpen || typeof document === 'undefined') return null;
+    if (!isOpen) return null;
 
-    const wide = typeof window !== 'undefined' && window.innerWidth >= 640;
-    return createPortal(
-        <>
-            {/* Mobile: the panel covers the room; tap outside to close */}
-            <div className="fixed inset-0 top-16 z-[45] bg-black/40 sm:hidden" onClick={onClose} />
-            <aside
-                aria-label="End-to-end encryption"
-                className="fixed top-16 right-0 bottom-0 z-[50] flex flex-col w-full sm:w-auto bg-background border-l border-line-subtle"
-                style={{ width: wide ? `${width}px` : undefined }}
-            >
-                <div className="flex items-center justify-between px-4 py-3 border-b shrink-0 border-line-subtle bg-surface">
-                    <div className="flex items-center gap-2">
-                        {state.ready ? <ShieldCheck className="w-4 h-4 text-success" /> : <ShieldAlert className="w-4 h-4 text-primary" />}
-                        <span className="font-semibold text-sm text-text-main">End-to-end encryption</span>
-                    </div>
-                    <button onClick={onClose} aria-label="Close encryption details" className="p-1 rounded-lg text-text-muted transition-colors hover:bg-tint hover:text-text-main">
-                        <ChevronRight className="w-4 h-4" />
-                    </button>
-                </div>
-                <div className="flex-1 overflow-y-auto px-4 py-4">
+    return (
+        <RightPanel
+            label="End-to-end encryption"
+            icon={state.ready ? <ShieldCheck className="w-4 h-4 text-success" /> : <ShieldAlert className="w-4 h-4 text-primary" />}
+            title="End-to-end encryption"
+            closeLabel="Close encryption details"
+            onClose={onClose}
+        >
+            <p className="text-sm text-text-muted mb-4 leading-relaxed">
+                {state.ready
+                    ? 'Audio, video, screen sharing, chat and files in this room are encrypted on your device. The server only relays ciphertext and never sees the room key.'
+                    : 'Waiting for the room key…'}
+            </p>
 
-                <p className="text-sm text-text-muted mb-4 leading-relaxed">
-                    {state.ready
-                        ? 'Audio, video, screen sharing, chat and files in this room are encrypted on your device. The server only relays ciphertext and never sees the room key.'
-                        : 'Waiting for the room key…'}
-                </p>
-
-                <h3 className="text-xs font-bold uppercase tracking-wider text-text-muted mb-2">Safety numbers</h3>
-                {state.members.length === 0 ? (
-                    <p className="text-sm text-text-muted">Nobody else is in the room yet.</p>
-                ) : (
-                    <ul className="flex flex-col gap-3">
-                        {state.members.map(m => {
-                            const own = m.userId === me;
-                            const st = status[m.connId];
-                            return (
-                                <li key={m.connId} className={`rounded-xl border p-3 ${st === 'changed' ? 'border-amber-500/50 bg-amber-500/5' : 'border-line-subtle'}`}>
-                                    <div className="flex items-center justify-between gap-2 mb-1">
-                                        <span className="text-sm font-semibold text-text-main truncate">{m.name}{own ? ' (your other device)' : ''}</span>
-                                        {!own && <StatusBadge status={st} />}
+            <h3 className="text-xs font-bold uppercase tracking-wider text-text-muted mb-2">Safety numbers</h3>
+            {state.members.length === 0 ? (
+                <p className="text-sm text-text-muted">Nobody else is in the room yet.</p>
+            ) : (
+                <ul className="flex flex-col gap-3">
+                    {state.members.map(m => {
+                        const own = m.userId === me;
+                        const st = status[m.connId];
+                        return (
+                            <li key={m.connId} className={`rounded-xl border p-3 ${st === 'changed' ? 'border-amber-500/50 bg-amber-500/5' : 'border-line-subtle'}`}>
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                    <span className="text-sm font-semibold text-text-main truncate">{m.name}{own ? ' (your other device)' : ''}</span>
+                                    {!own && <StatusBadge status={st} />}
+                                </div>
+                                <code className="block text-xs tracking-wide text-text-main font-mono break-words">
+                                    {numbers[m.connId] ?? '…'}
+                                </code>
+                                {st === 'changed' && (
+                                    <p className="text-xs text-text-main mt-2 leading-relaxed">
+                                        {m.name} uses a different key than the one you verified. That is normal for a new browser or device.
+                                        If they did not switch devices, someone may be intercepting the connection.
+                                    </p>
+                                )}
+                                {!own && me && (
+                                    <div className="mt-2 flex gap-2">
+                                        {st === 'verified' ? (
+                                            <button onClick={() => forgetVerified(me, m.userId, m.publicKey)} className="h-8 px-2.5 rounded-lg text-xs font-semibold border border-line text-text-muted hover:bg-surface-2">
+                                                Remove verification
+                                            </button>
+                                        ) : (
+                                            <button onClick={() => markVerified(me, m.userId, m.publicKey)} className="h-8 px-2.5 rounded-lg text-xs font-semibold border border-primary/30 text-primary hover:bg-primary/10 inline-flex items-center gap-1">
+                                                <Check className="w-3.5 h-3.5" /> Numbers match – mark as verified
+                                            </button>
+                                        )}
                                     </div>
-                                    <code className="block text-xs tracking-wide text-text-main font-mono break-words">
-                                        {numbers[m.connId] ?? '…'}
-                                    </code>
-                                    {st === 'changed' && (
-                                        <p className="text-xs text-text-main mt-2 leading-relaxed">
-                                            {m.name} uses a different key than the one you verified. That is normal for a new browser or device.
-                                            If they did not switch devices, someone may be intercepting the connection.
-                                        </p>
-                                    )}
-                                    {!own && me && (
-                                        <div className="mt-2 flex gap-2">
-                                            {st === 'verified' ? (
-                                                <button onClick={() => forgetVerified(me, m.userId, m.publicKey)} className="h-8 px-2.5 rounded-lg text-xs font-semibold border border-line text-text-muted hover:bg-surface-2">
-                                                    Remove verification
-                                                </button>
-                                            ) : (
-                                                <button onClick={() => markVerified(me, m.userId, m.publicKey)} className="h-8 px-2.5 rounded-lg text-xs font-semibold border border-primary/30 text-primary hover:bg-primary/10 inline-flex items-center gap-1">
-                                                    <Check className="w-3.5 h-3.5" /> Numbers match – mark as verified
-                                                </button>
-                                            )}
-                                        </div>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
-                )}
-                <p className="text-xs text-text-muted mt-4 leading-relaxed">
-                    Compare a number with that person over another channel (in person, phone). If it matches on both screens, your connection to them is
-                    not intercepted. This device remembers who you verified and warns you if their key changes.
-                </p>
-                </div>
-            </aside>
-        </>,
-        document.body,
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            )}
+            <p className="text-xs text-text-muted mt-4 leading-relaxed">
+                Compare a number with that person over another channel (in person, phone). If it matches on both screens, your connection to them is
+                not intercepted. This device remembers who you verified and warns you if their key changes.
+            </p>
+        </RightPanel>
     );
 }
 

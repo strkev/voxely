@@ -3,7 +3,7 @@ import { useRouter } from '@/lib/router';
 import { useShallow } from '@/lib/store';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useSettingsStore, VIDEO_PRESETS } from '@/store/useSettingsStore';
-import { useWindowWidth, useThemeBackground, usePreventTabClose } from '@/hooks/useRoomHooks';
+import { useWindowWidth, useThemeBackground, usePreventTabClose, useRightPanelLayout } from '@/hooks/useRoomHooks';
 import { useSecureRoom } from '@/hooks/useSecureRoom';
 import { useParams } from '@/lib/router';
 import {
@@ -128,6 +128,7 @@ export default function RoomPage() {
     const {
         chatOpen, setChatOpen, chatSidebarWidth,
         e2eeOpen, setE2eeOpen,
+        groupSettingsOpen, setGroupSettingsOpen,
         setUnread,
         friendsSidebarOpen, setFriendsSidebarOpen,
         isRoomOpen: uiIsRoomOpen, setIsRoomOpen: setUiIsRoomOpen,
@@ -139,6 +140,8 @@ export default function RoomPage() {
         chatSidebarWidth: s.chatSidebarWidth,
         e2eeOpen: s.e2eeOpen,
         setE2eeOpen: s.setE2eeOpen,
+        groupSettingsOpen: s.groupSettingsOpen,
+        setGroupSettingsOpen: s.setGroupSettingsOpen,
         setUnread: s.setUnread,
         friendsSidebarOpen: s.friendsSidebarOpen,
         setFriendsSidebarOpen: s.setFriendsSidebarOpen,
@@ -311,6 +314,7 @@ export default function RoomPage() {
         return () => { 
             deactivateGuard(); 
             setUnread(0);
+            setGroupSettingsOpen(false); // belongs to this room's group
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [roomId]);
@@ -344,10 +348,13 @@ export default function RoomPage() {
         setIsSecureContext(isSecure);
     }, []);
 
-    // Chat and encryption details share the right-hand panel (one at a time).
-    const rightPanelOpen = chatOpen || e2eeOpen;
-    const availableWidth = windowWidth - (rightPanelOpen && windowWidth >= 640 ? chatSidebarWidth : 0);
-    const isCompact = availableWidth < 700;
+    // Chat, encryption details and group settings share the right-hand panel
+    // (one at a time). If the room would get too narrow next to it, the panel
+    // covers the whole width and the room keeps its full size behind it.
+    const rightPanelOpen = chatOpen || e2eeOpen || groupSettingsOpen;
+    const rightPanel = useRightPanelLayout(chatSidebarWidth);
+    const roomPadding = rightPanelOpen && !rightPanel.full ? rightPanel.width : 0;
+    const isCompact = windowWidth - roomPadding < 700;
 
     // ── Missing Mic Indication ──────────────────────────────────────────────
     const { devices: micDevices } = useMediaDeviceSelect({ kind: 'audioinput' });
@@ -420,10 +427,11 @@ export default function RoomPage() {
             const ui = useUIStore.getState(); // current state, not the last render's
             if (ui.chatOpen) setChatOpen(false);
             if (ui.e2eeOpen) setE2eeOpen(false);
+            if (ui.groupSettingsOpen) setGroupSettingsOpen(false);
         };
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
-    }, [setChatOpen, setE2eeOpen]);
+    }, [setChatOpen, setE2eeOpen, setGroupSettingsOpen]);
 
     if (roomError) {
         return <ConnectionError reason={roomError} onRetry={retry} />;
@@ -446,7 +454,7 @@ export default function RoomPage() {
     return (
         <div
             className={`fixed inset-0 top-16 overflow-hidden transition-[padding-right] duration-300 bg-background`}
-            style={{ paddingRight: mounted && rightPanelOpen && window.innerWidth >= 640 ? `${chatSidebarWidth}px` : '0px' }}
+            style={{ paddingRight: `${roomPadding}px` }}
         >
             {room && keyManager && (
             <KeyManagerProvider value={keyManager}>
@@ -476,8 +484,8 @@ export default function RoomPage() {
                 />
                 <AutoStartAudio />
                 <SecurityCheckOverlay />
-                {/* Notices below the room's button row */}
-                <div className="fixed top-28 left-1/2 -translate-x-1/2 z-[46] flex flex-col items-center gap-2 pointer-events-none">
+                {/* Notices below the room's button row (centred on the room, not the window) */}
+                <div className="absolute top-12 left-1/2 -translate-x-1/2 z-[46] flex flex-col items-center gap-2 pointer-events-none">
                     <KeyChangeWarning />
                     <WeakConnectionNotice />
                 </div>
@@ -491,7 +499,7 @@ export default function RoomPage() {
                 {/* Collapsible control bar */}
                 {controlBarVisible ? (
                     <div
-                        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-200 ${rightPanelOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
+                        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-200 ${rightPanelOpen && rightPanel.full ? 'opacity-0 pointer-events-none' : ''}`}
                         onMouseEnter={() => {
                             if (autoHideControlBar && controlBarTimerRef.current) {
                                 clearTimeout(controlBarTimerRef.current);
@@ -510,7 +518,7 @@ export default function RoomPage() {
                 ) : (
                     <button
                         onClick={() => setControlBarVisible(true)}
-                        className={`fixed bottom-3 left-1/2 -translate-x-1/2 z-40 bg-glass hover:bg-surface backdrop-blur-md border border-glass-line rounded-full shadow-lg p-2 transition-all duration-200 hover:scale-105 ${rightPanelOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
+                        className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-40 bg-glass hover:bg-surface backdrop-blur-md border border-glass-line rounded-full shadow-lg p-2 transition-all duration-200 hover:scale-105 ${rightPanelOpen && rightPanel.full ? 'opacity-0 pointer-events-none' : ''}`}
                         title="Show controls"
                     >
                         <ChevronUp className="w-4 h-4 text-text-main" />

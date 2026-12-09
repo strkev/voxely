@@ -7,7 +7,8 @@ import { ChatSidebar } from '@/components/ChatSidebar';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
 import { useGroupChat } from '@/hooks/useGroupChat';
 import { toast } from '@/lib/toast';
-import { GroupSettingsModal } from '@/components/groups/GroupModals';
+import { GroupSettings } from '@/components/groups/GroupModals';
+import { RightPanel } from '@/components/room/RightPanel';
 import { useGroupsStore } from '@/store/useGroupsStore';
 import { User } from '@/store/useAuthStore';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
@@ -94,8 +95,9 @@ export function RoomTopbar({
     const showE2EE = useUIStore(s => s.e2eeOpen);
     const setShowE2EE = useUIStore(s => s.setE2eeOpen);
     const group = useGroupsStore(s => (roomKind === 'group' ? s.groups.find(g => g.id === roomId) : undefined));
-    const [showGroupSettings, setShowGroupSettings] = React.useState(false);
-    const closeGroupSettings = useCallback(() => setShowGroupSettings(false), []);
+    const showGroupSettings = useUIStore(s => s.groupSettingsOpen);
+    const setShowGroupSettings = useUIStore(s => s.setGroupSettingsOpen);
+    const closeGroupSettings = useCallback(() => setShowGroupSettings(false), [setShowGroupSettings]);
     const keyWarnings = useKeyWarnings();
 
     // End-to-end encrypted chat over the LiveKit data channel (gone when the call ends)
@@ -206,8 +208,9 @@ export function RoomTopbar({
             {/* Group name: opens members and settings */}
             {roomKind === 'group' && (group?.name || roomName) && (
                 <button
-                    onClick={() => setShowGroupSettings(true)}
-                    className="min-w-0 flex items-center gap-2 h-[42px] px-3.5 rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border bg-glass border-glass-line text-text-main hover:bg-surface hover:border-primary/40 transition-colors"
+                    onClick={() => setShowGroupSettings(o => !o)}
+                    aria-expanded={showGroupSettings}
+                    className={`min-w-0 flex items-center gap-2 h-[42px] px-3.5 rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border text-text-main hover:bg-surface hover:border-primary/40 transition-colors ${showGroupSettings ? 'bg-primary/10 border-primary/40' : 'bg-glass border-glass-line'}`}
                     title={`${group?.name || roomName}: members and settings`}
                     aria-label={`Group ${group?.name || roomName}: members and settings`}
                 >
@@ -227,10 +230,18 @@ export function RoomTopbar({
             >
                 {keyWarnings.length > 0 ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
             </button>
-            <EncryptionSidebar isOpen={showE2EE} onClose={() => setShowE2EE(false)} width={chatSidebarWidth} />
+            <EncryptionSidebar isOpen={showE2EE} onClose={() => setShowE2EE(false)} />
 
             {showGroupSettings && group && (
-                <GroupSettingsModal groupId={group.id} onClose={closeGroupSettings} />
+                <RightPanel
+                    label={`${group.name}: members and settings`}
+                    icon={<Users className="w-4 h-4 shrink-0 text-primary" />}
+                    title={group.name}
+                    closeLabel="Close group settings"
+                    onClose={closeGroupSettings}
+                >
+                    <GroupSettings groupId={group.id} onClose={closeGroupSettings} />
+                </RightPanel>
             )}
 
             <div className="flex-1 min-w-[8px]" />
