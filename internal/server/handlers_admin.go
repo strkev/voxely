@@ -54,17 +54,10 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request, _ s
 		writeError(w, http.StatusInternalServerError, "Internal error")
 		return
 	}
-	daily, err := s.store.DailyStatsSince(ctx, 90)
-	if err != nil {
-		slog.Error("admin overview daily", "err", err)
-		writeError(w, http.StatusInternalServerError, "Internal error")
-		return
-	}
 
 	resp := map[string]any{
 		"users":    counts,
 		"growth":   growth,
-		"daily":    daily,
 		"realtime": s.hub.Snapshot(),
 	}
 	if s.metrics != nil {

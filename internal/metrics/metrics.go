@@ -1,7 +1,7 @@
 // Package metrics samples the server load for the admin panel: CPU, memory,
 // network, disk, the memory and CPU of the Voxely, LiveKit and PostgreSQL
 // services (cgroup v2) and the realtime hub. Samples of the last hour are
-// kept in memory; daily peaks go to the database (stats_daily).
+// kept in memory only; nothing is written to disk or the database.
 //
 // Everything is read from /proc and /sys/fs/cgroup, so it only works on
 // Linux. Elsewhere (local development) the values are reported as missing.
@@ -10,7 +10,6 @@ package metrics
 import (
 	"bufio"
 	"context"
-	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -28,9 +27,8 @@ import (
 var procRoot = "/proc"
 
 const (
-	interval   = 10 * time.Second
-	keep       = 360 // one hour of samples
-	persistInt = 5 * time.Minute
+	interval = 10 * time.Second
+	keep     = 360 // one hour of samples
 )
 
 // Service is the load of one systemd service (from its cgroup).
@@ -90,7 +88,6 @@ type Collector struct {
 	samples []Sample
 	system  System
 	livekit bool
-	peaks   store.DailyStats
 	prevCPU cpuTimes
 	prevNet netBytes
 	prevSvc map[string]uint64 // usage_usec per service
@@ -109,19 +106,13 @@ func New(hub *realtime.Hub, st *store.Store, version, livekitURL string) *Collec
 func (c *Collector) Run(ctx context.Context) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
-	lastPersist := time.Now()
 	c.sample(ctx)
 	for {
 		select {
 		case <-ctx.Done():
-			c.persist(context.WithoutCancel(ctx))
 			return
 		case <-tick.C:
 			c.sample(ctx)
-			if time.Since(lastPersist) >= persistInt {
-				c.persist(ctx)
-				lastPersist = time.Now()
-			}
 		}
 	}
 }
@@ -192,35 +183,6 @@ func (c *Collector) sample(ctx context.Context) {
 	})
 	if len(c.samples) > keep {
 		c.samples = c.samples[len(c.samples)-keep:]
-	}
-
-	if c.peaks.Day != snap.Day {
-		if c.peaks.Day != "" {
-			// Flush yesterday's peaks before starting a new day.
-			go c.flush(context.WithoutCancel(ctx), c.peaks)
-		}
-		c.peaks = store.DailyStats{Day: snap.Day}
-	}
-	c.peaks.ActiveUsers = max(c.peaks.ActiveUsers, snap.ActiveToday)
-	c.peaks.PeakOnline = max(c.peaks.PeakOnline, snap.OnlineUsers)
-	c.peaks.PeakInRooms = max(c.peaks.PeakInRooms, snap.InRooms)
-	c.peaks.PeakRooms = max(c.peaks.PeakRooms, snap.Rooms)
-}
-
-func (c *Collector) persist(ctx context.Context) {
-	c.mu.Lock()
-	p := c.peaks
-	c.mu.Unlock()
-	if p.Day != "" {
-		c.flush(ctx, p)
-	}
-}
-
-func (c *Collector) flush(ctx context.Context, p store.DailyStats) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := c.store.RecordDailyStats(ctx, p); err != nil {
-		slog.Warn("record daily stats", "err", err)
 	}
 }
 
