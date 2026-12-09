@@ -162,7 +162,8 @@ func (h *Hub) onInvite(ctx context.Context, c *Conn, friendID, roomID string) {
 			return
 		}
 	}
-	if kind == "call" {
+	if kind != "group" {
+		// An invitation is the way in (room ids are not shared any more).
 		if err := h.store.GrantRoomAccess(ctx, roomID, friendID); err != nil {
 			slog.Error("grant room access", "err", err)
 			return
@@ -351,7 +352,7 @@ func (h *Hub) onCallResponse(ctx context.Context, c *Conn, callerID string, acce
 	var roomID string
 	if lr := h.currentRoom(callerID); lr != nil {
 		id, _, kind, _ := h.roomSnapshot(lr)
-		if kind == "call" {
+		if kind != "group" {
 			if err := h.store.GrantRoomAccess(ctx, id, c.userID); err != nil {
 				return
 			}

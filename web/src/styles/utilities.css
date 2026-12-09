@@ -28,11 +28,48 @@
   display: none;
 }
 
-/* Logo dark-mode animation */
-.logo-dark-mode {
-  transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+/* Voxely logo (components/ui/Logo.tsx): red bars, dot halo in the text color.
+   Hover (on the mark or on a .logo-hover parent): halo turns, bars bounce. */
+.vx-logo {
+  color: var(--color-text-main);
 }
 
-.logo-dark-mode:hover {
-  transform: scale(1.1) rotate(5deg);
+.vx-logo-bars rect {
+  fill: var(--color-primary);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.vx-logo-halo {
+  fill: currentColor;
+  opacity: 0.55;
+  transform-origin: 24px 24px;
+  transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes vx-logo-bounce {
+  0%, 100% { transform: scaleY(1); }
+  35% { transform: scaleY(0.45); }
+  70% { transform: scaleY(1.15); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .vx-logo:hover .vx-logo-halo,
+  .logo-hover:hover .vx-logo-halo {
+    transform: rotate(45deg);
+  }
+
+  .vx-logo:hover .vx-logo-bars rect,
+  .logo-hover:hover .vx-logo-bars rect {
+    animation: vx-logo-bounce 0.7s ease-in-out;
+  }
+
+  .vx-logo:hover .vx-logo-bars rect:nth-child(2),
+  .logo-hover:hover .vx-logo-bars rect:nth-child(2) { animation-delay: 0.08s; }
+  .vx-logo:hover .vx-logo-bars rect:nth-child(3),
+  .logo-hover:hover .vx-logo-bars rect:nth-child(3) { animation-delay: 0.16s; }
+  .vx-logo:hover .vx-logo-bars rect:nth-child(4),
+  .logo-hover:hover .vx-logo-bars rect:nth-child(4) { animation-delay: 0.24s; }
+  .vx-logo:hover .vx-logo-bars rect:nth-child(5),
+  .logo-hover:hover .vx-logo-bars rect:nth-child(5) { animation-delay: 0.32s; }
 }

@@ -9,7 +9,7 @@ import { SettingsModal } from '@/components/SettingsModal';
 import { useFriendsStore, UserStatus } from '@/store/useFriendsStore';
 import { useFriends } from '@/components/FriendsProvider';
 import { getContrastColor } from '@/lib/colors';
-import Image from '@/lib/img';
+import Logo from '@/components/ui/Logo';
 
 export function Header() {
     const user = useAuthStore(s => s.user);
@@ -68,14 +68,14 @@ export function Header() {
                 {isInRoom ? (
                     <button
                         onClick={() => navigateOrGuard(user ? '/dashboard' : '/')}
-                        className="text-xl font-semibold text-text-main flex items-center gap-2"
+                        className="logo-hover text-xl font-semibold text-text-main flex items-center gap-2"
                     >
-                        <Image src="/logo_192x192.png" alt="Voxely Logo" width={40} height={40} priority className="w-10 h-10 object-contain logo-dark-mode" />
+                        <Logo className="w-10 h-10 shrink-0" />
                         Voxely
                     </button>
                 ) : (
-                    <Link href={user ? '/dashboard' : '/'} className="text-xl font-semibold text-text-main flex items-center gap-2">
-                        <Image src="/logo_192x192.png" alt="Voxely Logo" width={40} height={40} priority className="w-10 h-10 object-contain logo-dark-mode" />
+                    <Link href={user ? '/dashboard' : '/'} className="logo-hover text-xl font-semibold text-text-main flex items-center gap-2">
+                        <Logo className="w-10 h-10 shrink-0" />
                         Voxely
                     </Link>
                 )}
@@ -211,13 +211,13 @@ export function Header() {
                         <div className="flex items-center gap-1.5 sm:gap-2">
                             <Link
                                 href="/login"
-                                className="px-3 sm:px-4 py-1.5 rounded-full text-sm font-medium text-text-main hover:bg-surface-3 transition-colors"
+                                className="inline-flex items-center h-9 px-3 sm:px-4 rounded-full text-sm font-medium leading-none text-text-main hover:bg-surface-3 transition-colors"
                             >
                                 Log in
                             </Link>
                             <Link
                                 href="/register"
-                                className="px-3 sm:px-4 py-1.5 rounded-full text-sm font-medium bg-primary text-white hover:bg-primary-hover transition-colors shadow-sm"
+                                className="inline-flex items-center h-9 px-3 sm:px-4 rounded-full text-sm font-medium leading-none bg-primary text-white hover:bg-primary-hover transition-colors shadow-sm"
                             >
                                 Sign up
                             </Link>

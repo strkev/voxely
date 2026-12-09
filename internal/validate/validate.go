@@ -68,13 +68,25 @@ func Password(s string) bool {
 	return n >= 8 && len(s) <= 256
 }
 
+// MaxGroupNameLen keeps group names short enough for the room's top bar.
+const MaxGroupNameLen = 32
+
+// GroupName validates a group name (may be empty; callers require one).
+func GroupName(raw string) (string, bool) {
+	return name(raw, MaxGroupNameLen)
+}
+
 // RoomName validates an optional human readable room name.
 func RoomName(raw string) (string, bool) {
+	return name(raw, 60)
+}
+
+func name(raw string, maxLen int) (string, bool) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return "", true
 	}
-	if utf8.RuneCountInString(s) > 60 {
+	if utf8.RuneCountInString(s) > maxLen {
 		return "", false
 	}
 	for _, r := range s {

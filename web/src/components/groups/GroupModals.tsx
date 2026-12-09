@@ -9,6 +9,9 @@ import { X, Crown, ShieldCheck, Bell, BellOff, Trash2, LogOut, Plus, Check, Penc
 
 // ── Shared bits ──────────────────────────────────────────────────────────────
 
+/** Same limit as the server (validate.MaxGroupNameLen): keeps the room's top bar short. */
+export const GROUP_NAME_MAX = 32;
+
 export function initials(name: string) {
     return name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
 }
@@ -112,7 +115,7 @@ export function CreateGroupModal({ onClose, onCreated }: { onClose: () => void; 
                 </p>
                 <div>
                     <label htmlFor="group-name" className="block text-sm font-medium text-text-main mb-1.5">Name</label>
-                    <input id="group-name" ref={nameRef} className={inputClass} value={name} maxLength={60}
+                    <input id="group-name" ref={nameRef} className={inputClass} value={name} maxLength={GROUP_NAME_MAX}
                         placeholder="e.g. Friday Gaming" onChange={e => setName(e.currentTarget.value)} />
                 </div>
                 <div>
@@ -145,7 +148,7 @@ export function CreateGroupModal({ onClose, onCreated }: { onClose: () => void; 
 
 function RenameInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
     const ref = useAutoFocus<HTMLInputElement>();
-    return <input ref={ref} className={inputClass} value={value} maxLength={60} aria-label="Group name" onChange={e => onChange(e.currentTarget.value)} />;
+    return <input ref={ref} className={inputClass} value={value} maxLength={GROUP_NAME_MAX} aria-label="Group name" onChange={e => onChange(e.currentTarget.value)} />;
 }
 
 function RoleBadge({ role }: { role: GroupMember['role'] }) {

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect } from 'react';
-import { Users, Check, Link2, Unlock, Lock, LogOut, ImageIcon, ShieldCheck, ShieldAlert } from '@/lib/icons';
-import { EncryptionInfoModal, useE2EEReady, useKeyWarnings } from '@/components/room/EncryptionInfoModal';
+import { Users, Unlock, Lock, LogOut, ImageIcon, ShieldCheck, ShieldAlert } from '@/lib/icons';
+import { EncryptionSidebar, useE2EEReady, useKeyWarnings } from '@/components/room/EncryptionSidebar';
 import { useLocalParticipant, useChat, useConnectionState } from '@/lib/livekit-react';
 import { ConnectionState } from 'livekit-client';
 import { ChatSidebar } from '@/components/ChatSidebar';
@@ -38,8 +38,6 @@ interface RoomTopbarProps {
     roomName?: string;
     user: User | null;
     incomingRequests: FriendRequestIncoming[];
-    handleCopyLink: () => void;
-    copied: boolean;
     handleToggleOpenRoom: (open: boolean) => void;
     isCompact: boolean;
     isDark: boolean;
@@ -69,8 +67,6 @@ export function RoomTopbar({
     roomName,
     user,
     incomingRequests,
-    handleCopyLink,
-    copied,
     handleToggleOpenRoom,
     isCompact,
     isDark,
@@ -198,20 +194,6 @@ export function RoomTopbar({
                 <span className={`topbar-btn-inner ${isCompact ? 'topbar-btn-inner--compact' : ''}`}>Friends</span>
             </button>
 
-            {/* Copy link button */}
-            <button
-                onClick={handleCopyLink}
-                aria-label="Copy room link"
-                className={`shrink-0 flex items-center backdrop-blur-md border rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium transition-all duration-150 shadow-sm ${
-                    copied 
-                        ? 'bg-success-soft border-green-200 text-success'
-                        : 'bg-glass hover:bg-surface border-glass-line hover:border-primary/40 text-text-main hover:text-primary'
-                }`}
-            >
-                {copied ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
-                <span className={`topbar-btn-inner ${isCompact ? 'topbar-btn-inner--compact' : ''}`}>{copied ? 'Copied!' : 'Share'}</span>
-            </button>
-
             {/* Open Room Status Indicator (groups are members-only, so no toggle) */}
             {roomKind !== 'group' && <button
                 onClick={() => handleToggleOpenRoom(!isRoomOpen)}
@@ -220,19 +202,6 @@ export function RoomTopbar({
             >
                 {isRoomOpen ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             </button>}
-
-            {/* End-to-end encryption status + safety numbers */}
-            <button
-                onClick={() => setShowE2EE(true)}
-                title={keyWarnings.length > 0
-                    ? 'A safety number changed – check it'
-                    : e2eeReady ? 'End-to-end encrypted – verify safety numbers' : 'Establishing end-to-end encryption…'}
-                aria-label={keyWarnings.length > 0 ? 'Encryption details: a safety number changed' : 'Encryption details'}
-                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none bg-glass hover:bg-surface border-glass-line hover:border-primary/40 ${keyWarnings.length > 0 ? 'text-amber-500' : e2eeReady ? 'text-success' : 'text-text-muted animate-pulse'}`}
-            >
-                {keyWarnings.length > 0 ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-            </button>
-            <EncryptionInfoModal isOpen={showE2EE} onClose={() => setShowE2EE(false)} />
 
             {/* Group name: opens members and settings */}
             {roomKind === 'group' && (group?.name || roomName) && (
@@ -246,6 +215,20 @@ export function RoomTopbar({
                     <span className="truncate max-w-[10rem] sm:max-w-[16rem]">{group?.name || roomName}</span>
                 </button>
             )}
+            {/* End-to-end encryption status + safety numbers (right of the group name) */}
+            <button
+                onClick={() => setShowE2EE(!showE2EE)}
+                title={keyWarnings.length > 0
+                    ? 'A safety number changed – check it'
+                    : e2eeReady ? 'End-to-end encrypted – verify safety numbers' : 'Establishing end-to-end encryption…'}
+                aria-label={keyWarnings.length > 0 ? 'Encryption details: a safety number changed' : 'Encryption details'}
+                aria-expanded={showE2EE}
+                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none bg-glass hover:bg-surface border-glass-line hover:border-primary/40 ${keyWarnings.length > 0 ? 'text-amber-500' : e2eeReady ? 'text-success' : 'text-text-muted animate-pulse'}`}
+            >
+                {keyWarnings.length > 0 ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+            </button>
+            <EncryptionSidebar isOpen={showE2EE} onClose={() => setShowE2EE(false)} width={chatSidebarWidth} />
+
             {showGroupSettings && group && (
                 <GroupSettingsModal groupId={group.id} onClose={closeGroupSettings} />
             )}

@@ -75,9 +75,9 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request, u sto
 		writeError(w, http.StatusTooManyRequests, "Too many rooms created, please wait.")
 		return
 	}
-	name, ok := validate.RoomName(req.Name)
+	name, ok := validate.GroupName(req.Name)
 	if !ok || name == "" {
-		writeError(w, http.StatusBadRequest, "Give the group a name (at most 60 characters)")
+		writeError(w, http.StatusBadRequest, "Give the group a name (at most 32 characters)")
 		return
 	}
 	if len(req.MemberIDs) >= store.MaxGroupMembers {
@@ -159,9 +159,9 @@ func (s *Server) handleUpdateGroup(w http.ResponseWriter, r *http.Request, u sto
 	if !ok {
 		return
 	}
-	name, valid := validate.RoomName(req.Name)
+	name, valid := validate.GroupName(req.Name)
 	if !valid || name == "" {
-		writeError(w, http.StatusBadRequest, "Give the group a name (at most 60 characters)")
+		writeError(w, http.StatusBadRequest, "Give the group a name (at most 32 characters)")
 		return
 	}
 	if err := s.store.RenameRoom(r.Context(), g.ID, name); err != nil {

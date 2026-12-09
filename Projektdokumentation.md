@@ -27,7 +27,7 @@ Docker, nginx, certbot, pm2.
 **Seiten**
 - `/` – Startseite
 - `/login`, `/register` – Anmeldung, Registrierung mit Einladungscode
-- `/dashboard` – Freunde, Räume anlegen und beitreten (Code oder Link)
+- `/dashboard` – Freunde hinzufügen, Gruppen, offene Räume von Freunden, Raum anlegen (kein Beitritt per Code oder Link: Zugang nur über Einladung, Anruf oder einen geöffneten Raum eines Freundes)
 - `/room/<id>` – Audio/Video, Bildschirmfreigabe, verschlüsselter Chat und Dateien
 - Einstellungen (Profil, Audio/Video, Qualität, Konto) als Dialog über das Benutzermenü, keine eigene Seite
 
@@ -61,7 +61,7 @@ PostgreSQL speichert nur, was dauerhaft nötig ist:
 - **users** – Name, Passwort-Hash, Avatarfarbe
 - **sessions** – Hash des Sitzungstokens, Ablaufzeit
 - **friendships**, **friend_requests**
-- **rooms**, **room_access** – Räume und Berechtigungen für Direktanrufe
+- **rooms**, **room_access** – Räume und wer sie betreten darf (Eingeladene, Angerufene)
 
 Keine Chatnachrichten. Ungenutzte Räume (30 Tage) und abgelaufene Sitzungen werden automatisch
 gelöscht.
