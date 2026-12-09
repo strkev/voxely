@@ -42,6 +42,8 @@ type Server struct {
 	roomLimiter    *ratelimit.Limiter // room creation per user
 	tokenLimiter   *ratelimit.Limiter // LiveKit tokens per user
 	inviteLimiter  *ratelimit.Limiter // invite code creation per user
+	chatLimiter    *ratelimit.Limiter // group chat messages per user
+	epochLimiter   *ratelimit.Limiter // new group chat epochs per user
 }
 
 // SetPush enables Web Push (calls, invites, friend requests).
@@ -64,6 +66,8 @@ func New(cfg *config.Config, st *store.Store, hub *realtime.Hub, web http.FileSy
 		roomLimiter:    ratelimit.New(20, time.Hour, 20),
 		tokenLimiter:   ratelimit.New(30, time.Minute, 30),
 		inviteLimiter:  ratelimit.New(20, time.Hour, 20),
+		chatLimiter:    ratelimit.New(60, time.Minute, 20),
+		epochLimiter:   ratelimit.New(60, time.Hour, 10),
 	}
 }
 
@@ -119,6 +123,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/groups/{id}/members/{userId}", s.requireAuth(s.handleRemoveGroupMember))
 	mux.Handle("PUT /api/groups/{id}/members/{userId}/role", s.requireAuth(s.handleSetGroupRole))
 	mux.Handle("PUT /api/groups/{id}/notify", s.requireAuth(s.handleSetGroupNotify))
+	mux.Handle("GET /api/groups/{id}/chat/keys", s.requireAuth(s.handleChatKeys))
+	mux.Handle("POST /api/groups/{id}/chat/epochs", s.requireAuth(s.handleCreateChatEpoch))
+	mux.Handle("GET /api/groups/{id}/chat/messages", s.requireAuth(s.handleChatMessages))
+	mux.Handle("POST /api/groups/{id}/chat/messages", s.requireAuth(s.handlePostChatMessage))
 
 	// Admin panel (admin rights are granted on the server's command line)
 	mux.Handle("GET /api/admin/overview", s.requireAdmin(s.handleAdminOverview))
@@ -181,11 +189,16 @@ const maxBody = 16 << 10
 
 // readJSON decodes a small JSON body strictly (unknown fields rejected).
 func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return readJSONLimit(w, r, dst, maxBody)
+}
+
+// readJSONLimit is readJSON with a different size limit (bytes).
+func readJSONLimit(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
 	if ct := r.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
 		writeError(w, http.StatusUnsupportedMediaType, "Expected application/json")
 		return false
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBody))
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid request body")

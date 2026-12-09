@@ -1,10 +1,10 @@
 # Konzept: dauerhafter, Ende-zu-Ende-verschlüsselter Gruppenchat
 
-Status: **Grundlage umgesetzt, Chat selbst noch nicht.** Gruppen gibt es schon (feste Mitglieder,
-Rollen, Raum bleibt bestehen). Ihr Chat ist bisher flüchtig wie in jedem Raum. Umgesetzt sind die
-**Kontoschlüssel** mit verschlüsselter Sicherung auf dem Server (Abschnitt 1). Dieses Dokument
-beschreibt, wie der Chat einer Gruppe darauf aufbauend erhalten bleiben kann, ohne dass der
-Server ihn lesen kann.
+Status: **Schritt 1 umgesetzt.** Gruppen haben feste Mitglieder, Rollen und einen Raum, der
+bestehen bleibt. Auf den **Kontoschlüsseln** (Abschnitt 1) baut jetzt der dauerhafte,
+Ende-zu-Ende-verschlüsselte Gruppenchat auf: Epochen, Textnachrichten, Laden mit Seiten,
+Live-Zustellung, im Gruppenraum statt des flüchtigen Chats. Details der Umsetzung:
+ARCHITECTURE.md, „Dauerhafter Gruppenchat“. Offen sind die Schritte 2–5 unten.
 
 ## Ziele
 
@@ -65,18 +65,27 @@ Schlüssel beim nächsten Login automatisch, ohne neues Passwort.
 | Mitglied hinzugefügt | neue Epoche → das neue Mitglied bekommt nur den neuen Schlüssel und kann ältere Nachrichten nicht lesen (Ziel 3) |
 | neues Gerät eines Mitglieds | nichts zu tun: es kennt über das Passwort den Kontoschlüssel |
 
-Wer die Änderung auslöst (Admin oder austretendes Mitglied), ist in diesem Moment online. Sein
-Browser erzeugt die neue Epoche sofort. Bis dahin nimmt der Server keine Nachrichten in der
-alten Epoche mehr an.
+Wer ein Mitglied hinzufügt oder entfernt, ist in diesem Moment online; sein Browser erzeugt die
+neue Epoche sofort. Wer selbst austritt, kann das nicht mehr (er ist kein Mitglied mehr); dann
+erzeugt sie der Browser des nächsten Mitglieds, das schreibt. Bis dahin nimmt der Server keine
+Nachrichten in der alten Epoche mehr an.
+
+*Umsetzung:* Der Server speichert keinen „gültig“-Zustand, sondern prüft bei jeder Nachricht, ob
+die Schlüsselinhaber der neuesten Epoche genau die Mitglieder mit Kontoschlüsseln sind. So macht
+jede Mitgliederänderung (auch Kontolöschung oder ein altes Konto, das beim Login Kontoschlüssel
+bekommt) die Epoche ungültig, ohne dass jeder Codepfad daran denken muss. Gleichzeitige Versuche,
+eine Epoche anzulegen, entscheidet eine Sperre auf die Gruppe; der Verlierer lädt neu.
 
 ### 3. Nachrichten
 
 ```
 nachricht = AES-256-GCM(K_e, klartext,
-            aad = "<gruppe>|<e>|<absender-user>|<absender-gerät>|<nachrichten-id>")
+            aad = "voxely/v1/chat-msg|<gruppe>|<e>|<absender-konto>|<nachrichten-id>")
 ```
 
 * Der Server speichert `gruppe, nachrichten-id, epoche, absender, zeit, chiffretext`.
+* Umgesetzt ohne Absendergerät in der AAD: Die Schlüssel gehören dem Konto, nicht dem Gerät, und
+  das Gerät ließe sich ohne Geräteschlüssel (Schritt 3) ohnehin nicht prüfen.
 * Den Absender setzt der Server aus der Sitzung, nicht aus dem Inhalt. Weil der Absender auch in
   der AAD steckt, kann der Server eine Nachricht nicht unbemerkt einem anderen Mitglied
   zuschreiben: Sie ließe sich dann nicht mehr entschlüsseln.
@@ -129,9 +138,9 @@ abholen, den ganzen Verlauf lesen (seit dem eigenen Beitritt zur Gruppe). Kein a
 | Tabelle | Inhalt |
 |---|---|
 | `users` (umgesetzt) | öffentliche Kontoschlüssel, KDF-Parameter, verschlüsselte Sicherung der privaten Kontoschlüssel |
-| `chat_epochs` | Gruppe, Epochen-Nummer, angelegt von (Konto), angelegt am |
-| `chat_epoch_keys` | Gruppe, Epoche, Zielkonto, verpackter Schlüssel, verpackt von (Konto), Signatur |
-| `chat_messages` | Gruppe, Nachrichten-ID, Epoche, Absender, Absendergerät, Zeit, Chiffretext (max. z. B. 16 KB) |
+| `chat_epochs` (umgesetzt) | Gruppe, Epochen-Nummer, angelegt von (Konto) mit dessen öffentlichen Kontoschlüsseln, angelegt am |
+| `chat_epoch_keys` (umgesetzt) | Gruppe, Epoche, Zielkonto, verpackter Schlüssel, Signatur (verpackt hat immer der Erzeuger der Epoche) |
+| `chat_messages` (umgesetzt) | Gruppe, laufende Nummer, Nachrichten-ID, Epoche, Absender, Zeit, Chiffretext (max. 16 KiB) |
 
 Alles hängt per `ON DELETE CASCADE` an der Gruppe. Optional pro Gruppe eine Aufbewahrungsdauer
 („Nachrichten nach 90 Tagen löschen“), die der Server ohne Entschlüsselung durchsetzen kann.
@@ -140,8 +149,8 @@ Alles hängt per `ON DELETE CASCADE` an der Gruppe. Optional pro Gruppe eine Auf
 
 0. ~~Kontoschlüssel, Passwort nur noch im Browser, stille Umstellung alter Konten,
    Passwortstärke~~ (umgesetzt).
-1. Epochen, Textnachrichten, Laden mit Seiten, Live-Zustellung. Gruppen-Chat im Raum ersetzt dort
-   den flüchtigen Chat.
+1. ~~Epochen, Textnachrichten, Laden mit Seiten, Live-Zustellung. Gruppen-Chat im Raum ersetzt dort
+   den flüchtigen Chat.~~ (umgesetzt; Dateien gehen in Gruppen weiter nur live)
 2. Chat direkt vom Dashboard öffnen (ohne Anruf), Push „Neue Nachricht in …“ ohne Inhalt.
 3. Sicherheitsnummern pro Konto, mit dem Tresorschlüssel über alle Geräte synchronisiert.
 4. Optionaler Wiederherstellungsschlüssel.

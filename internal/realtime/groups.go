@@ -136,3 +136,27 @@ func (h *Hub) RenameRoom(roomID, name string) {
 		lr.name = name
 	}
 }
+
+// ChatMessage delivers a stored (encrypted) group chat message to every
+// connection of every member, the sender's other devices included.
+func (h *Hub) ChatMessage(memberIDs []string, roomID string, msg any) {
+	h.emitToUsers(memberIDs, "chat:message", map[string]any{"groupId": roomID, "message": msg})
+}
+
+// ChatEpoch tells members that a new chat epoch exists, so open chats fetch
+// their key for it.
+func (h *Hub) ChatEpoch(memberIDs []string, roomID string, epoch int) {
+	h.emitToUsers(memberIDs, "chat:epoch", map[string]any{"groupId": roomID, "epoch": epoch})
+}
+
+// emitToUsers sends one event to all connections of the given users.
+func (h *Hub) emitToUsers(userIDs []string, event string, data any) {
+	msg := encode(event, data) // once, however many receivers
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, uid := range userIDs {
+		for c := range h.byUser[uid] {
+			c.enqueue(msg)
+		}
+	}
+}
