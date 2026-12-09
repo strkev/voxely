@@ -100,7 +100,7 @@ func (s *Store) UserCounts(ctx context.Context) (UserCounts, error) {
 
 // GrowthPoint is the number of (still existing) accounts at the end of a day
 // and how many of them registered that day. Deleted accounts are not part of
-// it; stats_daily.users_total records the real total from now on.
+// it.
 type GrowthPoint struct {
 	Day        string `json:"day"`
 	Total      int    `json:"total"`
@@ -125,38 +125,4 @@ func (s *Store) UserGrowth(ctx context.Context, days int) ([]GrowthPoint, error)
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[GrowthPoint])
-}
-
-type DailyStats struct {
-	Day         string `json:"day"`
-	UsersTotal  int    `json:"usersTotal"`
-	ActiveUsers int    `json:"activeUsers"`
-	PeakOnline  int    `json:"peakOnline"`
-	PeakInRooms int    `json:"peakInRooms"`
-	PeakRooms   int    `json:"peakRooms"`
-}
-
-// RecordDailyStats merges today's numbers into stats_daily (peaks only grow).
-func (s *Store) RecordDailyStats(ctx context.Context, d DailyStats) error {
-	_, err := s.db.Exec(ctx, `
-		INSERT INTO stats_daily (day, users_total, active_users, peak_online, peak_in_rooms, peak_rooms)
-		VALUES ($1::date, (SELECT count(*) FROM users), $2, $3, $4, $5)
-		ON CONFLICT (day) DO UPDATE SET
-			users_total   = EXCLUDED.users_total,
-			active_users  = GREATEST(stats_daily.active_users, EXCLUDED.active_users),
-			peak_online   = GREATEST(stats_daily.peak_online, EXCLUDED.peak_online),
-			peak_in_rooms = GREATEST(stats_daily.peak_in_rooms, EXCLUDED.peak_in_rooms),
-			peak_rooms    = GREATEST(stats_daily.peak_rooms, EXCLUDED.peak_rooms)`,
-		d.Day, d.ActiveUsers, d.PeakOnline, d.PeakInRooms, d.PeakRooms)
-	return err
-}
-
-func (s *Store) DailyStatsSince(ctx context.Context, days int) ([]DailyStats, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT to_char(day, 'YYYY-MM-DD'), users_total, active_users, peak_online, peak_in_rooms, peak_rooms
-		FROM stats_daily WHERE day > current_date - $1::int ORDER BY day`, days)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[DailyStats])
 }

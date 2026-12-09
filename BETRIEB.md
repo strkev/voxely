@@ -243,24 +243,17 @@ Freigeschaltete Nutzer sehen im Konto-Menü oben rechts den Eintrag **Admin** (`
 * **Server:** CPU mit Load, Arbeitsspeicher, Swap, freier Platz auf `/`, Netzwerk ein/aus,
   dazu Arbeitsspeicher und CPU der Dienste Voxely, LiveKit und PostgreSQL. Verlauf der letzten Stunde.
 * **Konten:** Anzahl, neue (7/30 Tage), aktive (24 h/7 Tage), Größe der Datenbank,
-  Kontenzahl über die Zeit und Aktivität pro Tag
+  Kontenzahl über die Zeit (aus den Registrierungsdaten der vorhandenen Konten)
 * **Updates:** installierte und neueste Version, Update starten (siehe *Updates*)
-
-**Welche Daten wie lange bleiben:**
-
-* **Verlauf „Last hour“** (CPU, Speicher, Netzwerk, Nutzung): alle 10 Sekunden ein Messpunkt,
-  nur im Arbeitsspeicher. Älter als eine Stunde fällt heraus, ein Neustart leert ihn. Nichts davon
-  wird gespeichert.
-* **„Activity per day“:** eine Zeile pro Tag in der Tabelle `stats_daily`, nur Zahlen, keine
-  Nutzer-IDs: aktive Nutzer (wer die App an dem Tag offen hatte), höchste gleichzeitige Zahl
-  online und in Räumen, Kontenzahl am Tagesende. Alle 5 Minuten aktualisiert und dauerhaft
-  aufbewahrt. Das Panel zeigt die letzten 90 Tage.
-* **„Accounts over time“:** wird aus den Registrierungsdaten der vorhandenen Konten berechnet.
 * **Nutzerliste:** Name, registriert, zuletzt aktiv bzw. online, eingeladen von, Rechte.
   Keine IP-Adressen.
 * **Aktionen pro Nutzer** („Manage“): Daten exportieren (DSGVO Art. 15, JSON),
   Einladungsrecht geben/entziehen, überall abmelden, Konto löschen. Zum Löschen muss der
   Name eingetippt und das **eigene** Passwort eingegeben werden.
+
+Der Verlauf „Last hour“ (CPU, Speicher, Netzwerk, Nutzung) bekommt alle 10 Sekunden einen
+Messpunkt und liegt nur im Arbeitsspeicher: Älteres als eine Stunde fällt heraus, ein Neustart
+leert ihn. Gespeichert wird davon nichts.
 
 Admins können im Panel weder sich selbst noch andere Admins ändern. Admin-Rechte werden nur
 hier auf dem Server vergeben. Jede Aktion steht im Log (`journalctl -u voxely | grep "admin action"`).

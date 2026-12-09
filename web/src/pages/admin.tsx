@@ -28,7 +28,6 @@ interface Overview {
         rooms: number; openInvites: number; databaseSize: number;
     };
     growth: { day: string; total: number; registered: number }[];
-    daily: { day: string; usersTotal: number; activeUsers: number; peakOnline: number; peakInRooms: number; peakRooms: number }[];
     realtime: { onlineUsers: number; connections: number; rooms: number; inRooms: number; ringingCalls: number; activeToday: number };
     system?: System;
     history?: Sample[];
@@ -249,7 +248,6 @@ export default function AdminPage() {
     const hist = data?.history ?? [];
     const histLabels = hist.map(s => new Date(s.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     const growth = (data?.growth ?? []).slice(-range);
-    const daily = data?.daily ?? [];
     const services = sys?.services.filter(s => s.detected) ?? [];
 
     return (
@@ -379,7 +377,7 @@ export default function AdminPage() {
                         </div>
                     </Card>
 
-                    <div className="grid lg:grid-cols-2 gap-6">
+                    <div className="grid gap-6">
                         <Card title="Accounts over time" right={
                             <div className="flex gap-1">
                                 {([30, 90, 365] as const).map(d => (
@@ -394,16 +392,6 @@ export default function AdminPage() {
                                 series={[{ label: 'Accounts', color: C.primary, values: growth.map(g => g.total) }]}
                                 bars={{ label: 'Registered', color: C.blue, values: growth.map(g => g.registered) }} />
                             <p className="text-xs text-text-muted mt-3">From the registration dates of existing accounts – deleted accounts do not appear here.</p>
-                        </Card>
-                        <Card title="Activity per day">
-                            {daily.length > 0 ? (
-                                <LineChart labels={daily.map(d => d.day)} format={n => n.toFixed(0)} series={[
-                                    { label: 'Active users', color: C.primary, values: daily.map(d => d.activeUsers) },
-                                    { label: 'Peak online', color: C.blue, values: daily.map(d => d.peakOnline) },
-                                    { label: 'Peak in rooms', color: C.amber, values: daily.map(d => d.peakInRooms) },
-                                    { label: 'Accounts', color: C.green, values: daily.map(d => d.usersTotal) },
-                                ]} />
-                            ) : <p className="text-sm text-text-muted">Recorded from now on (saved every 5 minutes).</p>}
                         </Card>
                     </div>
 
