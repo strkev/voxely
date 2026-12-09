@@ -11,6 +11,7 @@
 import { createContext, type ComponentChildren, type HTMLAttributes } from 'preact';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'preact/compat';
 import {
+    ConnectionQuality,
     ConnectionState,
     LocalParticipant,
     Participant,
@@ -25,6 +26,7 @@ import {
 } from 'livekit-client';
 import type { RoomKeyManager } from './e2ee/room-keys';
 import { concreteDeviceId } from './devices';
+import { isReactionIndex } from './reactions';
 
 // ── Contexts ─────────────────────────────────────────────────────────────────
 
@@ -278,6 +280,12 @@ export function useIsSpeaking(participant?: Participant): boolean {
     return participant?.isSpeaking ?? false;
 }
 
+/** LiveKit's estimate of a participant's connection (packet loss, jitter, RTT). */
+export function useConnectionQuality(participant?: Participant): ConnectionQuality {
+    useParticipantEvents(participant, [ParticipantEvent.ConnectionQualityChanged]);
+    return participant?.connectionQuality ?? ConnectionQuality.Unknown;
+}
+
 export function useIsMuted(ref: { participant?: Participant; source: Track.Source; publication?: TrackPublication } | undefined): boolean {
     useParticipantEvents(ref?.participant, [
         ParticipantEvent.TrackMuted,
@@ -528,11 +536,18 @@ export function useDataChannel(topic: string, onMessage?: (msg: ReceivedDataMess
 
 // ── Encrypted, ephemeral chat ────────────────────────────────────────────────
 
+export interface ChatReactor {
+    identity: string;
+    name: string;
+}
+
 export interface ReceivedChatMessage {
     id: string;
     message: string;
     timestamp: number;
     from?: Participant;
+    /** Reaction index (see lib/reactions) → who reacted, in order. */
+    reactions?: Record<number, ChatReactor[]>;
 }
 
 const CHAT_TOPIC = 'voxely-chat';
@@ -548,14 +563,37 @@ class ChatLog {
         return () => this.listeners.delete(l);
     };
     get = () => this.messages;
+    private emit() {
+        this.listeners.forEach(l => l());
+    }
     push(m: ReceivedChatMessage) {
         if (this.messages.some(x => x.id === m.id)) return;
         const next = [...this.messages, m];
         this.messages = next.length > MAX_CHAT_HISTORY ? next.slice(-MAX_CHAT_HISTORY) : next;
-        this.listeners.forEach(l => l());
+        this.emit();
+    }
+    /** Adds or removes one person's reaction. Unknown messages are ignored. */
+    react(target: string, index: number, who: ChatReactor, on: boolean) {
+        const i = this.messages.findIndex(x => x.id === target);
+        if (i < 0) return;
+        const msg = this.messages[i];
+        const current = msg.reactions?.[index] ?? [];
+        const has = current.some(r => r.identity === who.identity);
+        if (has === on) return;
+        const nextList = on ? [...current, who] : current.filter(r => r.identity !== who.identity);
+        const reactions = { ...msg.reactions, [index]: nextList };
+        if (nextList.length === 0) delete reactions[index];
+        const next = [...this.messages];
+        next[i] = { ...msg, reactions };
+        this.messages = next;
+        this.emit();
     }
 }
 const chatLogs = new WeakMap<Room, ChatLog>();
+
+type ChatWire =
+    | { id?: unknown; message?: unknown; timestamp?: unknown; kind?: undefined }
+    | { kind: 'reaction'; target?: unknown; r?: unknown; on?: unknown };
 
 export function useChat() {
     const room = useRoomContext();
@@ -573,7 +611,14 @@ export function useChat() {
         useCallback(
             (msg: ReceivedDataMessage) => {
                 try {
-                    const obj = JSON.parse(dec.decode(msg.payload)) as { id?: unknown; message?: unknown; timestamp?: unknown };
+                    const obj = JSON.parse(dec.decode(msg.payload)) as ChatWire;
+                    if (obj.kind === 'reaction') {
+                        // Older clients ignore this: it has no `message`.
+                        if (!msg.from || typeof obj.target !== 'string' || obj.target.length > 64) return;
+                        if (!isReactionIndex(obj.r) || typeof obj.on !== 'boolean') return;
+                        chatLog.react(obj.target, obj.r, { identity: msg.from.identity, name: msg.from.name || msg.from.identity }, obj.on);
+                        return;
+                    }
                     if (typeof obj.id !== 'string' || typeof obj.message !== 'string' || obj.id.length > 64) return;
                     chatLog.push({
                         id: obj.id,
@@ -601,6 +646,25 @@ export function useChat() {
         [sendRaw, encd, chatLog, room],
     );
 
+    /** Toggles the local user's reaction on a chat message. */
+    const react = useCallback(
+        async (target: string, index: number) => {
+            if (!isReactionIndex(index)) return;
+            const me = room.localParticipant;
+            const msg = chatLog.get().find(m => m.id === target);
+            if (!msg) return;
+            const on = !(msg.reactions?.[index] ?? []).some(r => r.identity === me.identity);
+            chatLog.react(target, index, { identity: me.identity, name: me.name || me.identity }, on);
+            try {
+                await sendRaw(encd.encode(JSON.stringify({ kind: 'reaction', target, r: index, on })), { reliable: true });
+            } catch (e) {
+                chatLog.react(target, index, { identity: me.identity, name: me.name || me.identity }, !on);
+                throw e;
+            }
+        },
+        [sendRaw, encd, chatLog, room],
+    );
+
     const chatMessages = useSyncExternalStore(chatLog.subscribe, chatLog.get);
-    return { send, chatMessages, isSending: false };
+    return { send, react, chatMessages, isSending: false };
 }

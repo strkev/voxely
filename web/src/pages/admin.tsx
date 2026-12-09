@@ -8,6 +8,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from '@/lib/router';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/useAuthStore';
+import { passwordProof } from '@/lib/e2ee/account';
+
+/** The admin's own password, turned into what the server checks (login key). */
+async function proofOrPassword(password: string): Promise<string> {
+    const me = useAuthStore.getState().user;
+    if (!me) return password;
+    try {
+        return await passwordProof(me.name, password);
+    } catch {
+        return password;
+    }
+}
 import { getContrastColor } from '@/lib/colors';
 import { ChevronLeft, Search, ShieldCheck, Loader2, RotateCcw, Download, LogOut, Trash2, UserPlus, UserMinus, ArrowUp, Check, AlertCircle } from '@/lib/icons';
 import toast from '@/lib/toast';
@@ -84,8 +96,8 @@ const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year
 
 function Card({ title, right, children, className = '' }: { title: string; right?: preact.ComponentChildren; children: preact.ComponentChildren; className?: string }) {
     return (
-        <section className={`bg-surface border border-gray-100 rounded-2xl shadow-flat overflow-hidden ${className}`}>
-            <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between gap-3">
+        <section className={`bg-surface border border-line-subtle rounded-2xl shadow-flat overflow-hidden ${className}`}>
+            <div className="px-5 py-3.5 border-b border-line-subtle flex items-center justify-between gap-3">
                 <h2 className="text-sm font-semibold text-text-main">{title}</h2>
                 {right}
             </div>
@@ -97,7 +109,7 @@ function Card({ title, right, children, className = '' }: { title: string; right
 function Stat({ label, value, hint }: { label: string; value: preact.ComponentChildren; hint?: string }) {
     return (
         <div className="min-w-0">
-            <p className="text-[11px] font-bold text-text-muted uppercase tracking-widest truncate">{label}</p>
+            <p className="text-xs font-bold text-text-muted uppercase tracking-widest truncate">{label}</p>
             <p className="text-2xl font-semibold text-text-main mt-1 tabular-nums">{value}</p>
             {hint && <p className="text-xs text-text-muted mt-0.5 truncate">{hint}</p>}
         </div>
@@ -106,14 +118,14 @@ function Stat({ label, value, hint }: { label: string; value: preact.ComponentCh
 
 function Meter({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
     const p = max > 0 ? Math.min(100, (value / max) * 100) : 0;
-    const color = p > 90 ? 'bg-red-500' : p > 70 ? 'bg-amber-500' : 'bg-primary';
+    const color = p > 90 ? 'bg-danger-strong' : p > 70 ? 'bg-amber-500' : 'bg-primary';
     return (
         <div>
             <div className="flex justify-between text-sm mb-1.5">
                 <span className="text-text-main font-medium">{label}</span>
                 <span className="text-text-muted tabular-nums">{text}</span>
             </div>
-            <div className="h-2 rounded-full bg-gray-100 overflow-hidden">
+            <div className="h-2 rounded-full bg-surface-3 overflow-hidden">
                 <div className={`h-full rounded-full ${color} transition-all duration-500`} style={{ width: `${p}%` }} />
             </div>
         </div>
@@ -186,7 +198,7 @@ function LineChart({ series, labels, format, height = 140, bars }: {
                         style={{ background: s.color, left: `${(x(hi) / W) * 100}%`, top: `${(y(s.values[hi] as number) / H) * 100}%` }} />
                 ))}
             </div>
-            <div className="flex justify-between text-[11px] text-text-muted mt-1 tabular-nums">
+            <div className="flex justify-between text-xs text-text-muted mt-1 tabular-nums">
                 <span>{labels[0]}</span>
                 <span>max {format(maxV / 1.1)}</span>
                 <span>{labels[n - 1]}</span>
@@ -195,7 +207,7 @@ function LineChart({ series, labels, format, height = 140, bars }: {
     );
 }
 
-const C = { primary: '#FF5A5F', blue: '#3B82F6', green: '#10B981', amber: '#F59E0B', violet: '#8B5CF6' };
+const C = { primary: '#EB5D63', blue: '#3B82F6', green: '#10B981', amber: '#F59E0B', violet: '#8B5CF6' };
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
@@ -262,19 +274,19 @@ export default function AdminPage() {
                     </h1>
                 </div>
                 {data?.process && (
-                    <div className="text-right text-[11px] sm:text-xs leading-snug text-text-muted space-y-0.5 shrink-0">
+                    <div className="text-right text-xs sm:text-xs leading-snug text-text-muted space-y-0.5 shrink-0">
                         <p>Voxely <span className="text-text-main font-medium">{data.process.version}</span><span className="hidden sm:inline"> · {data.process.goVersion}</span></p>
                         <p>running for {duration((Date.now() - new Date(data.process.startedAt).getTime()) / 1000)}</p>
                         {sys?.uptime ? <p>server up {duration(sys.uptime)}</p> : null}
                         <p className="flex items-center justify-end gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${data.livekit ? 'bg-green-500' : 'bg-red-500'}`} />
+                            <span className={`w-2 h-2 rounded-full ${data.livekit ? 'bg-green-500' : 'bg-danger-strong'}`} />
                             Media server {data.livekit ? 'reachable' : 'not reachable'}
                         </p>
                     </div>
                 )}
             </div>
 
-            {error && <div className="p-3 bg-red-50 text-red-600 rounded-xl text-sm">{error}</div>}
+            {error && <div className="p-3 bg-danger-soft text-danger rounded-xl text-sm">{error}</div>}
             {!data && !error && (
                 <div className="flex justify-center py-20"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
             )}
@@ -320,11 +332,11 @@ export default function AdminPage() {
 
                         <Card title="Services">
                             {services.length > 0 ? (
-                                <div className="divide-y divide-gray-100 -my-2">
+                                <div className="divide-y divide-line-subtle -my-2">
                                     {services.map(s => (
                                         <div key={s.name} className="flex items-center justify-between py-3 text-sm">
                                             <span className="flex items-center gap-2 text-text-main font-medium">
-                                                <span className={`w-2 h-2 rounded-full ${s.running ? 'bg-green-500' : 'bg-red-500'}`} />
+                                                <span className={`w-2 h-2 rounded-full ${s.running ? 'bg-green-500' : 'bg-danger-strong'}`} />
                                                 {s.name}
                                             </span>
                                             <span className="text-text-muted tabular-nums">{bytes(s.memory)} RAM · {pct(s.cpu)} CPU</span>
@@ -382,7 +394,7 @@ export default function AdminPage() {
                             <div className="flex gap-1">
                                 {([30, 90, 365] as const).map(d => (
                                     <button key={d} onClick={() => setRange(d)}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-medium ${range === d ? 'bg-primary text-white' : 'text-text-muted hover:bg-gray-100'}`}>
+                                        className={`px-2.5 py-1 rounded-lg text-xs font-medium ${range === d ? 'bg-primary text-white' : 'text-text-muted hover:bg-surface-3'}`}>
                                         {d === 365 ? '1 y' : `${d} d`}
                                     </button>
                                 ))}
@@ -401,9 +413,9 @@ export default function AdminPage() {
                             <div className="relative">
                                 <Search className="w-4 h-4 text-text-muted absolute left-2.5 top-1/2 -translate-y-1/2" />
                                 <input value={query} onInput={e => setQuery((e.target as HTMLInputElement).value)} placeholder="Search"
-                                    className="pl-8 pr-3 py-1.5 text-sm rounded-xl border border-gray-200 bg-surface text-text-main w-40 sm:w-56 focus:outline-none focus:border-primary" />
+                                    className="pl-8 pr-3 py-1.5 text-sm rounded-xl border border-line bg-surface text-text-main w-40 sm:w-56 focus:outline-none focus:border-primary" />
                             </div>
-                            <button onClick={loadUsers} title="Reload" className="p-1.5 rounded-lg text-text-muted hover:bg-gray-100"><RotateCcw className="w-4 h-4" /></button>
+                            <button onClick={loadUsers} title="Reload" className="p-1.5 rounded-lg text-text-muted hover:bg-surface-3"><RotateCcw className="w-4 h-4" /></button>
                         </div>
                     }>
                         {!users ? (
@@ -412,7 +424,7 @@ export default function AdminPage() {
                             <div className="overflow-x-auto -mx-5 -my-5">
                                 <table className="w-full text-sm">
                                     <thead>
-                                        <tr className="text-left text-[11px] font-bold text-text-muted uppercase tracking-widest border-b border-gray-100">
+                                        <tr className="text-left text-xs font-bold text-text-muted uppercase tracking-widest border-b border-line-subtle">
                                             <th className="px-5 py-3">Name</th>
                                             <th className="px-3 py-3">Registered</th>
                                             <th className="px-3 py-3">Last active</th>
@@ -421,13 +433,13 @@ export default function AdminPage() {
                                             <th className="px-5 py-3 text-right">Actions</th>
                                         </tr>
                                     </thead>
-                                    <tbody className="divide-y divide-gray-100">
+                                    <tbody className="divide-y divide-line-subtle">
                                         {filtered.map(u => (
                                             <tr key={u.id} className="text-text-main">
                                                 <td className="px-5 py-2.5">
                                                     <div className="flex items-center gap-2.5 min-w-0">
                                                         <span className="relative shrink-0">
-                                                            <span className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold"
+                                                            <span className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold"
                                                                 style={{ background: u.avatarColor, color: getContrastColor(u.avatarColor) }}>
                                                                 {u.name.slice(0, 2).toUpperCase()}
                                                             </span>
@@ -437,11 +449,11 @@ export default function AdminPage() {
                                                     </div>
                                                 </td>
                                                 <td className="px-3 py-2.5 text-text-muted whitespace-nowrap">{date(u.createdAt)}</td>
-                                                <td className="px-3 py-2.5 text-text-muted whitespace-nowrap">{u.online ? <span className="text-green-600">online</span> : ago(u.lastActiveAt)}</td>
+                                                <td className="px-3 py-2.5 text-text-muted whitespace-nowrap">{u.online ? <span className="text-success">online</span> : ago(u.lastActiveAt)}</td>
                                                 <td className="px-3 py-2.5 text-text-muted">{u.invitedBy ?? '–'}</td>
                                                 <td className="px-3 py-2.5 whitespace-nowrap">
-                                                    {u.isAdmin && <span className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold bg-primary/10 text-primary mr-1">admin</span>}
-                                                    {u.canInvite && <span className="inline-block px-2 py-0.5 rounded-md text-[11px] font-semibold bg-gray-100 text-text-muted">invites</span>}
+                                                    {u.isAdmin && <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold bg-primary/10 text-primary mr-1">admin</span>}
+                                                    {u.canInvite && <span className="inline-block px-2 py-0.5 rounded-md text-xs font-semibold bg-surface-3 text-text-muted">invites</span>}
                                                 </td>
                                                 <td className="px-5 py-2.5 text-right">
                                                     {u.id === user.id || u.isAdmin ? (
@@ -536,15 +548,15 @@ function UserActions({ user, onChanged, onDelete }: { user: AdminUser; onChanged
         onChanged();
     });
 
-    const item = 'w-full text-left px-4 py-2.5 text-sm flex items-center gap-2.5 text-text-main hover:bg-gray-50 transition-colors disabled:opacity-50';
+    const item = 'w-full text-left px-4 py-2.5 text-sm flex items-center gap-2.5 text-text-main hover:bg-surface-2 transition-colors disabled:opacity-50';
     return (
         <div ref={ref} className="relative inline-block text-left">
             <button ref={btn} onClick={toggle} disabled={busy}
-                className="px-3 py-1 rounded-lg text-xs font-medium border border-gray-200 text-text-main hover:bg-gray-50">
+                className="px-3 py-1 rounded-lg text-xs font-medium border border-line text-text-main hover:bg-surface-2">
                 {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Manage'}
             </button>
             {open && (
-                <div className="fixed w-60 z-[1000] bg-surface border border-gray-100 rounded-xl shadow-xl overflow-hidden py-1" style={pos}>
+                <div className="fixed w-60 z-[1000] bg-surface border border-line-subtle rounded-xl shadow-xl overflow-hidden py-1" style={pos}>
                     <button className={item} onClick={exportData}><Download className="w-4 h-4 text-text-muted" /> Export data (JSON)</button>
                     <button className={item} onClick={toggleInvites}>
                         {user.canInvite
@@ -556,8 +568,8 @@ function UserActions({ user, onChanged, onDelete }: { user: AdminUser; onChanged
                     ) : (
                         <button className={item} onClick={() => setConfirmLogout(true)}><LogOut className="w-4 h-4 text-text-muted" /> Sign out everywhere</button>
                     )}
-                    <div className="my-1 h-px bg-gray-100" />
-                    <button className={`${item} text-red-600`} onClick={() => { setOpen(false); onDelete(); }}><Trash2 className="w-4 h-4" /> Delete account…</button>
+                    <div className="my-1 h-px bg-surface-3" />
+                    <button className={`${item} text-danger`} onClick={() => { setOpen(false); onDelete(); }}><Trash2 className="w-4 h-4" /> Delete account…</button>
                 </div>
             )}
         </div>
@@ -576,7 +588,7 @@ function DeleteUserModal({ user, onClose, onDeleted }: { user: AdminUser; onClos
         if (!ready) return;
         setBusy(true);
         setError(null);
-        const r = await api(`/api/admin/users/${user.id}`, { method: 'DELETE', body: { password } });
+        const r = await api(`/api/admin/users/${user.id}`, { method: 'DELETE', body: { password: await proofOrPassword(password) } });
         setBusy(false);
         if (!r.ok) { setError(r.data.error ?? 'Could not delete'); return; }
         toast.success(`Account ${user.name} deleted`);
@@ -585,30 +597,30 @@ function DeleteUserModal({ user, onClose, onDeleted }: { user: AdminUser; onClos
 
     return (
         <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-            <form onSubmit={submit} className="bg-surface rounded-3xl shadow-2xl border border-gray-100 max-w-sm w-full p-7 space-y-4">
-                <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-red-50 mx-auto">
-                    <Trash2 className="w-7 h-7 text-red-500" />
+            <form onSubmit={submit} className="bg-surface rounded-3xl shadow-2xl border border-line-subtle max-w-sm w-full p-7 space-y-4">
+                <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-danger-soft mx-auto">
+                    <Trash2 className="w-7 h-7 text-danger" />
                 </div>
                 <h2 className="text-xl font-bold text-text-main text-center">Delete {user.name}?</h2>
                 <p className="text-sm text-text-muted text-center leading-relaxed">
                     The account, its friendships, requests, devices and room access are deleted permanently. This <strong>cannot be undone</strong>.
                     Export the data first if the user asked for it.
                 </p>
-                {error && <div className="p-3 bg-red-50 text-red-600 rounded-xl text-sm text-center">{error}</div>}
+                {error && <div className="p-3 bg-danger-soft text-danger rounded-xl text-sm text-center">{error}</div>}
                 <label className="block text-xs text-text-muted">
                     Type <strong className="text-text-main">{user.name}</strong> to confirm
                     <input value={name} onInput={e => setName((e.target as HTMLInputElement).value)} autoFocus
-                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-surface text-text-main text-sm focus:outline-none focus:border-red-400" />
+                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-line bg-surface text-text-main text-sm focus:outline-none focus:border-red-400" />
                 </label>
                 <label className="block text-xs text-text-muted">
                     Your password
                     <input type="password" autoComplete="current-password" value={password} onInput={e => setPassword((e.target as HTMLInputElement).value)}
-                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-surface text-text-main text-sm focus:outline-none focus:border-red-400" />
+                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-line bg-surface text-text-main text-sm focus:outline-none focus:border-red-400" />
                 </label>
                 <div className="flex gap-2 pt-1">
-                    <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-text-main hover:bg-gray-50">Cancel</button>
+                    <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-line text-sm font-medium text-text-main hover:bg-surface-2">Cancel</button>
                     <button type="submit" disabled={!ready || busy}
-                        className="flex-1 py-2.5 rounded-xl bg-red-500 text-white text-sm font-semibold hover:bg-red-600 disabled:opacity-40 flex items-center justify-center gap-2">
+                        className="flex-1 py-2.5 rounded-xl bg-danger-strong text-white text-sm font-semibold hover:bg-danger-strong-hover disabled:opacity-40 flex items-center justify-center gap-2">
                         {busy && <Loader2 className="w-4 h-4 animate-spin" />} Delete
                     </button>
                 </div>
@@ -668,7 +680,7 @@ function UpdateCard() {
     return (
         <Card title="Updates" right={
             <button onClick={check} disabled={checking || !!busy}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium border border-gray-200 text-text-main hover:bg-gray-50 disabled:opacity-50">
+                className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium border border-line text-text-main hover:bg-surface-2 disabled:opacity-50">
                 {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />} Check now
             </button>
         }>
@@ -683,7 +695,7 @@ function UpdateCard() {
                         </>}
                     </p>
                     <p className="text-xs text-text-muted">
-                        {info.error ? <span className="text-red-500">Last check failed: {info.error}</span>
+                        {info.error ? <span className="text-danger">Last check failed: {info.error}</span>
                             : info.checkedAt ? `Checked ${ago(info.checkedAt)}${info.publishedAt ? ` · released ${date(info.publishedAt)}` : ''}` : 'Not checked yet'}
                     </p>
                 </div>
@@ -702,14 +714,14 @@ function UpdateCard() {
                 )}
                 {!info.available && info.latest && !info.error && !busy && (
                     /^v\d+\.\d+\.\d+$/.test(info.current)
-                        ? <span className="flex items-center gap-1.5 text-sm text-green-600"><Check className="w-4 h-4" /> Up to date</span>
+                        ? <span className="flex items-center gap-1.5 text-sm text-success"><Check className="w-4 h-4" /> Up to date</span>
                         : <span className="text-xs text-text-muted">Development build – no updates offered</span>
                 )}
             </div>
 
             {(showStatus || unreachable) && (
                 <div className={`mt-4 p-3 rounded-xl text-sm flex items-start gap-2 ${
-                    st?.state === 'failed' ? 'bg-red-50 text-red-600' : st?.state === 'done' && !unreachable ? 'bg-green-50 text-green-700' : 'bg-gray-50 text-text-main'
+                    st?.state === 'failed' ? 'bg-danger-soft text-danger' : st?.state === 'done' && !unreachable ? 'bg-success-soft text-success' : 'bg-surface-2 text-text-main'
                 }`}>
                     {unreachable || busy ? <Loader2 className="w-4 h-4 animate-spin shrink-0 mt-0.5" />
                         : st?.state === 'failed' ? <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" /> : <Check className="w-4 h-4 shrink-0 mt-0.5" />}
@@ -748,7 +760,7 @@ function UpdateConfirmModal({ version, current, onClose, onStarted }: { version:
         if (!password) return;
         setBusy(true);
         setError(null);
-        const r = await api<UpdateInfo>('/api/admin/update', { method: 'POST', body: { version, password } });
+        const r = await api<UpdateInfo>('/api/admin/update', { method: 'POST', body: { version, password: await proofOrPassword(password) } });
         setBusy(false);
         if (!r.ok) { setError(r.data.error ?? 'Could not start the update'); return; }
         onStarted(r.data);
@@ -756,7 +768,7 @@ function UpdateConfirmModal({ version, current, onClose, onStarted }: { version:
 
     return (
         <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-            <form onSubmit={submit} className="bg-surface rounded-3xl shadow-2xl border border-gray-100 max-w-sm w-full p-7 space-y-4">
+            <form onSubmit={submit} className="bg-surface rounded-3xl shadow-2xl border border-line-subtle max-w-sm w-full p-7 space-y-4">
                 <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 mx-auto">
                     <ArrowUp className="w-7 h-7 text-primary" />
                 </div>
@@ -765,14 +777,14 @@ function UpdateConfirmModal({ version, current, onClose, onStarted }: { version:
                     The server downloads {version} from GitHub, checks it and restarts Voxely ({current} → {version}).
                     Running calls drop for a few seconds. If the new version does not start, {current} is restored automatically.
                 </p>
-                {error && <div className="p-3 bg-red-50 text-red-600 rounded-xl text-sm text-center">{error}</div>}
+                {error && <div className="p-3 bg-danger-soft text-danger rounded-xl text-sm text-center">{error}</div>}
                 <label className="block text-xs text-text-muted">
                     Your password
                     <input type="password" autoComplete="current-password" autoFocus value={password} onInput={e => setPassword((e.target as HTMLInputElement).value)}
-                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-gray-200 bg-surface text-text-main text-sm focus:outline-none focus:border-primary" />
+                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-line bg-surface text-text-main text-sm focus:outline-none focus:border-primary" />
                 </label>
                 <div className="flex gap-2 pt-1">
-                    <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-gray-200 text-sm font-medium text-text-main hover:bg-gray-50">Cancel</button>
+                    <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-line text-sm font-medium text-text-main hover:bg-surface-2">Cancel</button>
                     <button type="submit" disabled={!password || busy}
                         className="flex-1 py-2.5 rounded-xl bg-primary text-white text-sm font-semibold hover:opacity-90 disabled:opacity-40 flex items-center justify-center gap-2">
                         {busy && <Loader2 className="w-4 h-4 animate-spin" />} Update

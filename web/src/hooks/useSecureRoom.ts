@@ -5,8 +5,9 @@ import { realtime } from '@/lib/realtime';
 import { getIdentity } from '@/lib/e2ee/identity';
 import { RoomKeyManager, type MemberInfo } from '@/lib/e2ee/room-keys';
 import { useUIStore } from '@/store/useUIStore';
+import { toast } from '@/lib/toast';
 
-export type RoomError = 'not_found' | 'forbidden' | 'unsupported' | 'connection';
+export type RoomError = 'not_found' | 'forbidden' | 'unsupported' | 'connection' | 'removed';
 
 export interface SecureRoomState {
     keyManager: RoomKeyManager | null;
@@ -64,6 +65,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
                 return;
             }
             setRoomName(info.data.room.name);
+            useUIStore.getState().setRoomKind(info.data.room.kind);
 
             const identity = await getIdentity();
             if (cancelled) return;
@@ -85,6 +87,13 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
             on('room:member-left', (d: { connId: string }) => km?.handleMemberLeft(d.connId));
             on('e2ee:key', (d: { from: string; keyIndex: number; payload: string }) => km?.handleKey(d.from, d.keyIndex, d.payload));
             on('e2ee:key-requested', (d: { from: string }) => km?.handleKeyRequested(d.from));
+            // Removed from the group (or the group was deleted) while inside.
+            on('room:removed', (d: { roomId: string }) => {
+                if (d.roomId !== roomId) return;
+                toast('You are no longer a member of this group', { duration: 5000 });
+                setError('removed');
+                void lkRoom?.disconnect();
+            });
             on('room:error', (d: { roomId: string; code: string }) => {
                 if (d.roomId !== roomId) return;
                 setError(d.code === 'not_found' ? 'not_found' : d.code === 'forbidden' ? 'forbidden' : 'connection');
@@ -120,6 +129,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
             worker?.terminate();
             setKeyManager(null);
             setRoom(undefined);
+            useUIStore.getState().setRoomKind('room');
         };
     }, [roomId, enabled, attempt]);
 

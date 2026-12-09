@@ -147,11 +147,11 @@ export function ChatInput({
     return (
         <div className={`
             shrink-0 border-t px-3 py-3
-            ${isDark ? 'bg-[#121212] border-white/5' : 'bg-white border-gray-200'}
+            bg-surface border-line-subtle
         `}>
             <div className={`
                 relative flex items-center gap-2 rounded-2xl border px-3 py-2 min-h-[40px] focus-within:border-primary/50 transition-colors
-                ${isDark ? 'bg-[#1E1E1E] border-white/10' : 'bg-[#F7F7F7] border-gray-200'}
+                bg-background border-line
             `}>
 
                 {/* Hidden file input */}
@@ -171,7 +171,7 @@ export function ChatInput({
                         title={`Attach file (max ${Math.round(maxFileSize / (1024 * 1024))} MB)`}
                         className="
                             shrink-0 w-8 h-8 flex items-center justify-center rounded-xl
-                            text-text-muted hover:text-primary dark:hover:text-primary
+                            text-text-muted hover:text-primary
                             disabled:opacity-30 disabled:cursor-not-allowed
                             transition-all duration-150
                         "
@@ -213,13 +213,13 @@ export function ChatInput({
             </div>
             {/* Character counter — only show when nearing limit */}
             {remaining <= 100 && (
-                <p className={`text-right text-[10px] mt-1 pr-1 ${remaining <= 20 ? 'text-primary' : 'text-text-muted'}`}>
+                <p className={`text-right text-xs mt-1 pr-1 ${remaining <= 20 ? 'text-primary' : 'text-text-muted'}`}>
                     {remaining} remaining
                 </p>
             )}
             {/* File size hint */}
             {onSendFile && (
-                <p className="text-[10px] text-text-muted dark:text-gray-500 mt-1 px-1 flex items-center gap-1">
+                <p className="text-xs text-text-muted mt-1 px-1 flex items-center gap-1">
                     Files up to {Math.round(maxFileSize / (1024 * 1024))} MB
                 </p>
             )}

@@ -37,7 +37,7 @@ export const SettingsSlider: React.FC<SettingsSliderProps> = ({
             />
             {RightIcon && <RightIcon className="w-4 h-4 text-text-muted shrink-0" />}
             {label && (
-                <span className="text-[11px] font-mono font-bold text-primary bg-primary/5 px-2 py-0.5 rounded-lg shrink-0">
+                <span className="text-xs font-mono font-bold text-primary bg-primary/5 px-2 py-0.5 rounded-lg shrink-0">
                     {label}
                 </span>
             )}

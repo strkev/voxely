@@ -64,7 +64,7 @@ export function Header() {
 
     return (
         <>
-            <header className="w-full h-16 border-b border-gray-100 bg-[var(--color-surface)] flex items-center justify-between px-3 sm:px-4 z-[60] sticky top-0 shadow-sm">
+            <header className="w-full h-16 border-b border-line-subtle bg-[var(--color-surface)] flex items-center justify-between px-3 sm:px-4 z-[60] sticky top-0 shadow-sm">
                 {isInRoom ? (
                     <button
                         onClick={() => navigateOrGuard(user ? '/dashboard' : '/')}
@@ -86,7 +86,7 @@ export function Header() {
                             {/* Avatar trigger button */}
                             <button
                                 onClick={() => setOpen(prev => !prev)}
-                                className="flex items-center gap-2.5 px-3 py-1.5 rounded-full border border-gray-200 bg-surface hover:bg-gray-50 transition-colors shadow-sm group"
+                                className="flex items-center gap-2.5 px-3 py-1.5 rounded-full border border-line bg-surface hover:bg-surface-2 transition-colors shadow-sm group"
                                 aria-haspopup="true"
                                 aria-expanded={open}
                                 data-tutorial="user-dropdown"
@@ -102,7 +102,7 @@ export function Header() {
                                         {initials}
                                     </div>
                                     <span
-                                        className={`friends-sidebar__status-dot ${myStatus === 'online' ? 'friends-sidebar__status-dot--online' : myStatus === 'away' ? 'friends-sidebar__status-dot--away' : 'friends-sidebar__status-dot--invisible'} group-hover:border-gray-50`}
+                                        className={`friends-sidebar__status-dot ${myStatus === 'online' ? 'friends-sidebar__status-dot--online' : myStatus === 'away' ? 'friends-sidebar__status-dot--away' : 'friends-sidebar__status-dot--invisible'} group-hover:border-line-subtle`}
                                         style={{
                                             position: 'absolute',
                                             bottom: 0,
@@ -123,12 +123,12 @@ export function Header() {
 
                             {/* Dropdown menu */}
                             {open && (
-                                <div className="absolute right-0 top-full mt-2 w-56 bg-surface border border-gray-100 rounded-2xl shadow-lg overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
+                                <div className="absolute right-0 top-full mt-2 w-64 bg-raised border border-line-subtle rounded-2xl shadow-lg overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
 
 
                                     {/* Status selector – compact segmented control */}
-                                    <div className="border-b border-gray-100 px-3 py-2.5">
-                                        <div className="flex items-center bg-gray-100 rounded-lg p-0.5 overflow-hidden">
+                                    <div className="border-b border-line-subtle px-3 py-2.5">
+                                        <div className="flex items-center bg-surface-3 rounded-lg p-0.5 overflow-hidden">
                                             {[
                                                 { value: 'online' as UserStatus, label: 'Online', color: '#22c55e' },
                                                 { value: 'away' as UserStatus, label: 'Away', color: '#f59e0b' },
@@ -137,7 +137,7 @@ export function Header() {
                                                 <button
                                                     key={option.value}
                                                     onClick={() => setStatus(option.value)}
-                                                    className={`flex items-center justify-center gap-1.5 w-0 flex-1 px-1 py-1.5 rounded-md text-[0.64rem] font-medium transition-all duration-150 ${myStatus === option.value
+                                                    className={`flex items-center justify-center gap-1.5 w-0 flex-1 px-1 py-1.5 rounded-md text-xs font-medium transition-all duration-150 ${myStatus === option.value
                                                         ? 'bg-surface text-text-main shadow-sm'
                                                         : 'text-text-muted hover:text-text-main hover:bg-black/5'
                                                         }`}
@@ -156,7 +156,7 @@ export function Header() {
                                     <div className="py-1.5">
                                         <button
                                             onClick={() => { setOpen(false); navigateOrGuard('/dashboard'); }}
-                                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-gray-50 transition-colors"
+                                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-surface-2 transition-colors"
                                         >
                                             <LayoutDashboard className="w-4 h-4 text-text-muted" />
                                             Dashboard
@@ -165,7 +165,7 @@ export function Header() {
                                         {isAdmin && (
                                             <button
                                                 onClick={() => { setOpen(false); navigateOrGuard('/admin'); }}
-                                                className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-gray-50 transition-colors"
+                                                className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-surface-2 transition-colors"
                                             >
                                                 <ShieldCheck className="w-4 h-4 text-text-muted" />
                                                 Admin
@@ -174,7 +174,7 @@ export function Header() {
 
                                         <button
                                             onClick={() => { setOpen(false); setShowSettings(true); }}
-                                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-gray-50 transition-colors"
+                                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-surface-2 transition-colors"
                                         >
                                             <Settings className="w-4 h-4 text-text-muted" />
                                             Settings
@@ -182,12 +182,12 @@ export function Header() {
 
                                         <button
                                             onClick={() => { setOpen(false); setShowFriendsModal(true); }}
-                                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-gray-50 transition-colors"
+                                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-surface-2 transition-colors"
                                         >
                                             <Users className="w-4 h-4 text-text-muted" />
                                             Add Friends
                                             {incomingRequests.length > 0 && (
-                                                <span className="ml-auto min-w-[18px] h-[18px] rounded-full bg-primary text-white text-[0.6rem] font-bold flex items-center justify-center px-1">
+                                                <span className="ml-auto min-w-[18px] h-[18px] rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center px-1">
                                                     {incomingRequests.length}
                                                 </span>
                                             )}
@@ -195,10 +195,10 @@ export function Header() {
                                     </div>
 
                                     {/* Sign out section */}
-                                    <div className="border-t border-gray-100 mt-1.5">
+                                    <div className="border-t border-line-subtle mt-1.5">
                                         <button
                                             onClick={() => { setOpen(false); logout(); router.push('/'); }}
-                                            className="flex items-center gap-3 w-full px-4 py-3 text-sm text-primary hover:bg-red-50 transition-colors"
+                                            className="flex items-center gap-3 w-full px-4 py-3 text-sm text-primary hover:bg-danger-soft transition-colors"
                                         >
                                             <LogOut className="w-4 h-4" />
                                             Sign out
@@ -211,13 +211,13 @@ export function Header() {
                         <div className="flex items-center gap-1.5 sm:gap-2">
                             <Link
                                 href="/login"
-                                className="px-3 sm:px-4 py-1.5 rounded-full text-sm font-medium text-text-main hover:bg-gray-100 transition-colors"
+                                className="px-3 sm:px-4 py-1.5 rounded-full text-sm font-medium text-text-main hover:bg-surface-3 transition-colors"
                             >
                                 Log in
                             </Link>
                             <Link
                                 href="/register"
-                                className="px-3 sm:px-4 py-1.5 rounded-full text-sm font-medium bg-primary text-white hover:bg-[#E0484D] transition-colors shadow-sm"
+                                className="px-3 sm:px-4 py-1.5 rounded-full text-sm font-medium bg-primary text-white hover:bg-primary-hover transition-colors shadow-sm"
                             >
                                 Sign up
                             </Link>

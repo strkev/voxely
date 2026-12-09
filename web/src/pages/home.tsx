@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from '@/lib/router';
 import { useAuthStore } from "@/store/useAuthStore";
-import { Video, Mic, Users, LogIn, UserPlus } from '@/lib/icons';
+import { ShieldCheck, Server, Smartphone, LogIn, UserPlus } from '@/lib/icons';
 
 import Image from '@/lib/img';
 
@@ -35,8 +35,8 @@ export default function Home() {
       <div className="max-w-2xl w-full text-center flex flex-col items-center gap-6 sm:gap-8">
         {/* Badge */}
         <span className="inline-flex items-center gap-1.5 bg-primary/8 border border-primary/15 text-primary text-xs font-semibold px-3 py-1 rounded-full">
-          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-          Real-time Voice &amp; Video
+          <ShieldCheck className="w-3.5 h-3.5" />
+          End-to-end encrypted
         </span>
 
         <div className="flex items-center gap-3 sm:gap-6 justify-center">
@@ -47,22 +47,22 @@ export default function Home() {
         </div>
 
         <p className="text-base sm:text-lg text-text-muted leading-relaxed max-w-lg">
-          Secure real-time communication, minimally designed. Create
-          rooms, invite friends and communicate — without distractions.
+          Voice, video, screen sharing and chat with your friends —
+          end-to-end encrypted, even in groups. Nothing is stored, nobody listens in.
         </p>
 
         {/* CTAs */}
         <div className="flex flex-col sm:flex-row gap-3 mt-2 w-full sm:max-w-sm">
           <button
             onClick={() => router.push("/register")}
-            className="sm:flex-1 flex items-center justify-center gap-2 h-14 rounded-xl bg-primary text-white font-semibold text-base hover:bg-[#E0484D] transition-colors shadow-active-speaker"
+            className="sm:flex-1 flex items-center justify-center gap-2 h-14 rounded-xl bg-primary text-white font-semibold text-base hover:bg-primary-hover transition-colors shadow-active-speaker"
           >
             <UserPlus className="w-4 h-4" />
             Create Account
           </button>
           <button
             onClick={() => router.push("/login")}
-            className="sm:flex-1 flex items-center justify-center gap-2 h-14 rounded-xl bg-surface border border-gray-200 text-text-main font-semibold text-base hover:bg-gray-50 transition-colors shadow-flat"
+            className="sm:flex-1 flex items-center justify-center gap-2 h-14 rounded-xl bg-surface border border-line text-text-main font-semibold text-base hover:bg-surface-2 transition-colors shadow-flat"
           >
             <LogIn className="w-4 h-4" />
             Sign In
@@ -70,28 +70,28 @@ export default function Home() {
         </div>
       </div>
 
-      {/* Feature cards */}
-      <div className="mt-12 sm:mt-20 grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 max-w-2xl w-full">
+      {/* Feature cards: what sets Voxely apart */}
+      <div className="mt-12 sm:mt-20 grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 max-w-3xl w-full">
         {[
           {
-            icon: <Video className="w-5 h-5 text-primary" />,
-            title: "HD Video",
-            desc: "Crystal-clear video powered by WebRTC technology",
+            icon: <ShieldCheck className="w-5 h-5 text-primary" />,
+            title: "Encrypted for everyone",
+            desc: "Audio, video, screen and files are encrypted in your browser, also in group calls. The server never sees a key.",
           },
           {
-            icon: <Mic className="w-5 h-5 text-primary" />,
-            title: "Active Speaker",
-            desc: "Automatic detection of who is currently speaking",
+            icon: <Server className="w-5 h-5 text-primary" />,
+            title: "Your own server",
+            desc: "One self-hosted program, no trackers and no third-party services in between.",
           },
           {
-            icon: <Users className="w-5 h-5 text-primary" />,
-            title: "Rooms",
-            desc: "Create rooms and share the link with your contacts",
+            icon: <Smartphone className="w-5 h-5 text-primary" />,
+            title: "Install it like an app",
+            desc: "Add Voxely to your home screen or desktop and get calls as push notifications.",
           },
         ].map(({ icon, title, desc }) => (
           <div
             key={title}
-            className="bg-surface border border-gray-100 rounded-2xl p-6 shadow-flat flex flex-col gap-3 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-default"
+            className="bg-surface border border-line-subtle rounded-2xl p-6 shadow-flat flex flex-col gap-3 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md cursor-default"
           >
             <div className="w-9 h-9 rounded-xl bg-primary/8 flex items-center justify-center">
               {icon}

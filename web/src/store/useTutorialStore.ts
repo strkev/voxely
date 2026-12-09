@@ -31,14 +31,20 @@ const DASHBOARD_STEPS: TutorialStep[] = [
         state: 'happy'
     },
     {
+        targetSelector: '[data-tutorial="groups-section"]',
+        title: "Groups",
+        message: "A fixed room for the same people. Only members get in, and you see who's inside.",
+        state: 'friends'
+    },
+    {
         targetSelector: '[data-tutorial="create-room"]',
-        title: "Create Space",
+        title: "Create Room",
         message: "Start your own private, encrypted conversation here.",
         state: 'typing'
     },
     {
         targetSelector: '[data-tutorial="join-room-section"]',
-        title: "Join Space",
+        title: "Join Room",
         message: "Have a code? Enter it here to join a room instantly.",
         state: 'locking'
     },

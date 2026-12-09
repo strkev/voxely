@@ -88,7 +88,7 @@ export function InvitesSection() {
                 type="button"
                 onClick={create}
                 disabled={busy || openCount >= (data.maxOpen ?? 5)}
-                className="w-full h-12 rounded-2xl bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-[#E0484D] active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
+                className="w-full h-12 rounded-2xl bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-primary-hover active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
             >
                 {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <UserPlus className="w-5 h-5" />}
                 {openCount >= (data.maxOpen ?? 5) ? `Maximum of ${data.maxOpen} open codes reached` : 'Create invite code'}
@@ -98,26 +98,26 @@ export function InvitesSection() {
                     {invites.slice(0, 20).map(inv => {
                         const st = status(inv);
                         return (
-                            <li key={inv.code} className={`flex items-center gap-3 p-3 rounded-2xl border border-gray-100 bg-gray-50 ${st.open ? '' : 'opacity-60'}`}>
+                            <li key={inv.code} className={`flex items-center gap-3 p-3 rounded-2xl border border-line-subtle bg-surface-2 ${st.open ? '' : 'opacity-60'}`}>
                                 <div className="min-w-0 flex-1">
                                     <p className="text-sm font-mono font-bold tracking-wider">{inv.code}</p>
-                                    <p className="text-[11px] text-text-muted truncate">{st.label}</p>
+                                    <p className="text-xs text-text-muted truncate">{st.label}</p>
                                 </div>
                                 {st.open && (
                                     <>
                                         <button
                                             type="button"
                                             onClick={() => copy(inv)}
-                                            className="h-9 px-3 rounded-xl text-xs font-bold border border-gray-200 bg-white hover:border-primary flex items-center gap-1.5"
+                                            className="h-9 px-3 rounded-xl text-xs font-bold border border-line bg-surface hover:border-primary flex items-center gap-1.5"
                                             aria-label={`Copy invite link ${inv.code}`}
                                         >
-                                            {copied === inv.code ? <Check className="w-4 h-4 text-green-600" /> : <Link2 className="w-4 h-4" />}
+                                            {copied === inv.code ? <Check className="w-4 h-4 text-success" /> : <Link2 className="w-4 h-4" />}
                                             {copied === inv.code ? 'Copied' : 'Copy link'}
                                         </button>
                                         <button
                                             type="button"
                                             onClick={() => revoke(inv.code)}
-                                            className="h-9 w-9 rounded-xl border border-red-100 bg-white text-red-600 hover:border-red-500 flex items-center justify-center"
+                                            className="h-9 w-9 rounded-xl border border-danger-line bg-surface text-danger hover:border-danger flex items-center justify-center"
                                             aria-label={`Revoke ${inv.code}`}
                                             title="Revoke"
                                         >
@@ -130,7 +130,7 @@ export function InvitesSection() {
                     })}
                 </ul>
             )}
-            {error && <div className="p-3 bg-red-50 text-red-600 rounded-2xl text-xs text-center">{error}</div>}
+            {error && <div className="p-3 bg-danger-soft text-danger rounded-2xl text-xs text-center">{error}</div>}
         </div>
     );
 }

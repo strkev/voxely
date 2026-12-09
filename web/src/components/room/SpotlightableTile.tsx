@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
+import { ConnectionQualityBars } from './ConnectionQuality';
 import {
     ParticipantTile,
     useIsSpeaking,
@@ -172,7 +173,7 @@ export function SpotlightableTile({
 
                             <button
                                 onClick={(e) => { e.stopPropagation(); toggleHiddenTrack(volumeKey, false); }}
-                                className="shrink-0 flex items-center gap-2 bg-white/90 hover:bg-white border border-[rgba(220,220,220,0.85)] hover:border-primary/40 text-text-main hover:text-primary rounded-2xl px-6 py-2.5 text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm pointer-events-auto"
+                                className="shrink-0 flex items-center gap-2 bg-glass hover:bg-surface border border-glass-line hover:border-primary/40 text-text-main hover:text-primary rounded-2xl px-6 py-2.5 text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm pointer-events-auto"
                             >
                                 <Play className="w-4 h-4 fill-current" />
                                 <span>Zuschauen</span>
@@ -188,15 +189,16 @@ export function SpotlightableTile({
                     {trackRef && <ParticipantTile trackRef={trackRef} />}
 
                     {/* Custom Participant Name & Status Badge */}
-                    <div className={`absolute bottom-1.5 left-1.5 z-20 flex items-center gap-2 backdrop-blur-md px-2 py-1 rounded-md border pointer-events-none ${isDark ? 'bg-black/55 border-white/5' : 'bg-white/80 border-black/5 shadow-sm'}`}>
+                    <div className={`absolute bottom-1.5 left-1.5 z-20 flex items-center gap-2 backdrop-blur-md px-2 py-1 rounded-md border pointer-events-none ${isDark ? 'bg-black/55 border-white/5' : 'bg-glass border-black/5 shadow-sm'}`}>
                         {!isScreenShare && (
                             <div className={`p-0.5 rounded-sm flex items-center justify-center ${isMicMuted ? 'text-primary' : 'text-green-500'}`}>
                                 {isMicMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
                             </div>
                         )}
-                        <span className={`text-[16px] font-semibold truncate max-w-[250px] ${isDark ? 'text-white/90' : 'text-text-main'}`}>
+                        <span className={`text-base font-semibold truncate max-w-[250px] ${isDark ? 'text-white/90' : 'text-text-main'}`}>
                             {participantName}{isScreenShare ? ' screen share' : ''}
                         </span>
+                        {!isScreenShare && <ConnectionQualityBars participant={trackRef?.participant} />}
                     </div>
                 </div>
             )}
@@ -230,7 +232,7 @@ export function SpotlightableTile({
                         <button
                             onClick={(e) => { e.stopPropagation(); toggleHiddenTrack(volumeKey, true); }}
                             title="Stop Watching"
-                            className={`p-1.5 rounded-lg text-white/70 hover:bg-red-500/20 hover:text-red-400 transition-all duration-150`}
+                            className={`p-1.5 rounded-lg text-white/70 hover:bg-danger-strong/20 hover:text-red-400 transition-all duration-150`}
                         >
                             <EyeOff className="w-4 h-4" />
                         </button>

@@ -46,7 +46,7 @@ export function NotificationsSection() {
                 />
             </div>
             {state && HINTS[state] && <p className="text-xs text-text-muted px-1 leading-relaxed">{HINTS[state]}</p>}
-            {error && <div className="p-3 bg-red-50 text-red-600 rounded-2xl text-xs text-center">{error}</div>}
+            {error && <div className="p-3 bg-danger-soft text-danger rounded-2xl text-xs text-center">{error}</div>}
         </div>
     );
 }

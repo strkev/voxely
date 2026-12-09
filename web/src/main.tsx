@@ -19,7 +19,6 @@ import RegisterPage from '@/pages/register';
 
 // Heavier pages are split into their own chunks.
 const DashboardPage = lazy(() => import('@/pages/dashboard'));
-const SettingsPage = lazy(() => import('@/pages/settings'));
 const RoomPage = lazy(() => import('@/pages/room'));
 const AdminPage = lazy(() => import('@/pages/admin'));
 
@@ -44,8 +43,6 @@ function Routes() {
             return <RegisterPage />;
         case '/dashboard':
             return <DashboardPage />;
-        case '/settings':
-            return <SettingsPage />;
         case '/admin':
             return <AdminPage />;
         default:

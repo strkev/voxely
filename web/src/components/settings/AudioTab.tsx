@@ -21,17 +21,17 @@ const NOISE_SUPPRESSION_OPTIONS: { value: NoiseSuppressionMode; label: string; d
 
 function VolumeMeter({ level }: { level: number }) {
     return (
-        <div className="h-1.5 w-full bg-gray-200 rounded-full overflow-hidden flex gap-0.5 p-0.5">
+        <div className="h-1.5 w-full bg-surface-4 rounded-full overflow-hidden flex gap-0.5 p-0.5">
             {[...Array(20)].map((_, i) => {
                 const isActive = (i / 20) < level;
                 let colorClass = "bg-green-500";
                 if (i > 14) colorClass = "bg-yellow-500";
-                if (i > 17) colorClass = "bg-red-500";
+                if (i > 17) colorClass = "bg-danger-strong";
 
                 return (
                     <div
                         key={i}
-                        className={`flex-1 rounded-sm transition-all duration-75 ${isActive ? colorClass : 'bg-gray-100'}`}
+                        className={`flex-1 rounded-sm transition-all duration-75 ${isActive ? colorClass : 'bg-surface-3'}`}
                         style={{ opacity: isActive ? 1 : 0.3 }}
                     />
                 );
@@ -191,14 +191,14 @@ function MicTestSection({ gain, audioOutputDeviceId }: { gain: number; audioOutp
     return (
         <div className="space-y-4">
             <div className="flex items-center justify-between gap-3">
-                <span className="text-[11px] font-bold text-text-muted uppercase tracking-wider">Test Microphone</span>
+                <span className="text-xs font-bold text-text-muted uppercase tracking-wider">Test Microphone</span>
                 <div className="flex gap-2">
                     {recordedUrl && !isTesting && (
                         <button
                             onClick={isPlaying ? stopPlayback : handlePlay}
                             className={`flex items-center gap-2 px-4 py-1.5 rounded-xl text-xs font-bold transition-all shadow-sm ${isPlaying
-                                ? 'bg-gray-100 text-gray-600'
-                                : 'bg-green-50 text-green-600 hover:bg-green-100'
+                                ? 'bg-surface-3 text-text-muted'
+                                : 'bg-success-soft text-success hover:bg-success-soft'
                                 }`}
                         >
                             {isPlaying ? <Loader2 className="w-3 h-3 animate-spin" /> : <Volume2Icon className="w-3 h-3" />}
@@ -208,8 +208,8 @@ function MicTestSection({ gain, audioOutputDeviceId }: { gain: number; audioOutp
                     <button
                         onClick={isTesting ? stopTest : startTest}
                         className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all ${isTesting
-                            ? 'bg-red-50 text-red-600 hover:bg-red-100'
-                            : 'bg-primary text-white shadow-sm hover:bg-[#E0484D]'
+                            ? 'bg-danger-soft text-danger hover:bg-danger-soft'
+                            : 'bg-primary text-white shadow-sm hover:bg-primary-hover'
                             }`}
                     >
                         {isTesting ? 'Stop' : 'Start'}
@@ -226,7 +226,7 @@ function MicTestSection({ gain, audioOutputDeviceId }: { gain: number; audioOutp
             </div>
             <div className={`space-y-2 transition-all duration-300 ${isTesting ? 'opacity-100 translate-y-0' : 'opacity-40 -translate-y-1 pointer-events-none'}`}>
                 <VolumeMeter level={level} />
-                <div className="flex justify-between text-[10px] text-text-muted font-medium px-0.5">
+                <div className="flex justify-between text-xs text-text-muted font-medium px-0.5">
                     <span>Silent</span>
                     <span>Optimized</span>
                     <span>Clips</span>
@@ -276,11 +276,11 @@ export function AudioTab({
 
                 <div className="space-y-3 pl-1">
                     <div className="flex items-center justify-between">
-                        <label htmlFor="audio-output-select" className="text-[11px] font-bold text-text-muted uppercase tracking-wider">Output Device</label>
+                        <label htmlFor="audio-output-select" className="text-xs font-bold text-text-muted uppercase tracking-wider">Output Device</label>
                     </div>
 
                     {!isOutputSupported ? (
-                        <div className="w-full bg-gray-50 border border-gray-100 rounded-xl px-4 py-2.5 text-sm font-medium text-text-muted flex items-center gap-2 italic">
+                        <div className="w-full bg-surface-2 border border-line-subtle rounded-xl px-4 py-2.5 text-sm font-medium text-text-muted flex items-center gap-2 italic">
                             <AlertCircle className="w-4 h-4 shrink-0 text-amber-500" />
                             Not supported in this browser
                         </div>
@@ -295,7 +295,7 @@ export function AudioTab({
                             }))}
                         />
                     )}
-                    <p className="text-[10px] text-text-muted italic pt-1">
+                    <p className="text-xs text-text-muted italic pt-1">
                         {!isOutputSupported
                             ? "Your browser doesn't allow switching speakers. Please use your system settings."
                             : "Speakers or headphones used for incoming audio."
@@ -304,7 +304,7 @@ export function AudioTab({
                 </div>
             </div>
 
-            <div className="h-px bg-gray-100 my-4" />
+            <div className="h-px bg-surface-3 my-4" />
 
             {/* Microphone Settings */}
             <div className="space-y-6">
@@ -321,7 +321,7 @@ export function AudioTab({
                 <div className="space-y-6 pl-1">
                     {/* Device Selection FIRST */}
                     <div className="space-y-3">
-                        <label htmlFor="audio-input-select" className="text-[11px] font-bold text-text-muted uppercase tracking-wider">Input Device</label>
+                        <label htmlFor="audio-input-select" className="text-xs font-bold text-text-muted uppercase tracking-wider">Input Device</label>
                         <SettingsSelect
                             value={audioDeviceId}
                             onChange={(val) => setAudioDeviceId(val || null, audioDevices.find(d => d.deviceId === val)?.label ?? null)}
@@ -344,7 +344,7 @@ export function AudioTab({
 
                     {/* Noise Suppression */}
                     <div className="space-y-4">
-                        <label className="text-[11px] font-bold text-text-muted uppercase tracking-wider">Noise Suppression</label>
+                        <label className="text-xs font-bold text-text-muted uppercase tracking-wider">Noise Suppression</label>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
                             {NOISE_SUPPRESSION_OPTIONS.map(opt => (
                                 <SettingsOptionButton
@@ -356,7 +356,7 @@ export function AudioTab({
                                 </SettingsOptionButton>
                             ))}
                         </div>
-                        <p className="text-[10px] text-text-muted italic">
+                        <p className="text-xs text-text-muted italic">
                             {NOISE_SUPPRESSION_OPTIONS.find(o => o.value === noiseSuppressionMode)?.desc}
                         </p>
                     </div>
@@ -364,8 +364,8 @@ export function AudioTab({
                     {/* Gain Slider */}
                     <div className="space-y-3">
                         <div className="flex items-center justify-between">
-                            <label className="text-[11px] font-bold text-text-muted uppercase tracking-wider">Input Gain</label>
-                            <span className="text-[11px] font-mono font-bold text-primary px-2 py-0.5">
+                            <label className="text-xs font-bold text-text-muted uppercase tracking-wider">Input Gain</label>
+                            <span className="text-xs font-mono font-bold text-primary px-2 py-0.5">
                                 {microphoneGain.toFixed(1)}x
                             </span>
                         </div>
@@ -379,7 +379,7 @@ export function AudioTab({
                         />
                     </div>
 
-                    <div className="h-px bg-gray-100" />
+                    <div className="h-px bg-surface-3" />
 
                     {/* Visualizer / Test */}
                     <MicTestSection gain={microphoneGain} audioOutputDeviceId={audioOutputDeviceId} />

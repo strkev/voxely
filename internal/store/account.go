@@ -139,7 +139,7 @@ func (s *Store) RevokeInvite(ctx context.Context, code, createdBy string) error 
 // RegisterWithInvite creates the account, consumes the invite code and makes
 // inviter and new user friends – all in one transaction, so a code can never
 // be used twice.
-func (s *Store) RegisterWithInvite(ctx context.Context, name, passwordHash, code string) (PublicUser, string, error) {
+func (s *Store) RegisterWithInvite(ctx context.Context, name, passwordHash, code string, creds *Credentials) (PublicUser, string, error) {
 	var user PublicUser
 	var inviter string
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
@@ -155,8 +155,9 @@ func (s *Store) RegisterWithInvite(ctx context.Context, name, passwordHash, code
 			return err
 		}
 		u, err := scanUser(tx.QueryRow(ctx,
-			`INSERT INTO users (name, password_hash, invited_by) VALUES ($1, $2, $3) RETURNING `+userCols,
-			name, passwordHash, inviter))
+			`INSERT INTO users (name, password_hash, invited_by, kdf_salt, kdf_memory, kdf_time, kdf_threads, key_backup, account_ecdh_pub, account_sign_pub)
+			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+userCols,
+			append([]any{name, passwordHash, inviter}, creds.args()...)...))
 		if err != nil {
 			return err
 		}

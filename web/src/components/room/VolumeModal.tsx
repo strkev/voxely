@@ -114,7 +114,7 @@ export function VolumeModal({
                         >
                             {/* The Fill Background */}
                             <motion.div
-                                className="absolute bottom-0 left-0 right-0 bg-[#FF5A5F]"
+                                className="absolute bottom-0 left-0 right-0 bg-primary"
                                 style={{ height: `${currentVolume}%` }}
                             />
                             

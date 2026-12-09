@@ -111,11 +111,11 @@ export function DevInfoOverlay() {
             className="fixed top-4 left-1/2 -translate-x-1/2 z-[900] flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-900/90 backdrop-blur-xl border border-white/10 text-white shadow-2xl transition-all cursor-default"
             style={{ userSelect: 'none' }}
         >
-            <div className="flex items-center gap-3 text-[11px] font-medium font-mono ml-1">
+            <div className="flex items-center gap-3 text-xs font-medium font-mono ml-1">
                 <div className="flex items-center gap-1.5 group">
                     <ArrowUp className="w-3 h-3 text-green-400/80" />
                     <span className="text-white/80">{stats.sentRate}</span>
-                    <span className="text-[9px] text-white/30 hidden sm:inline">({formatBytes(stats.sentBytes)})</span>
+                    <span className="text-xs text-white/30 hidden sm:inline">({formatBytes(stats.sentBytes)})</span>
                 </div>
 
                 <div className="w-px h-3 bg-white/10" />
@@ -123,7 +123,7 @@ export function DevInfoOverlay() {
                 <div className="flex items-center gap-1.5 group">
                     <ArrowDown className="w-3 h-3 text-blue-400/80" />
                     <span className="text-white/80">{stats.receivedRate}</span>
-                    <span className="text-[9px] text-white/30 hidden sm:inline">({formatBytes(stats.receivedBytes)})</span>
+                    <span className="text-xs text-white/30 hidden sm:inline">({formatBytes(stats.receivedBytes)})</span>
                 </div>
             </div>
 

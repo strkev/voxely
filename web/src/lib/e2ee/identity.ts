@@ -26,7 +26,7 @@ function openDB(): Promise<IDBDatabase> {
     });
 }
 
-function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+export function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
     return openDB().then(
         db =>
             new Promise<T>((resolve, reject) => {

@@ -49,21 +49,31 @@ type PublicUser struct {
 type User struct {
 	PublicUser
 	PasswordHash string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// KDF is nil for legacy accounts whose browser still sends the password.
+	KDF       *ClientKDF
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
-const userCols = `id::text, name, avatar_color, password_hash, created_at, updated_at`
+const userCols = `id::text, name, avatar_color, password_hash, kdf_salt, kdf_memory, kdf_time, kdf_threads, created_at, updated_at`
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.Name, &u.AvatarColor, &u.PasswordHash, &u.CreatedAt, &u.UpdatedAt)
+	var salt []byte
+	var m, t, p *int32
+	err := row.Scan(&u.ID, &u.Name, &u.AvatarColor, &u.PasswordHash, &salt, &m, &t, &p, &u.CreatedAt, &u.UpdatedAt)
+	if err == nil && salt != nil && m != nil && t != nil && p != nil {
+		u.KDF = &ClientKDF{Salt: salt, Memory: uint32(*m), Time: uint32(*t), Threads: uint8(*p)}
+	}
 	return u, notFound(err)
 }
 
-func (s *Store) CreateUser(ctx context.Context, name, passwordHash string) (PublicUser, error) {
+// CreateUser creates an account. creds is nil only for old browsers that
+// still send the password itself (the account is upgraded on its next login).
+func (s *Store) CreateUser(ctx context.Context, name, passwordHash string, creds *Credentials) (PublicUser, error) {
 	u, err := scanUser(s.db.QueryRow(ctx,
-		`INSERT INTO users (name, password_hash) VALUES ($1, $2) RETURNING `+userCols, name, passwordHash))
+		`INSERT INTO users (name, password_hash, kdf_salt, kdf_memory, kdf_time, kdf_threads, key_backup, account_ecdh_pub, account_sign_pub)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+userCols, append([]any{name, passwordHash}, creds.args()...)...))
 	if isUniqueViolation(err) {
 		return PublicUser{}, ErrConflict
 	}
@@ -107,15 +117,22 @@ func (s *Store) UpdateUser(ctx context.Context, id string, upd UserUpdate) (Publ
 	return u.PublicUser, err
 }
 
+// DeleteUser removes an account and everything that belongs to it. Groups
+// the user owns are handed to another member first (or deleted if empty).
 func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
-	if err != nil {
-		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := handOverGroups(ctx, tx, id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
 }
 
 type UserListEntry struct {
@@ -380,8 +397,9 @@ func (s *Store) DeleteRoom(ctx context.Context, id string) error {
 
 // PurgeInactiveRooms removes rooms that have not been used for maxAge
 // (call rooms are removed by the realtime hub as soon as they are empty).
+// Groups are never purged: they live until deleted or left by everyone.
 func (s *Store) PurgeInactiveRooms(ctx context.Context, maxAge time.Duration) (int64, error) {
-	tag, err := s.db.Exec(ctx, `DELETE FROM rooms WHERE last_active_at < now() - make_interval(secs => $1)`,
+	tag, err := s.db.Exec(ctx, `DELETE FROM rooms WHERE kind <> 'group' AND last_active_at < now() - make_interval(secs => $1)`,
 		maxAge.Seconds())
 	return tag.RowsAffected(), err
 }
@@ -389,15 +407,16 @@ func (s *Store) PurgeInactiveRooms(ctx context.Context, maxAge time.Duration) (i
 // ── Data export (DSGVO Art. 15) ──────────────────────────────────────────────
 
 type Export struct {
-	ExportedAt   time.Time        `json:"exportedAt"`
-	Note         string           `json:"note"`
-	Profile      map[string]any   `json:"profile"`
-	Friends      []PublicUser     `json:"friends"`
-	Incoming     []FriendRequest  `json:"friendRequestsReceived"`
-	Outgoing     []FriendRequest  `json:"friendRequestsSent"`
-	RoomsCreated []Room           `json:"roomsCreated"`
-	Sessions     []map[string]any `json:"sessions"`
-	Invites      []Invite         `json:"invitesCreated"`
+	ExportedAt   time.Time         `json:"exportedAt"`
+	Note         string            `json:"note"`
+	Profile      map[string]any    `json:"profile"`
+	Friends      []PublicUser      `json:"friends"`
+	Incoming     []FriendRequest   `json:"friendRequestsReceived"`
+	Outgoing     []FriendRequest   `json:"friendRequestsSent"`
+	RoomsCreated []Room            `json:"roomsCreated"`
+	Groups       []GroupMembership `json:"groups"`
+	Sessions     []map[string]any  `json:"sessions"`
+	Invites      []Invite          `json:"invitesCreated"`
 }
 
 func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
@@ -428,6 +447,9 @@ func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
 	}
 	ex.RoomsCreated, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Room])
 	if err != nil {
+		return ex, err
+	}
+	if ex.Groups, err = s.GroupMemberships(ctx, id); err != nil {
 		return ex, err
 	}
 	var invitedBy *string

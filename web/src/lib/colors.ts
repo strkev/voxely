@@ -1,8 +1,8 @@
 export const PRESET_COLORS = [
-    '#FF5A5F', // Airbnb Red
-    '#00A699', // Airbnb Teal
-    '#FC642D', // Airbnb Orange
-    '#7B519D', // Airbnb Purple
+    '#FF5A5F', // Coral red (existing avatars use it)
+    '#00A699', // Teal
+    '#FC642D', // Orange
+    '#7B519D', // Purple
     '#2B2B2B', // Dark Grey
     '#1B1B1B', // Darker Grey
     '#D23556', // Rose

@@ -42,8 +42,8 @@ export function ProfileTab() {
     return (
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
             <form onSubmit={handleProfileUpdate} className="space-y-8">
-                {profileError && <div className="p-3 bg-red-50 text-red-600 rounded-2xl text-xs text-center">{profileError}</div>}
-                {profileSuccess && <div className="p-3 bg-green-50 text-green-600 rounded-2xl text-xs text-center flex items-center justify-center gap-2"><Check className="w-4 h-4" />{profileSuccess}</div>}
+                {profileError && <div className="p-3 bg-danger-soft text-danger rounded-2xl text-xs text-center">{profileError}</div>}
+                {profileSuccess && <div className="p-3 bg-success-soft text-success rounded-2xl text-xs text-center flex items-center justify-center gap-2"><Check className="w-4 h-4" />{profileSuccess}</div>}
 
                 <div className="space-y-6">
                     <div className="flex items-center gap-4">
@@ -62,7 +62,7 @@ export function ProfileTab() {
                                     type="text"
                                     value={editName}
                                     onChange={(e) => { setEditName(e.currentTarget.value); setProfileSuccess(''); }}
-                                    className="w-full h-12 pl-11 pr-4 rounded-2xl border border-gray-100 bg-gray-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm font-semibold"
+                                    className="w-full h-12 pl-11 pr-4 rounded-2xl border border-line-subtle bg-surface-2 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm font-semibold"
                                     required
                                     maxLength={50}
                                 />
@@ -70,7 +70,7 @@ export function ProfileTab() {
                         </div>
                     </div>
 
-                    <div className="h-px bg-gray-50" />
+                    <div className="h-px bg-surface-2" />
 
                     <div className="space-y-4">
                         <label className="block text-xs font-bold text-text-muted uppercase tracking-widest px-1">Profile Color</label>
@@ -105,7 +105,7 @@ export function ProfileTab() {
                                             style={{ color: getContrastColor(editColor) }}
                                         />
                                     ) : (
-                                        <Palette className="w-4 h-4 text-gray-500" />
+                                        <Palette className="w-4 h-4 text-text-muted" />
                                     )}
                                 </div>
                                 <input
@@ -122,7 +122,7 @@ export function ProfileTab() {
                 <button
                     type="submit"
                     disabled={profileLoading}
-                    className="w-full h-12 rounded-2xl bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-[#E0484D] active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
+                    className="w-full h-12 rounded-2xl bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-primary-hover active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
                 >
                     {profileLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Save Profile Changes'}
                 </button>
