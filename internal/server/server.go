@@ -22,6 +22,7 @@ import (
 	"github.com/strkev/voxely/internal/ratelimit"
 	"github.com/strkev/voxely/internal/realtime"
 	"github.com/strkev/voxely/internal/store"
+	"github.com/strkev/voxely/internal/update"
 )
 
 type Server struct {
@@ -31,6 +32,7 @@ type Server struct {
 	web     http.FileSystem
 	push    *push.Service      // nil = Web Push disabled
 	metrics *metrics.Collector // nil = no load statistics in the admin panel
+	updater *update.Checker    // nil = no update check
 
 	apiLimiter     *ratelimit.Limiter // per IP, all /api requests
 	loginIPLimiter *ratelimit.Limiter // failed logins per IP
@@ -113,6 +115,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/admin/users/{id}/logout", s.requireAdmin(s.handleAdminLogoutUser))
 	mux.Handle("PUT /api/admin/users/{id}/can-invite", s.requireAdmin(s.handleAdminSetCanInvite))
 	mux.Handle("GET /api/admin/users/{id}/export", s.requireAdmin(s.handleAdminExportUser))
+	mux.Handle("GET /api/admin/update", s.requireAdmin(s.handleAdminUpdateInfo))
+	mux.Handle("POST /api/admin/update/check", s.requireAdmin(s.handleAdminUpdateCheck))
+	mux.Handle("POST /api/admin/update", s.requireAdmin(s.handleAdminStartUpdate))
 
 	// Realtime
 	mux.Handle("GET /ws", s.requireAuth(s.handleWS))

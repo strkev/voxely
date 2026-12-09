@@ -71,7 +71,39 @@ sudo ln -s /etc/nginx/sites-available/voxely /etc/nginx/sites-enabled/voxely && 
 
 ## Updates
 
-### Voxely (der normale Fall)
+### Aus dem Admin-Panel (empfohlen)
+
+Das Panel prüft alle 6 Stunden (und auf Knopfdruck „Check now“), ob es auf GitHub ein neueres
+Release gibt. Ist eins da, startet **Update to vX.Y.Z** (mit dem eigenen Passwort bestätigt) das
+Update auf dem Server. Den Fortschritt zeigt das Panel an.
+
+Dahinter steckt ein kleiner Root-Helfer, denn Voxely selbst läuft ohne Rechte und kann sich nicht
+selbst ersetzen. Voxely legt nur eine Anfrage in `/var/lib/voxely/update/` ab. Die systemd-Unit
+`voxely-updater.path` startet daraufhin `voxely-self-update`. Das Skript
+
+* installiert **nur das neueste offizielle Release** von GitHub und nur, wenn es neuer ist (kein Downgrade),
+* prüft `SHA256SUMS` (und die Build-Attestation, falls die GitHub-CLI `gh` installiert ist),
+* übernimmt Hilfsskripte und systemd-Units aus dem Release,
+* spielt das Binary mit `voxely-update` ein (Healthcheck, automatischer Rollback).
+
+Log des Helfers: `journalctl -u voxely-updater`. Von Hand auslösen: `sudo voxely-self-update`.
+
+**Einmalig auf Servern, die vor v2.3.0 eingerichtet wurden:** Den Helfer installieren. Danach
+gehen alle weiteren Updates über das Panel. Im entpackten Release (siehe nächster Abschnitt):
+
+```bash
+sudo install -m 0755 deploy/self-update.sh /usr/local/sbin/voxely-self-update
+```
+```bash
+sudo install -m 0644 deploy/systemd/voxely.service deploy/systemd/voxely-updater.service deploy/systemd/voxely-updater.path /etc/systemd/system/
+```
+```bash
+sudo systemctl daemon-reload && sudo systemctl enable --now voxely-updater.path
+```
+
+Ohne Helfer zeigt das Panel nur an, dass ein Update verfügbar ist.
+
+### Voxely von Hand
 
 Neues Release herunterladen (Version anpassen), prüfen und einspielen. `voxely-update` macht
 vorher eine Kopie, startet neu, prüft den Healthcheck und rollt bei einem Fehler automatisch
@@ -211,7 +243,19 @@ Freigeschaltete Nutzer sehen im Konto-Menü oben rechts den Eintrag **Admin** (`
 * **Server:** CPU mit Load, Arbeitsspeicher, Swap, freier Platz auf `/`, Netzwerk ein/aus,
   dazu Arbeitsspeicher und CPU der Dienste Voxely, LiveKit und PostgreSQL. Verlauf der letzten Stunde.
 * **Konten:** Anzahl, neue (7/30 Tage), aktive (24 h/7 Tage), Größe der Datenbank,
-  Kontenzahl über die Zeit und Aktivität pro Tag (Tageshöchstwerte, ab jetzt erfasst)
+  Kontenzahl über die Zeit und Aktivität pro Tag
+* **Updates:** installierte und neueste Version, Update starten (siehe *Updates*)
+
+**Welche Daten wie lange bleiben:**
+
+* **Verlauf „Last hour“** (CPU, Speicher, Netzwerk, Nutzung): alle 10 Sekunden ein Messpunkt,
+  nur im Arbeitsspeicher. Älter als eine Stunde fällt heraus, ein Neustart leert ihn. Nichts davon
+  wird gespeichert.
+* **„Activity per day“:** eine Zeile pro Tag in der Tabelle `stats_daily`, nur Zahlen, keine
+  Nutzer-IDs: aktive Nutzer (wer die App an dem Tag offen hatte), höchste gleichzeitige Zahl
+  online und in Räumen, Kontenzahl am Tagesende. Alle 5 Minuten aktualisiert und dauerhaft
+  aufbewahrt. Das Panel zeigt die letzten 90 Tage.
+* **„Accounts over time“:** wird aus den Registrierungsdaten der vorhandenen Konten berechnet.
 * **Nutzerliste:** Name, registriert, zuletzt aktiv bzw. online, eingeladen von, Rechte.
   Keine IP-Adressen.
 * **Aktionen pro Nutzer** („Manage“): Daten exportieren (DSGVO Art. 15, JSON),

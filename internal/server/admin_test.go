@@ -54,6 +54,17 @@ func TestAdminPanelAccess(t *testing.T) {
 		t.Fatalf("bob: %d", code)
 	}
 
+	// Update info (no checker configured in tests) and password-protected start.
+	if code, _ := alice.do("GET", "/api/admin/update", nil); code != http.StatusOK {
+		t.Fatalf("update info: %d", code)
+	}
+	if code, _ := bob.do("GET", "/api/admin/update", nil); code != http.StatusForbidden {
+		t.Fatalf("update info as bob: %d", code)
+	}
+	if code, _ := bob.do("POST", "/api/admin/update", map[string]string{"version": "v9.9.9", "password": "password-bob"}); code != http.StatusForbidden {
+		t.Fatalf("start update as bob: %d", code)
+	}
+
 	// Revoking takes effect on the next request.
 	if err := e.st.SetAdmin(ctx, aliceID, false); err != nil {
 		t.Fatal(err)

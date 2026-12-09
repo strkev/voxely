@@ -1,0 +1,14 @@
+[Unit]
+Description=Voxely update (started from the admin panel)
+Documentation=https://github.com/strkev/voxely
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/var/lib/voxely/update/request
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/voxely-self-update
+TimeoutStartSec=15min
+# Runs as root: it replaces /usr/local/bin/voxely and restarts the service.
+# It does not inherit anything from the voxely process except the request file.
+PrivateTmp=yes

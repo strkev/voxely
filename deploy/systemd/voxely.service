@@ -20,7 +20,7 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 
 # Let's Encrypt certificate cache
-StateDirectory=voxely voxely/acme
+StateDirectory=voxely voxely/acme voxely/update
 StateDirectoryMode=0700
 
 # Hardening

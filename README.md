@@ -37,7 +37,8 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
   löschen, abmelden, Einladungsrecht und Admin-Recht vergeben).
 * **Admin-Panel:** Für freigeschaltete Nutzer (`voxely-admin admins allow <name>`) zeigt `/admin`
   Serverlast, Dienste, Nutzung, Kontenentwicklung und die Nutzerliste. Dort lassen sich Konten
-  exportieren, abmelden und löschen und das Einladungsrecht vergeben.
+  exportieren, abmelden und löschen, das Einladungsrecht vergeben und Updates einspielen
+  (nur offizielle, neuere Releases mit Prüfsumme und automatischem Rollback).
 
 ---
 
