@@ -29,7 +29,11 @@ export function parseLinks(text: string): React.ReactNode[] {
 // ── Timestamp formatter ───────────────────────────────────────────────────────
 export function formatTime(iso: string): string {
     const d = new Date(iso);
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    // Group chats keep their history: older messages show the day as well.
+    if (d.toDateString() === new Date().toDateString()) return time;
+    const sameYear = d.getFullYear() === new Date().getFullYear();
+    return `${d.toLocaleDateString([], sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })}, ${time}`;
 }
 
 // ── Human-readable file size ──────────────────────────────────────────────────

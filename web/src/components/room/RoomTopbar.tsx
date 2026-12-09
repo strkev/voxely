@@ -5,6 +5,8 @@ import { useLocalParticipant, useChat, useConnectionState } from '@/lib/livekit-
 import { ConnectionState } from 'livekit-client';
 import { ChatSidebar } from '@/components/ChatSidebar';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
+import { useGroupChat } from '@/hooks/useGroupChat';
+import { toast } from '@/lib/toast';
 import { User } from '@/store/useAuthStore';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
 
@@ -17,6 +19,10 @@ export interface ChatMessage {
     name: string;
     timestamp: string; // ISO string
     fileTransfer?: Record<string, unknown>; // Avoid circular dependency with useFileTransfer
+    /** Loaded from the stored group chat history (no toast, not unread). */
+    history?: boolean;
+    /** Stored message this browser could not decrypt. */
+    undecryptable?: boolean;
 }
 
 export interface TypingUser {
@@ -91,12 +97,26 @@ export function RoomTopbar({
     const setShowE2EE = useUIStore(s => s.setE2eeOpen);
     const keyWarnings = useKeyWarnings();
 
-    // End-to-end encrypted chat over the LiveKit data channel
+    // End-to-end encrypted chat over the LiveKit data channel (gone when the call ends)
     const { send, chatMessages } = useChat();
     const connectionState = useConnectionState();
-    const chatConnected = connectionState === ConnectionState.Connected;
+    const isGroup = roomKind === 'group';
+    // Groups keep their chat: stored end-to-end encrypted on the server.
+    const groupChat = useGroupChat(isGroup ? roomId : null, user?.id);
+    const chatConnected = isGroup ? groupChat.status === 'ready' : connectionState === ConnectionState.Connected;
 
     const messages = React.useMemo<ChatMessage[]>(() => {
+        if (isGroup) {
+            return groupChat.messages.map((m) => ({
+                id: m.id,
+                text: m.text ?? 'This message could not be decrypted.',
+                undecryptable: m.text === null,
+                timestamp: m.createdAt,
+                userId: m.senderId,
+                name: m.senderName,
+                history: m.history,
+            }));
+        }
         return chatMessages.map((m) => ({
             id: m.id,
             text: m.message,
@@ -104,11 +124,20 @@ export function RoomTopbar({
             userId: m.from?.identity ?? 'unknown',
             name: m.from?.name ?? 'Unknown',
         }));
-    }, [chatMessages]);
+    }, [isGroup, groupChat.messages, chatMessages]);
 
+    const sendGroup = groupChat.send;
     const sendMessage = useCallback((text: string) => {
+        if (isGroup) {
+            void sendGroup(text).then(err => { if (err) toast.error(err); });
+            return;
+        }
         send(text).catch(console.error);
-    }, [send]);
+    }, [isGroup, sendGroup, send]);
+
+    let chatUnavailable: string | undefined;
+    if (isGroup && groupChat.status === 'no-keys') chatUnavailable = 'Sign out and sign in again to unlock the encrypted group chat on this device.';
+    else if (isGroup && groupChat.status === 'error') chatUnavailable = groupChat.error ?? 'The group chat could not be loaded.';
 
     const lastNotifiedMsgIdRef = React.useRef<string | null>(null);
 
@@ -117,7 +146,7 @@ export function RoomTopbar({
             const lastMsg = messages[messages.length - 1];
             
             // Only process if it's a message from someone else and we haven't processed it yet
-            if (lastMsg.userId !== user?.id && lastNotifiedMsgIdRef.current !== lastMsg.id) {
+            if (!lastMsg.history && lastMsg.userId !== user?.id && lastNotifiedMsgIdRef.current !== lastMsg.id) {
                 lastNotifiedMsgIdRef.current = lastMsg.id;
                 
                 if (!chatOpen) {
@@ -235,6 +264,12 @@ export function RoomTopbar({
                 fileTransfers={transfers}
                 onSendFile={handleSendFile}
                 maxFileSize={maxFileSize}
+                title={isGroup ? 'Group Chat' : undefined}
+                persistent={isGroup}
+                unavailableText={chatUnavailable}
+                hasOlder={isGroup && groupChat.hasMore}
+                loadingOlder={groupChat.loadingOlder}
+                onLoadOlder={groupChat.loadOlder}
             />
 
             <button

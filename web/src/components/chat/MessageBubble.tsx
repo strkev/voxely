@@ -22,6 +22,7 @@ export function MessageBubble({ msg, isOwn }: MessageBubbleProps) {
                 <div
                     className={`
                         max-w-[85%] px-4 py-2.5 rounded-[22px] text-sm leading-snug break-words relative transition-all duration-200
+                        ${msg.undecryptable ? 'italic opacity-70' : ''}
                         ${isOwn
                             ? 'bg-primary text-white shadow-md shadow-primary/10'
                             : 'bg-surface border border-line-subtle text-text-main shadow-sm hover:shadow-md'

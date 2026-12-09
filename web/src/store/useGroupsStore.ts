@@ -1,5 +1,7 @@
 import { create } from '@/lib/store';
 import { api } from '@/lib/api';
+import { rotateAfterMemberChange } from '@/lib/e2ee/group-chat';
+import { useAuthStore } from '@/store/useAuthStore';
 
 export type GroupRole = 'owner' | 'admin' | 'member';
 
@@ -43,6 +45,15 @@ async function mutate(path: string, method: string, body: unknown, reload: () =>
     return res.ok ? null : (res.data.error ?? 'Something went wrong');
 }
 
+/**
+ * The members changed: start the next group chat epoch from this browser right
+ * away (the server refuses messages in the old one). In the background.
+ */
+function rotateChat(groupId: string) {
+    const me = useAuthStore.getState().user?.id;
+    if (me) void rotateAfterMemberChange(groupId, me);
+}
+
 export const useGroupsStore = create<GroupsState>((set, get) => ({
     groups: [],
     loaded: false,
@@ -64,8 +75,16 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
 
     renameGroup: (id, name) => mutate(`/api/groups/${id}`, 'PATCH', { name }, get().fetchGroups),
     deleteGroup: (id) => mutate(`/api/groups/${id}`, 'DELETE', undefined, get().fetchGroups),
-    addMember: (id, userId) => mutate(`/api/groups/${id}/members`, 'POST', { userId }, get().fetchGroups),
-    removeMember: (id, userId) => mutate(`/api/groups/${id}/members/${userId}`, 'DELETE', undefined, get().fetchGroups),
+    addMember: async (id, userId) => {
+        const err = await mutate(`/api/groups/${id}/members`, 'POST', { userId }, get().fetchGroups);
+        if (!err) rotateChat(id);
+        return err;
+    },
+    removeMember: async (id, userId) => {
+        const err = await mutate(`/api/groups/${id}/members/${userId}`, 'DELETE', undefined, get().fetchGroups);
+        if (!err && userId !== useAuthStore.getState().user?.id) rotateChat(id); // after leaving, the others do it
+        return err;
+    },
     setRole: (id, userId, role) => mutate(`/api/groups/${id}/members/${userId}/role`, 'PUT', { role }, get().fetchGroups),
     setNotify: (id, notify) => mutate(`/api/groups/${id}/notify`, 'PUT', { notify }, get().fetchGroups),
 }));

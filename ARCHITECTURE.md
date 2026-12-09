@@ -37,7 +37,7 @@ cmd/voxely/            Einstiegspunkt: serve | migrate | admin | healthcheck | v
 internal/
   config/              Konfiguration aus Umgebungsvariablen, mit Validierung
   db/                  Verbindungspool (pgx) + eingebettete SQL-Migrationen
-  store/               Datenzugriff (Benutzer, Sitzungen, Freunde, Räume)
+  store/               Datenzugriff (Benutzer, Sitzungen, Freunde, Räume, Gruppen, Gruppenchat)
   auth/                Argon2id-Passwörter, Sitzungstoken
   server/              HTTP: Routing, Middleware (CSP, CSRF, Rate-Limits), Handler, /rtc-Proxy
   realtime/            WebSocket-Hub: Präsenz, Anrufe, Raum-Mitglieder, Schlüssel-Relay
@@ -47,7 +47,7 @@ internal/
   admin/               CLI-Administration (voxely-admin)
 web/
   src/                 Preact-Frontend (TypeScript)
-    lib/e2ee/          Geräteschlüssel + Gruppen-Schlüsselvereinbarung
+    lib/e2ee/          Geräte- und Kontoschlüssel, Raum-Schlüsselvereinbarung, Gruppenchat
     lib/livekit-react  schlanker Ersatz für @livekit/components-react
     lib/realtime.ts    WebSocket-Client mit Reconnect
   vendor/pkgs/         versionierte Fremdpakete (preact, livekit-client, …) + CHECKSUMS
@@ -80,10 +80,14 @@ scripts/               dev.sh, install-tools.sh
 | `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call` / `group`), letzte Aktivität |
 | `room_access` | wer einen `call`-Raum betreten darf |
 | `room_members` | Mitglieder einer Gruppe: Rolle (`owner` / `admin` / `member`, genau ein Owner), Push bei Aktivität ja/nein, hinzugefügt am |
+| `chat_epochs` | Gruppenchat: Epochen-Nummer pro Gruppe, Erzeuger (ohne Fremdschlüssel) und dessen öffentliche Kontoschlüssel zum Zeitpunkt der Erzeugung |
+| `chat_epoch_keys` | Epochen-Schlüssel, im Browser für das Konto eines Mitglieds verpackt und vom Erzeuger signiert |
+| `chat_messages` | Gruppenchat-Nachrichten als Chiffretext (max. 16 KiB): ID (vom Absender), laufende Nummer, Epoche, Absender, Zeit |
 
-Chatnachrichten werden **nicht** gespeichert (Konzept für einen dauerhaften Gruppenchat:
-[KONZEPT_GRUPPENCHAT.md](KONZEPT_GRUPPENCHAT.md)). Abgelaufene Sitzungen und Räume, die 30 Tage
-unbenutzt waren, werden stündlich gelöscht – Gruppen ausgenommen.
+Gespeichert wird nur der Chat von **Gruppen**, Ende-zu-Ende-verschlüsselt (siehe
+„Dauerhafter Gruppenchat“); er hängt per `ON DELETE CASCADE` an der Gruppe. Der Chat anderer
+Räume wird nicht gespeichert. Abgelaufene Sitzungen und Räume, die 30 Tage unbenutzt waren,
+werden stündlich gelöscht – Gruppen ausgenommen.
 
 ### Gruppen
 
@@ -103,6 +107,8 @@ Eine Gruppe ist ein fester Raum (`kind = 'group'`) mit Namen im Klartext und fes
 * **Anwesenheit & Push:** Mitglieder sehen live, wer im Gruppenraum ist (`group:presence`, ohne
   unsichtbare Nutzer). Wird der Raum aktiv, bekommen offline Mitglieder mit eingeschaltetem
   „Notify me“ eine Push-Nachricht (höchstens alle 10 min pro Gruppe).
+* **Chat:** bleibt erhalten, bis die Gruppe gelöscht wird, Ende-zu-Ende-verschlüsselt (siehe
+  „Dauerhafter Gruppenchat“). Wer neu dazukommt, liest erst ab seinem Beitritt mit.
 
 ## Authentifizierung & Sitzungen
 
@@ -123,8 +129,8 @@ Eine Gruppe ist ein fester Raum (`kind = 'group'`) mit Namen im Klartext und fes
   AES-Tresorschlüssel. Die öffentlichen Schlüssel liegen im Klartext beim Server, die privaten
   verschlüsselt mit `wrapKey` (`key_backup`, AES-256-GCM). Jedes Gerät, das das Passwort kennt,
   bekommt sie beim Login zurück, unabhängig vom Browserspeicher. Lokal liegen sie als nicht
-  exportierbare `CryptoKey` in IndexedDB und werden beim Abmelden gelöscht. Noch nutzt sie keine
-  Funktion; sie sind die Grundlage für den dauerhaften Gruppenchat (siehe Konzept).
+  exportierbare `CryptoKey` in IndexedDB und werden beim Abmelden gelöscht. Der dauerhafte
+  Gruppenchat verpackt seine Schlüssel damit (siehe „Dauerhafter Gruppenchat“).
 * **Alte Konten** (ohne KDF-Parameter) werden beim nächsten Login still umgestellt: Der Browser
   sendet ein letztes Mal das Passwort und im selben Request `loginKey`, Parameter und neue
   Kontoschlüssel. Das Passwort bleibt dasselbe. bcrypt-Hashes aus der alten Node-Version werden
@@ -158,8 +164,8 @@ Eine Gruppe ist ein fester Raum (`kind = 'group'`) mit Namen im Klartext und fes
 | XSS | strikte CSP (`script-src 'self' 'wasm-unsafe-eval'`, `style-src 'self'`, kein Inline-Code); Chattext wird nur als Text gerendert |
 | CSRF | Prüfung des `Origin`-Headers bei allen zustandsändernden Anfragen und beim WebSocket-Handshake; `SameSite`-Cookie; nur `application/json` |
 | Clickjacking | `frame-ancestors 'none'`, `X-Frame-Options: DENY` |
-| Brute Force / Spam | Rate-Limits pro IP und pro Benutzername (Login, Registrierung, Freundschaftsanfragen, Räume, Tokens, API allgemein) |
-| Große Anfragen | JSON-Bodys max. 16 KiB, unbekannte Felder werden abgelehnt; WebSocket-Nachrichten max. 16 KiB |
+| Brute Force / Spam | Rate-Limits pro IP und pro Benutzername (Login, Registrierung, Freundschaftsanfragen, Räume, Tokens, Gruppenchat-Nachrichten und -Epochen, API allgemein) |
+| Große Anfragen | JSON-Bodys max. 16 KiB (Ausnahmen: Gruppenchat-Nachricht ≈ 22 KiB für 16 KiB Chiffretext, neue Epoche 64 KiB), unbekannte Felder werden abgelehnt; WebSocket-Nachrichten max. 16 KiB |
 | Raum-Zugriff | Raum-IDs mit 128 Bit Zufall; `call`-Räume nur für Eingeladene oder Freunde von Anwesenden in einem geöffneten Raum; LiveKit-Token erst nach `room:join` im Hub |
 | Anrufe | Annehmen nur für einen tatsächlich klingelnden Anruf (max. 2 min); sonst könnte ein Freund jemanden in einen Anruf ziehen oder dessen aktuelle Raum-ID erfahren |
 | Identitätsfälschung | LiveKit-Identität und Anzeigename kommen aus der Sitzung, nie vom Client |
@@ -177,7 +183,7 @@ Eine WebSocket-Verbindung pro Tab; Nachrichten sind JSON `{"event": "...", "data
 | `friend:invite` | `friend:invite-received` |
 | `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered`, `call:handled` (an anderem Gerät angenommen/abgelehnt) |
 | `room:join`, `room:leave`, `room:set-open` | `room:joined`, `room:member-joined`, `room:member-left`, `room:open-status`, `room:error`, `room:removed` |
-| – | `groups:changed`, `group:presence` |
+| – | `groups:changed`, `group:presence`, `chat:message` (gespeicherte Gruppenchat-Nachricht, Chiffretext), `chat:epoch` (neue Epoche) |
 | `e2ee:key`, `e2ee:request-key` | `e2ee:key`, `e2ee:key-requested` |
 
 Der Hub prüft jede Nachricht (Freundschaft, Raummitgliedschaft, Größen) und leitet
@@ -229,6 +235,58 @@ payload = AES-256-GCM(wrapKey, raumschlüssel, aad = "<roomId>|<generation>")
   pro Konto, nie an den Server). Taucht diese Person später mit einem anderen Schlüssel auf,
   zeigt der Raum eine Warnung.
 
+### Dauerhafter Gruppenchat
+
+Konzept: [KONZEPT_GRUPPENCHAT.md](KONZEPT_GRUPPENCHAT.md). Code: `web/src/lib/e2ee/group-chat.ts`,
+`internal/store/chat.go`, `internal/server/handlers_chat.go`.
+
+**Epochen.** Jede Gruppe hat nummerierte Epochen mit je einem zufälligen 256-Bit-Schlüssel `K_e`.
+Der Browser eines Mitglieds erzeugt ihn und verpackt ihn für das ECDH-Kontoschlüsselpaar jedes
+Mitglieds (auch das eigene):
+
+```
+info    = "voxely/v1/chat-epoch|<gruppe>|<e>|<erzeuger>|<mitglied>"
+kek     = HKDF-SHA256(ECDH(erzeuger, mitglied), salt = gruppe, info)
+wrapped = IV ‖ AES-256-GCM(kek, K_e, aad = info)                     60 Byte
+sig     = ECDSA-P256-SHA256(Signaturschlüssel des Erzeugers, info ‖ wrapped)
+```
+
+Der Server speichert die Epoche mit den öffentlichen Kontoschlüsseln des Erzeugers (damit sie
+nach dessen Kontolöschung lesbar bleibt). Er nimmt eine Epoche nur an, wenn ihre Nummer die
+nächste ist und sie **genau** die Mitglieder mit Kontoschlüsseln abdeckt (Sperre auf die Gruppe,
+gleichzeitige Versuche bekommen `409`).
+
+**Aktuelle Epoche.** Die neueste Epoche gilt nur, solange ihre Schlüsselinhaber genau die
+Mitglieder mit Kontoschlüsseln sind. Jede Mitgliederänderung (hinzufügen, entfernen, austreten,
+ein altes Konto bekommt beim Login Kontoschlüssel) macht sie ungültig; der Server lehnt dann
+Nachrichten ab (`409 epoch_stale`). Der Browser, der die Änderung auslöst, erzeugt sofort die
+nächste Epoche; sonst tut es der nächste Absender vor dem Senden. Folge:
+
+* Neue Mitglieder bekommen nur Schlüssel ab ihrem Beitritt und sehen ältere Nachrichten nicht
+  einmal (der Server liefert nur Nachrichten aus Epochen, für die das Konto einen Schlüssel hat).
+* Entfernte Mitglieder bekommen keine neuen Schlüssel und keinen Zugriff mehr auf die API.
+* Konten ohne Kontoschlüssel (noch nicht umgestellt) blockieren den Chat nicht; sie können ihn
+  erst nach dem nächsten Login nutzen.
+
+**Nachrichten.**
+
+```
+blob = IV ‖ AES-256-GCM(K_e, {"v":1,"text":…}, aad = "voxely/v1/chat-msg|<gruppe>|<e>|<absender>|<id>")
+```
+
+Die ID (UUID) wählt der Absender, den Absender setzt der Server aus der Sitzung. Weil beides in
+der AAD steckt, kann der Server eine Nachricht weder einem anderen Mitglied zuschreiben noch
+zwischen Gruppen oder Epochen verschieben; sie ließe sich dann nicht entschlüsseln und erscheint
+als „This message could not be decrypted“. Neue Nachrichten verteilt der Hub als
+`chat:message` an alle Verbindungen aller Mitglieder; der Verlauf wird zu je 50 Nachrichten
+geladen. Grenzen: 2000 Zeichen pro Nachricht im Browser, 16 KiB Chiffretext, 60 Nachrichten/min
+und 60 neue Epochen/h pro Nutzer.
+
+**Grenzen.** Die öffentlichen Kontoschlüssel kommen vom Server; ein kompromittierter Server
+könnte für ein Mitglied einen eigenen unterschieben und bekäme ab der nächsten Epoche mit
+(Abhilfe: Sicherheitsnummern pro Konto, Schritt 3 im Konzept). Innerhalb einer Epoche gibt es
+keine Vorwärtssicherheit. Metadaten (wer wann wie viel schreibt) sieht der Server.
+
 ## Auslieferung des Frontends
 
 Alle Dateien sind ins Binary eingebettet. Der Build legt für JS, CSS, WASM usw. eine
@@ -244,7 +302,8 @@ Fetch-Handler: keine zusätzliche Latenz und kein Cache für API-Antworten.
   Schlüssel; Format `[1][index][iv 12 B][chiffretext + tag]`. Nicht entschlüsselbare Pakete
   werden verworfen.
 * Der Chat existiert nur im Speicher der Teilnehmer (max. 500 Nachrichten) und ist nach dem
-  Verlassen des Raums weg.
+  Verlassen des Raums weg – außer in Gruppen (nächster Abschnitt). Dateien gehen auch in Gruppen
+  nur live über den Datenkanal.
 
 **Prüfen.** Im Raum zeigt das Schild-Symbol für jedes Mitglied eine 60-stellige Sicherheitsnummer
 (SHA-256 über beide öffentlichen Schlüssel, 1024 Runden). Stimmt sie auf beiden Geräten überein,
@@ -279,6 +338,10 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/groups/{id}/members`, `DELETE /api/groups/{id}/members/{userId}` | Freund hinzufügen / entfernen bzw. austreten |
 | `PUT /api/groups/{id}/members/{userId}/role` | Admin ernennen oder zurückstufen (Owner) |
 | `PUT /api/groups/{id}/notify` | Push bei Aktivität ein/aus |
+| `GET /api/groups/{id}/chat/keys` | Gruppenchat: aktuelle Epoche und ob sie gilt, die für mich verpackten Epochen-Schlüssel, öffentliche Kontoschlüssel der Mitglieder (nur Mitglieder) |
+| `POST /api/groups/{id}/chat/epochs` | neue Epoche mit verpackten Schlüsseln für genau die Mitglieder (nur Mitglieder) |
+| `GET /api/groups/{id}/chat/messages?before=&limit=` | Verlauf seitenweise, neueste zuerst, nur lesbare Epochen (nur Mitglieder) |
+| `POST /api/groups/{id}/chat/messages` | verschlüsselte Nachricht speichern und live verteilen (nur Mitglieder, nur in der aktuellen Epoche) |
 | `POST /api/livekit/token` | Medien-Token (nur nach `room:join`) |
 | `GET /ws` | Echtzeit-Hub |
 | `/rtc` | Proxy zur LiveKit-Signalisierung |

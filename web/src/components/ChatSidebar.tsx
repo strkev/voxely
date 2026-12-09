@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert } from '@/lib/icons';
 import type { FileTransferInfo } from '@/lib/file-utils';
@@ -32,6 +32,15 @@ interface ChatSidebarProps {
     fileTransfers?: Map<string, FileTransferInfo>;
     onSendFile?: (file: File) => void;
     maxFileSize?: number;
+    // Stored history (group chat)
+    title?: string;
+    /** Messages are kept (group chat): different empty state and notes. */
+    persistent?: boolean;
+    /** Shown instead of "Connecting…" when the chat cannot be used. */
+    unavailableText?: string;
+    hasOlder?: boolean;
+    loadingOlder?: boolean;
+    onLoadOlder?: () => void;
 }
 
 // ── ChatSidebar ───────────────────────────────────────────────────────────────
@@ -53,6 +62,12 @@ export function ChatSidebar({
     fileTransfers,
     onSendFile,
     maxFileSize = 50 * 1024 * 1024,
+    title = 'Room Chat',
+    persistent = false,
+    unavailableText,
+    hasOlder = false,
+    loadingOlder = false,
+    onLoadOlder,
 }: ChatSidebarProps) {
     const [mounted, setMounted] = useState(false);
 
@@ -161,6 +176,21 @@ export function ChatSidebar({
         );
     }, [messages, fileTransfers]);
 
+    // Keep the view in place when older messages are put on top.
+    const anchorRef = useRef<number | null>(null);
+    const loadOlder = () => {
+        const el = messagesContainerRef.current;
+        if (el) anchorRef.current = el.scrollHeight - el.scrollTop;
+        onLoadOlder?.();
+    };
+    useLayoutEffect(() => {
+        const el = messagesContainerRef.current;
+        if (el && anchorRef.current !== null) {
+            el.scrollTop = el.scrollHeight - anchorRef.current;
+            anchorRef.current = null;
+        }
+    }, [mergedMessages]);
+
     const scrollToBottom = () => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
@@ -221,10 +251,10 @@ export function ChatSidebar({
                 `}>
                             <div className="flex items-center gap-2">
                                 <MessageSquare className="w-4 h-4 text-primary" />
-                                <span className={`font-semibold text-sm text-text-main`}>Room Chat</span>
+                                <span className={`font-semibold text-sm text-text-main`}>{title}</span>
                                 {/* Connection indicator */}
                                 {connected ? (
-                                    <span title="e2e encryption active" className="flex items-center justify-center">
+                                    <span title={persistent ? 'End-to-end encrypted, kept until the group is deleted' : 'e2e encryption active'} className="flex items-center justify-center">
                                         <ShieldCheck className="w-4 h-4 text-green-500 hover:text-success transition-colors" />
                                     </span>
                                 ) : (
@@ -248,7 +278,13 @@ export function ChatSidebar({
                             onScroll={handleScroll}
                             className="flex-1 overflow-y-auto px-3 py-4 space-y-3 scroll-smooth relative"
                         >
-                            {!connected ? (
+                            {!connected && unavailableText ? (
+                                <div className="h-full flex flex-col items-center justify-center text-center text-text-muted px-4">
+                                    <ShieldAlert className="w-8 h-8 text-danger mb-3" />
+                                    <p className="text-sm font-medium">Chat unavailable</p>
+                                    <p className="text-xs opacity-80 mt-1">{unavailableText}</p>
+                                </div>
+                            ) : !connected ? (
                                 <div className="h-full flex flex-col items-center justify-center text-center text-text-muted">
                                     <div className="h-40 flex items-center justify-center">
                                         <Mascot
@@ -273,9 +309,30 @@ export function ChatSidebar({
                                     </div>
                                     <p className="text-sm font-medium">No messages yet</p>
                                     <p className="text-xs opacity-60">Be the first to say something!</p>
+                                    {persistent && (
+                                        <p className="text-xs opacity-60 mt-3 max-w-[16rem]">
+                                            Messages stay end-to-end encrypted until the group is deleted. New members can't read earlier messages.
+                                        </p>
+                                    )}
                                 </div>
                             ) : (
-                                mergedMessages.map(msg => (
+                                <>
+                                {persistent && (hasOlder ? (
+                                    <div className="flex justify-center">
+                                        <button
+                                            onClick={loadOlder}
+                                            disabled={loadingOlder}
+                                            className="text-xs font-medium px-3 py-1.5 rounded-full border border-line-subtle bg-surface text-text-muted hover:text-primary hover:border-primary/40 transition-colors disabled:opacity-60"
+                                        >
+                                            {loadingOlder ? 'Loading…' : 'Load earlier messages'}
+                                        </button>
+                                    </div>
+                                ) : (
+                                    <p className="text-center text-xs text-text-muted opacity-70 px-4">
+                                        Start of the history you can read. Messages stay end-to-end encrypted until the group is deleted.
+                                    </p>
+                                ))}
+                                {mergedMessages.map(msg => (
                                     msg.fileTransfer ? (
                                         <FileBubble
                                             key={msg.id}
@@ -302,7 +359,8 @@ export function ChatSidebar({
                                             currentUserId={currentUserId}
                                         />
                                     )
-                                ))
+                                ))}
+                                </>
                             )}
 
                             {/* Typing Indicator */}
