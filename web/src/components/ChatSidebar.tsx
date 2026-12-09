@@ -4,6 +4,7 @@ import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert } fr
 import type { FileTransferInfo } from '@/lib/file-utils';
 import { ChatMessage, TypingUser } from '@/components/room/RoomTopbar';
 import { Mascot } from '@/components/voxy';
+import { useRightPanelLayout } from '@/hooks/useRoomHooks';
 
 // ── Extracted sub-components ──────────────────────────────────────────────────
 import { MessageBubble } from '@/components/chat/MessageBubble';
@@ -80,6 +81,8 @@ export function ChatSidebar({
     const messagesContainerRef = useRef<HTMLDivElement>(null);
     const [isAtBottom, setIsAtBottom] = useState(true);
     const [isResizing, setIsResizing] = useState(false);
+    // Too wide for the room to fit next to it → the chat takes the whole width.
+    const panel = useRightPanelLayout(width);
 
     useEffect(() => {
         if (!isResizing) return;
@@ -217,28 +220,18 @@ export function ChatSidebar({
             {/* ── Sidebar panel ─────────────────────────────────────────────── */}
             {mounted && typeof document !== 'undefined' ? createPortal(
                 <>
-                    {/* Mobile backdrop overlay */}
-                    {isOpen && (
-                        <div
-                            className="fixed inset-0 top-16 z-[45] bg-black/40 sm:hidden"
-                            onClick={onToggle}
-                        />
-                    )}
                     <div
                         className={`
                             fixed top-16 right-0 bottom-0 z-[50]
                             flex flex-col
                             bg-background border-l border-line-subtle
                             ${isOpen ? 'flex' : 'hidden'}
-                            w-full sm:w-auto
                         `}
-                        style={{
-                            width: isOpen && typeof window !== 'undefined' && window.innerWidth >= 640 ? `${width}px` : undefined
-                        }}
+                        style={{ width: panel.full ? '100%' : `${panel.width}px` }}
                     >
-                        {/* Drag Handle */}
+                        {/* Drag Handle (at full width it sits on the left edge, so the chat can be dragged narrower again) */}
                         <div
-                            className="hidden sm:block absolute top-0 left-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 z-[60] transition-colors -ml-1.5"
+                            className={`hidden sm:block absolute top-0 left-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 z-[60] transition-colors ${panel.full ? '' : '-ml-1.5'}`}
                             onMouseDown={(e) => {
                                 e.preventDefault();
                                 setIsResizing(true);
