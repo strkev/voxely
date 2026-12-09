@@ -1,0 +1,12 @@
+[Unit]
+Description=Start a Voxely update requested in the admin panel
+Documentation=https://github.com/strkev/voxely
+
+[Path]
+# Voxely (unprivileged) writes this file; it can only ask for "the latest
+# release" – what gets installed is decided by voxely-self-update.
+PathChanged=/var/lib/voxely/update/request
+Unit=voxely-updater.service
+
+[Install]
+WantedBy=multi-user.target

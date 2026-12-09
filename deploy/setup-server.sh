@@ -232,12 +232,17 @@ chmod 0755 /usr/local/bin/voxely-admin
 
 # Update helper (also used by the GitHub deploy workflow via a narrow sudoers rule).
 install -m 0755 -o root -g root "$SCRIPT_DIR/update.sh" /usr/local/sbin/voxely-update
+# Updates started from the admin panel (root helper, triggered by a path unit).
+install -m 0755 -o root -g root "$SCRIPT_DIR/self-update.sh" /usr/local/sbin/voxely-self-update
 
 # ── systemd ──────────────────────────────────────────────────────────────────
 step "Installing systemd units"
 install -m 0644 "$SCRIPT_DIR/systemd/livekit.service" /etc/systemd/system/livekit.service
 install -m 0644 "$SCRIPT_DIR/systemd/voxely.service" /etc/systemd/system/voxely.service
+install -m 0644 "$SCRIPT_DIR/systemd/voxely-updater.service" /etc/systemd/system/voxely-updater.service
+install -m 0644 "$SCRIPT_DIR/systemd/voxely-updater.path" /etc/systemd/system/voxely-updater.path
 systemctl daemon-reload
+systemctl enable --now voxely-updater.path >/dev/null
 systemctl enable --now livekit >/dev/null
 systemctl enable voxely >/dev/null
 systemctl restart voxely

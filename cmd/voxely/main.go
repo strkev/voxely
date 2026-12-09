@@ -33,6 +33,7 @@ import (
 	"github.com/strkev/voxely/internal/realtime"
 	"github.com/strkev/voxely/internal/server"
 	"github.com/strkev/voxely/internal/store"
+	"github.com/strkev/voxely/internal/update"
 	"github.com/strkev/voxely/web"
 )
 
@@ -170,6 +171,18 @@ func serve(ctx context.Context) error {
 	collector := metrics.New(hub, st, version, cfg.LiveKitInternalURL)
 	go collector.Run(ctx)
 	srv.SetMetrics(collector)
+	// Update check against GitHub; the root helper installs (see internal/update).
+	updateDir := os.Getenv("VOXELY_UPDATE_DIR")
+	if updateDir == "" {
+		updateDir = "/var/lib/voxely/update"
+	}
+	repo := os.Getenv("VOXELY_UPDATE_REPO")
+	if repo == "" {
+		repo = "strkev/voxely"
+	}
+	updater := update.New(repo, version, updateDir)
+	go updater.Run(ctx)
+	srv.SetUpdater(updater)
 	handler := srv.Handler()
 
 	base := func(addr string, h http.Handler) *http.Server {
