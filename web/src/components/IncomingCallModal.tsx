@@ -10,6 +10,10 @@ export const IncomingCallModal: React.FC = () => {
     const { soundVolume, soundsEnabled } = useSettingsStore();
     const { incomingCall, outgoingCall, clearOutgoingCall, clearIncomingCall, friends } = useFriendsStore();
     const callee = outgoingCall ? friends.find(f => f.id === outgoingCall.recipientId) : undefined;
+    // Calls placed from inside a room show as a tile there (CallingTile).
+    const showOutgoing = !!outgoingCall && !outgoingCall.roomId;
+    // Ring back only while it actually rings.
+    const ringing = !!incomingCall || (!!outgoingCall && !outgoingCall.outcome);
     const { respondToCall, terminateCall } = useFriends();
 
     // Safety net: the server ends unanswered calls after 2 minutes. Should
@@ -22,7 +26,7 @@ export const IncomingCallModal: React.FC = () => {
 
     // Play ringing sound
     useEffect(() => {
-        if (!soundsEnabled || (!incomingCall && !outgoingCall)) return;
+        if (!soundsEnabled || !ringing) return;
 
         // Try to resume context if suspended
         const ac = typeof window !== 'undefined' ? (window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext: typeof AudioContext }).AudioContext || (window as unknown as { AudioContext: typeof AudioContext; webkitAudioContext: typeof AudioContext }).webkitAudioContext : null;
@@ -41,9 +45,9 @@ export const IncomingCallModal: React.FC = () => {
         }, 2000);
 
         return () => clearInterval(interval);
-    }, [incomingCall, outgoingCall, soundsEnabled, soundVolume]);
+    }, [ringing, soundsEnabled, soundVolume]);
 
-    if (!incomingCall && !outgoingCall) return null;
+    if (!incomingCall && !showOutgoing) return null;
 
     return (
         <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
@@ -114,7 +118,7 @@ export const IncomingCallModal: React.FC = () => {
                     </motion.div>
                 )}
 
-                {outgoingCall && !incomingCall && (
+                {outgoingCall && showOutgoing && !incomingCall && (
                     <motion.div
                         initial={{ scale: 0.9, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}

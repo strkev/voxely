@@ -181,7 +181,7 @@ Eine WebSocket-Verbindung pro Tab; Nachrichten sind JSON `{"event": "...", "data
 |---|---|
 | `presence:request-sync`, `presence:set-status` | `friend:online-list`, `friend:online`, `friend:offline`, `friend:status-changed`, `friend:open-rooms-list` |
 | `friend:invite` | `friend:invite-received` |
-| `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered`, `call:handled` (an anderem Gerät angenommen/abgelehnt) |
+| `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered`, `call:handled` (an anderem Gerät angenommen/abgelehnt), `call:not-member` (aus einem Gruppenraum angerufen, aber kein Mitglied: es klingelt nicht) |
 | `room:join`, `room:leave`, `room:set-open` | `room:joined`, `room:member-joined`, `room:member-left`, `room:open-status`, `room:error`, `room:removed` |
 | – | `groups:changed`, `group:presence`, `chat:message` (gespeicherte Gruppenchat-Nachricht, Chiffretext), `chat:epoch` (neue Epoche) |
 | `e2ee:key`, `e2ee:request-key` | `e2ee:key`, `e2ee:key-requested` |
@@ -198,6 +198,12 @@ Anruf bleibt bis zu 2 Minuten „klingelnd“ gespeichert; öffnet der Angerufen
 Zeit, bekommt er `call:incoming` beim Verbinden erneut. Danach erhält der Anrufer
 `call:unanswered` und die Benachrichtigung wird durch „Verpasster Anruf“ ersetzt. Ohne Abo
 meldet der Server `via: none` und der Anruf klingelt gar nicht erst.
+
+Wer aus einem Raum heraus anruft, bekommt kein Popup: Im Raster erscheint eine ausgegraute
+Kachel („Calling…“, mit Abbrechen). Nimmt die Person an, wird sie zu ihrer normalen Kachel;
+bei Ablehnung oder ohne Antwort zeigt die Kachel kurz „Declined“ bzw. „No answer“. Aus einem
+Gruppenraum klingelt es nur bei Mitgliedern; Owner und Admins können einen Freund vorher per
+Rückfrage hinzufügen, für normale Mitglieder ist der Anrufknopf bei Nicht-Mitgliedern ausgegraut.
 
 Push (`internal/push`, nur Standardbibliothek): Nachrichten werden nach RFC 8291 (aes128gcm)
 für das Gerät verschlüsselt und mit VAPID (RFC 8292, ES256) signiert; der Push-Dienst sieht nur

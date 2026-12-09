@@ -32,6 +32,7 @@ import { DevInfoOverlay } from '@/components/room/DevInfoOverlay';
 import { ConnectionError } from '@/components/room/ConnectionError';
 import { SecureContextWarning } from '@/components/room/SecureContextWarning';
 import { LeaveConfirmModal } from '@/components/room/LeaveConfirmModal';
+import { AddAndCallModal } from '@/components/room/AddAndCallModal';
 import { CustomControlBar } from '@/components/room/CustomControlBar';
 import { ReactionsProvider } from '@/components/room/Reactions';
 import { WeakConnectionNotice } from '@/components/room/ConnectionQuality';
@@ -50,6 +51,7 @@ function FriendsSidebarWithPresence({
     onClose,
     onToggleOpen,
     onCall,
+    callDisabledReason,
 }: {
     roomId: string;
     isRoomOpen: boolean;
@@ -58,6 +60,7 @@ function FriendsSidebarWithPresence({
     onClose: () => void;
     onToggleOpen?: (isOpen: boolean) => void;
     onCall: (friendId: string) => void;
+    callDisabledReason?: (friendId: string) => string | undefined;
 }) {
     const participants = useParticipants();
     const inRoomUserIds = useMemo(() => {
@@ -77,6 +80,7 @@ function FriendsSidebarWithPresence({
             onClose={onClose}
             onToggleOpen={onToggleOpen}
             onCall={onCall}
+            callDisabledReason={callDisabledReason}
             inRoomUserIds={inRoomUserIds}
         />
     );
@@ -261,9 +265,40 @@ export default function RoomPage() {
         sendRoomInvite(friendId, roomId);
     }, [sendRoomInvite, roomId, roomKind]);
 
+    // Group rooms only let members in: admins add someone before calling them,
+    // plain members can only call people already in the group.
+    const group = useGroupsStore(s => (roomKind === 'group' ? s.groups.find(g => g.id === roomId) : undefined));
+    const canAddToGroup = group?.myRole === 'owner' || group?.myRole === 'admin';
+    const [addAndCall, setAddAndCall] = useState<{ id: string; name: string } | null>(null);
+    const [addingToGroup, setAddingToGroup] = useState(false);
     const handleCallFriend = useCallback((friendId: string) => {
-        initiateCall(friendId);
-    }, [initiateCall]);
+        if (group && !group.members.some(m => m.id === friendId)) {
+            if (!canAddToGroup) {
+                toast.error('Only the group\'s admins can add people.');
+                return;
+            }
+            const friend = useFriendsStore.getState().friends.find(f => f.id === friendId);
+            setAddAndCall({ id: friendId, name: friend?.name ?? 'This friend' });
+            return;
+        }
+        initiateCall(friendId, roomId);
+    }, [group, canAddToGroup, initiateCall, roomId]);
+    const callDisabledReason = useCallback((friendId: string) => {
+        if (!group || canAddToGroup || group.members.some(m => m.id === friendId)) return undefined;
+        return "Not in this group. Only the group's admins can add people.";
+    }, [group, canAddToGroup]);
+    const confirmAddAndCall = useCallback(async () => {
+        if (!addAndCall) return;
+        setAddingToGroup(true);
+        const err = await useGroupsStore.getState().addMember(roomId, addAndCall.id);
+        setAddingToGroup(false);
+        setAddAndCall(null);
+        if (err) {
+            toast.error(err);
+            return;
+        }
+        initiateCall(addAndCall.id, roomId);
+    }, [addAndCall, roomId, initiateCall]);
 
     const [copied, setCopied] = useState(false);
     const controlBarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -457,7 +492,7 @@ export default function RoomPage() {
                 {/* Collapsible control bar */}
                 {controlBarVisible ? (
                     <div
-                        className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-200 ${chatOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
+                        className={`fixed bottom-4 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-200 ${chatOpen ? 'max-sm:opacity-0 max-sm:pointer-events-none' : ''}`}
                         onMouseEnter={() => {
                             if (autoHideControlBar && controlBarTimerRef.current) {
                                 clearTimeout(controlBarTimerRef.current);
@@ -501,6 +536,7 @@ export default function RoomPage() {
                                 onClose={() => setFriendsSidebarOpen(false)}
                                 onToggleOpen={roomKind === 'group' ? undefined : handleToggleOpenRoom}
                                 onCall={handleCallFriend}
+                                callDisabledReason={callDisabledReason}
                             />
                         </div>
                     </>
@@ -516,6 +552,13 @@ export default function RoomPage() {
             <RoomInviteBanner />
 
             {/* Leave confirmation modal overlay */}
+            <AddAndCallModal
+                person={addAndCall?.name ?? null}
+                groupName={group?.name ?? ''}
+                busy={addingToGroup}
+                onCancel={() => setAddAndCall(null)}
+                onConfirm={confirmAddAndCall}
+            />
             <LeaveConfirmModal
                 isOpen={!!pendingTarget}
                 onCancel={cancelLeave}

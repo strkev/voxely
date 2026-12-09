@@ -84,7 +84,7 @@ export function GroupsSection() {
             </div>
 
             {loaded && groups.length === 0 ? (
-                <div className="bg-surface border border-dashed border-line rounded-2xl px-5 py-4 flex items-center gap-3 text-sm text-text-muted">
+                <div className="bg-surface border border-line-subtle rounded-2xl px-5 py-4 flex items-center gap-3 text-sm text-text-muted">
                     <Users className="w-5 h-5 shrink-0 text-text-faint" />
                     <p>Groups keep a room for the same people, like your weekly gaming night. Only members can join.</p>
                 </div>

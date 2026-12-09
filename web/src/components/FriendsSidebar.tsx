@@ -19,11 +19,13 @@ interface FriendsSidebarProps {
     onToggleOpen?: (isOpen: boolean) => void;
     /** Callback to initiate a direct call */
     onCall?: (friendId: string) => void;
+    /** Why calling this friend from here is not possible (button greyed out). */
+    callDisabledReason?: (friendId: string) => string | undefined;
     /** IDs of users already in the current room */
     inRoomUserIds?: Set<string>;
 }
 
-export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequests, onClose, onToggleOpen, onCall, inRoomUserIds }: FriendsSidebarProps) {
+export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequests, onClose, onToggleOpen, onCall, callDisabledReason, inRoomUserIds }: FriendsSidebarProps) {
     const { friends, userStatuses, incomingRequests, removeFriend, isSidebarCollapsed, setSidebarCollapsed } = useFriendsStore();
     const [search, setSearch] = useState('');
     const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
@@ -253,9 +255,10 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                                             {onCall && !inRoomUserIds?.has(friend.id) && (
                                                 <button
                                                     onClick={() => onCall(friend.id)}
-                                                    className="friends-sidebar__call-btn"
-                                                    title="Call"
-                                                    aria-label={`Call ${friend.name}`}
+                                                    disabled={!!callDisabledReason?.(friend.id)}
+                                                    className="friends-sidebar__call-btn disabled:opacity-35 disabled:cursor-not-allowed disabled:pointer-events-auto"
+                                                    title={callDisabledReason?.(friend.id) ?? 'Call'}
+                                                    aria-label={callDisabledReason?.(friend.id) ? `Call ${friend.name}: ${callDisabledReason(friend.id)}` : `Call ${friend.name}`}
                                                 >
                                                     <Phone className="w-3.5 h-3.5" />
                                                 </button>

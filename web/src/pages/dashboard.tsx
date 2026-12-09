@@ -171,7 +171,7 @@ export default function DashboardPage() {
                     </h2>
 
                     {openRooms.length === 0 ? (
-                        <div className="bg-surface border border-dashed border-line rounded-2xl px-5 py-4 flex items-center gap-3 text-sm text-text-muted">
+                        <div className="bg-surface border border-line-subtle rounded-2xl px-5 py-4 flex items-center gap-3 text-sm text-text-muted">
                             <DoorOpen className="w-5 h-5 shrink-0 text-text-faint" />
                             <p>None of your friends has a room open right now. Create one below and invite them.</p>
                         </div>

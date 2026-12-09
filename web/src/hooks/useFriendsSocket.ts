@@ -1,6 +1,6 @@
 import { useEffect, useCallback } from 'react';
 import { realtime } from '@/lib/realtime';
-import { useFriendsStore, UserStatus, RoomInvitation, Friend, FriendRequestIncoming, OpenRoom, IncomingCall } from '@/store/useFriendsStore';
+import { useFriendsStore, UserStatus, RoomInvitation, Friend, FriendRequestIncoming, OpenRoom, IncomingCall, type OutgoingCall } from '@/store/useFriendsStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useRouter } from '@/lib/router';
 import { toast } from '@/lib/toast';
@@ -16,6 +16,19 @@ import { useGroupsStore } from '@/store/useGroupsStore';
  * invite-received, open-rooms-list, request-received/accepted/declined,
  * removed, profile-updated), room:open-status and call:* events.
  */
+/**
+ * A call placed from inside a room ended: the tile shows the outcome briefly
+ * (or, once accepted, waits until the person shows up), then goes away – if
+ * no newer call replaced it meanwhile.
+ */
+function finishInRoomCall(call: OutgoingCall, outcome: NonNullable<OutgoingCall['outcome']>, ms = 3000) {
+    const next = { ...call, outcome };
+    useFriendsStore.getState().setOutgoingCall(next);
+    setTimeout(() => {
+        if (useFriendsStore.getState().outgoingCall === next) useFriendsStore.getState().clearOutgoingCall();
+    }, ms);
+}
+
 export function useFriendsSocket(userId: string | null) {
     const {
         setOnlineList,
@@ -139,8 +152,21 @@ export function useFriendsSocket(userId: string | null) {
             if (!incomingCall && !outgoingCall) return;
             if (typeof roomId !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(roomId)) return;
             clearIncomingCall();
+            if (!incomingCall && outgoingCall?.roomId === roomId) {
+                // Called from inside this room: stay; the tile waits for them.
+                finishInRoomCall(outgoingCall, 'joining', 30_000);
+                return;
+            }
             clearOutgoingCall();
             router.push(`/room/${roomId}`);
+        });
+
+        on('call:not-member', ({ friendId }: { friendId: string }) => {
+            const call = useFriendsStore.getState().outgoingCall;
+            if (!call || call.recipientId !== friendId) return;
+            clearOutgoingCall();
+            const friend = useFriendsStore.getState().friends.find(f => f.id === friendId);
+            toast.error(`${friend?.name || 'They'} isn't in this group. An admin has to add them first.`);
         });
 
         on('call:ringing', ({ friendId, via }: { friendId: string; via: 'app' | 'push' | 'none' }) => {
@@ -158,12 +184,21 @@ export function useFriendsSocket(userId: string | null) {
         on('call:unanswered', ({ friendId }: { friendId: string }) => {
             const call = useFriendsStore.getState().outgoingCall;
             if (!call || call.recipientId !== friendId) return;
+            if (call.roomId) {
+                finishInRoomCall(call, 'unanswered');
+                return;
+            }
             clearOutgoingCall();
             const friend = useFriendsStore.getState().friends.find(f => f.id === friendId);
             toast(`${friend?.name || 'User'} didn't answer.`);
         });
 
         on('call:rejected', ({ fromUserId }: { fromUserId: string }) => {
+            const call = useFriendsStore.getState().outgoingCall;
+            if (call?.roomId && call.recipientId === fromUserId) {
+                finishInRoomCall(call, 'declined');
+                return;
+            }
             clearOutgoingCall();
             const friend = useFriendsStore.getState().friends.find(f => f.id === fromUserId);
             toast.error(`${friend?.name || 'User'} declined the call.`);
@@ -196,8 +231,8 @@ export function useFriendsSocket(userId: string | null) {
         realtime.emit('room:set-open', { roomId, isOpen });
     }, []);
 
-    const initiateCall = useCallback((friendId: string) => {
-        setOutgoingCall({ recipientId: friendId, roomId: null });
+    const initiateCall = useCallback((friendId: string, fromRoomId?: string) => {
+        setOutgoingCall({ recipientId: friendId, roomId: fromRoomId ?? null });
         realtime.emit('call:initiate', { friendId });
     }, [setOutgoingCall]);
 
