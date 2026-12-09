@@ -17,13 +17,6 @@ export interface ChatMessage {
     name: string;
     timestamp: string; // ISO string
     fileTransfer?: Record<string, unknown>; // Avoid circular dependency with useFileTransfer
-    reactions?: ChatMessageReaction[];
-}
-
-export interface ChatMessageReaction {
-    index: number;   // into REACTIONS (lib/reactions)
-    names: string[]; // who reacted
-    mine: boolean;
 }
 
 export interface TypingUser {
@@ -33,6 +26,8 @@ export interface TypingUser {
 
 interface RoomTopbarProps {
     roomId: string;
+    /** Shown for group rooms, so members see which group they are in. */
+    roomName?: string;
     user: User | null;
     incomingRequests: FriendRequestIncoming[];
     handleCopyLink: () => void;
@@ -63,6 +58,7 @@ function LocalCameraAwareQuickAction({ onOpenSettings }: { onOpenSettings: () =>
 
 export function RoomTopbar({
     roomId,
+    roomName,
     user,
     incomingRequests,
     handleCopyLink,
@@ -96,7 +92,7 @@ export function RoomTopbar({
     const keyWarnings = useKeyWarnings();
 
     // End-to-end encrypted chat over the LiveKit data channel
-    const { send, react, chatMessages } = useChat();
+    const { send, chatMessages } = useChat();
     const connectionState = useConnectionState();
     const chatConnected = connectionState === ConnectionState.Connected;
 
@@ -107,19 +103,8 @@ export function RoomTopbar({
             timestamp: new Date(m.timestamp).toISOString(),
             userId: m.from?.identity ?? 'unknown',
             name: m.from?.name ?? 'Unknown',
-            reactions: m.reactions
-                ? Object.entries(m.reactions).map(([index, who]) => ({
-                    index: Number(index),
-                    names: who.map(r => r.name),
-                    mine: who.some(r => r.identity === user?.id),
-                }))
-                : undefined,
         }));
-    }, [chatMessages, user?.id]);
-
-    const reactToMessage = useCallback((messageId: string, index: number) => {
-        react(messageId, index).catch(console.error);
-    }, [react]);
+    }, [chatMessages]);
 
     const sendMessage = useCallback((text: string) => {
         send(text).catch(console.error);
@@ -215,6 +200,17 @@ export function RoomTopbar({
             </button>
             <EncryptionInfoModal isOpen={showE2EE} onClose={() => setShowE2EE(false)} />
 
+            {/* Group name */}
+            {roomKind === 'group' && roomName && (
+                <div
+                    className="min-w-0 flex items-center gap-2 h-[42px] px-3.5 rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border bg-glass border-glass-line text-text-main"
+                    title={`Group: ${roomName}`}
+                >
+                    <Users className="w-4 h-4 shrink-0 text-primary" />
+                    <span className="truncate max-w-[10rem] sm:max-w-[16rem]">{roomName}</span>
+                </div>
+            )}
+
             <div className="flex-1 min-w-[8px]" />
             <LocalCameraAwareQuickAction onOpenSettings={() => { setSettingsTab('video'); setShowSettings(true); }} />
 
@@ -224,7 +220,6 @@ export function RoomTopbar({
                 roomId={roomId}
                 currentUserId={user?.id ?? ''}
                 messages={messages}
-                onReact={reactToMessage}
                 typingUsers={[]} // Currently disabled for LiveKit native chat
                 sendMessage={sendMessage}
                 sendTyping={() => {}} // Disabled

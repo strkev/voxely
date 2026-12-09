@@ -428,6 +428,7 @@ export default function RoomPage() {
                 {/* Top bar */}
                 <RoomTopbar
                     roomId={roomId}
+                    roomName={roomName}
                     user={user}
                     incomingRequests={incomingRequests}
                     handleCopyLink={handleCopyLink}

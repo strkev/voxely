@@ -18,7 +18,6 @@ interface ChatSidebarProps {
     messages: ChatMessage[];
     typingUsers?: TypingUser[];
     sendMessage: (text: string) => void;
-    onReact?: (messageId: string, index: number) => void;
     sendTyping?: (isTyping: boolean) => void;
     connected: boolean;
     isOpen: boolean;
@@ -41,7 +40,6 @@ export function ChatSidebar({
     messages,
     typingUsers = [],
     sendMessage,
-    onReact,
     sendTyping,
     connected,
     isOpen,
@@ -302,7 +300,6 @@ export function ChatSidebar({
                                             msg={msg}
                                             isOwn={msg.userId === currentUserId}
                                             currentUserId={currentUserId}
-                                            onReact={onReact}
                                         />
                                     )
                                 ))

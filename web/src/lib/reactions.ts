@@ -1,5 +1,5 @@
 /**
- * The emojis Voxely can send as reactions, in the room and on chat messages.
+ * The emojis Voxely can send as reactions in the room.
  * Only the index travels over the wire, so a peer can never inject other text.
  */
 export const REACTIONS = ['👍', '❤️', '😂', '😮', '👏', '🎉'] as const;
