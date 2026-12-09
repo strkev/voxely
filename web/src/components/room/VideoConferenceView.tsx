@@ -3,6 +3,7 @@ import { useTracks, TrackReferenceOrPlaceholder } from '@/lib/livekit-react';
 import { Track } from 'livekit-client';
 import { useRoomSounds } from '@/hooks/useRoomSounds';
 import { SpotlightableTile } from './SpotlightableTile';
+import { CallingTile, useInRoomCall } from './CallingTile';
 
 // ─── Unique key for each track (identity + source avoids duplicates on screen share) ──
 export function trackKey(track: TrackReferenceOrPlaceholder, fallback: number): string {
@@ -13,6 +14,8 @@ export function trackKey(track: TrackReferenceOrPlaceholder, fallback: number): 
 
 export function VideoConferenceView() {
     useRoomSounds();
+    // Someone being called from here gets a placeholder tile.
+    const calling = !!useInRoomCall();
 
     const tracks = useTracks(
         [
@@ -66,7 +69,7 @@ export function VideoConferenceView() {
                     </div>
 
                     {/* Sidebar — other participants */}
-                    {otherTracks.length > 0 && (
+                    {(otherTracks.length > 0 || calling) && (
                         <div className="flex flex-row sm:flex-col gap-1.5 sm:gap-2 w-full sm:w-60 shrink-0 overflow-x-auto sm:overflow-y-auto scrollbar-hide snap-x sm:snap-none snap-mandatory">
                             {otherTracks.map((track, i) => (
                                 <div key={trackKey(track, i)} className="aspect-video w-[calc(50%-0.375rem)] sm:w-full shrink-0 snap-start">
@@ -78,6 +81,11 @@ export function VideoConferenceView() {
                                     />
                                 </div>
                             ))}
+                            {calling && (
+                                <div className="aspect-video w-[calc(50%-0.375rem)] sm:w-full shrink-0 snap-start">
+                                    <CallingTile />
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>
@@ -86,7 +94,7 @@ export function VideoConferenceView() {
     }
 
     // ── GRID MODE ───────────────────────────────────────────────────────────
-    const count = tracks.length;
+    const count = tracks.length + (calling ? 1 : 0);
     const gridCols =
         count <= 1 ? 'grid-cols-1' :
             count <= 4 ? 'grid-cols-1 sm:grid-cols-2' :
@@ -108,6 +116,7 @@ export function VideoConferenceView() {
                         onSpotlight={handleSpotlight}
                     />
                 ))}
+                {calling && <CallingTile />}
             </div>
         </div>
     );

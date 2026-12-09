@@ -48,7 +48,10 @@ export interface IncomingCall {
 
 export interface OutgoingCall {
     recipientId: string;
+    /** Set when called from inside a room: shown as a tile there, no popup. */
     roomId: string | null;
+    /** In-room calls: what happened, shown on the tile before it goes away. */
+    outcome?: 'joining' | 'declined' | 'unanswered';
     /** How the callee is reached: in the app, or via push notification (offline). */
     via?: 'app' | 'push';
 }

@@ -192,6 +192,14 @@ func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
 	if tooMany {
 		return
 	}
+	// From a group room, only members can be pulled in: anyone else would
+	// accept and then be refused at the door. The caller adds them first.
+	if lr := h.currentRoom(c.userID); lr != nil && lr.kind == "group" {
+		if _, err := h.store.GroupRole(ctx, lr.id, friendID); err != nil {
+			c.emit("call:not-member", map[string]any{"friendId": friendID})
+			return
+		}
+	}
 	key := c.userID + "|" + friendID
 	pc := pendingCall{deadline: time.Now().Add(callRingTimeout), callerName: callerName}
 

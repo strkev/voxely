@@ -6,7 +6,7 @@ import type { UserStatus } from '@/store/useFriendsStore';
 interface FriendsContextType {
     sendRoomInvite: (friendId: string, roomId: string) => void;
     toggleRoomOpen: (roomId: string, isOpen: boolean) => void;
-    initiateCall: (friendId: string) => void;
+    initiateCall: (friendId: string, fromRoomId?: string) => void;
     respondToCall: (callerId: string, accepted: boolean) => void;
     terminateCall: (friendId: string) => void;
     setStatus: (status: UserStatus) => void;

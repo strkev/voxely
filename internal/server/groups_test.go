@@ -151,6 +151,23 @@ func TestGroups(t *testing.T) {
 		t.Fatal("removed member still lists the group")
 	}
 
+	// ── calls from a group room ring members only ───────────────────────
+	wb := bob.ws()
+	wb.send("room:join", map[string]string{"roomId": gid, "publicKey": pubKey(t)})
+	wb.expect("room:joined")
+	wb.send("call:initiate", map[string]string{"friendId": carolID})
+	if ev := wb.expect("call:not-member"); ev["friendId"] != carolID {
+		t.Fatalf("call to non-member: %v", ev)
+	}
+	wb.send("call:initiate", map[string]string{"friendId": aliceID})
+	wb.expect("call:ringing")
+	if inc := wa.expect("call:incoming"); inc == nil {
+		t.Fatal("member was not called")
+	}
+	wb.send("call:terminate", map[string]string{"friendId": aliceID})
+	wa.expect("call:terminated")
+	wb.send("room:leave", map[string]string{})
+
 	// ── owner leaves: the admin takes over ──────────────────────────────
 	if code, body := alice.do("DELETE", "/api/groups/"+gid+"/members/"+aliceID, nil); code != http.StatusOK || body["groupDeleted"] != false {
 		t.Fatalf("owner leave: %d %v", code, body)

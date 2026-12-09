@@ -36,8 +36,6 @@ export function SpotlightableTile({
     isSpotlit = false,
     onSpotlight,
 }: SpotlightableTileProps) {
-    const { theme } = useSettingsStore();
-    const isDark = theme === 'dark' || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
     const isSpeaking = useIsSpeaking(trackRef?.participant ?? undefined);
     const isScreenShare = trackRef?.source === Track.Source.ScreenShare;
@@ -155,7 +153,7 @@ export function SpotlightableTile({
             } as React.CSSProperties}
         >
             {(isCameraTrack || !isWatching) && (
-                <div className={`absolute inset-0 flex items-center justify-center z-0 rounded-[16px] overflow-hidden ${isDark ? 'bg-[#111]' : 'bg-app-surface'} ${isFullScreen ? 'rounded-none' : ''}`}>
+                <div className={`absolute inset-0 flex items-center justify-center z-0 rounded-[16px] overflow-hidden bg-surface border border-line-subtle ${isFullScreen ? 'rounded-none border-0' : ''}`}>
                     <div
                         className={`w-[32%] max-w-[120px] min-w-[40px] aspect-square rounded-full flex items-center justify-center font-bold shadow-md transition-all duration-500 ${isSpeaking ? 'avatar-speaking' : ''} pointer-events-none`}
                         style={{
@@ -189,13 +187,13 @@ export function SpotlightableTile({
                     {trackRef && <ParticipantTile trackRef={trackRef} />}
 
                     {/* Custom Participant Name & Status Badge */}
-                    <div className={`absolute bottom-1.5 left-1.5 z-20 flex items-center gap-2 backdrop-blur-md px-2 py-1 rounded-md border pointer-events-none ${isDark ? 'bg-black/55 border-white/5' : 'bg-glass border-black/5 shadow-sm'}`}>
+                    <div className="absolute bottom-2 left-2 z-20 flex items-center gap-1.5 backdrop-blur-md pl-2 pr-2.5 py-1 rounded-lg pointer-events-none bg-surface-3/90 shadow-sm">
                         {!isScreenShare && (
-                            <div className={`p-0.5 rounded-sm flex items-center justify-center ${isMicMuted ? 'text-primary' : 'text-green-500'}`}>
-                                {isMicMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                            <div className={`flex items-center justify-center ${isMicMuted ? 'text-primary' : 'text-green-500'}`}>
+                                {isMicMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
                             </div>
                         )}
-                        <span className={`text-base font-semibold truncate max-w-[250px] ${isDark ? 'text-white/90' : 'text-text-main'}`}>
+                        <span className="text-sm font-semibold truncate max-w-[250px] text-text-main">
                             {participantName}{isScreenShare ? ' screen share' : ''}
                         </span>
                         {!isScreenShare && <ConnectionQualityBars participant={trackRef?.participant} />}
@@ -253,7 +251,7 @@ export function SpotlightableTile({
                 <div
                     className={`
                         absolute top-2 left-2 z-20 flex items-center p-1.5 rounded-lg backdrop-blur-md shadow-md transition-opacity duration-200
-                        ${isDark ? 'bg-black/40' : 'bg-white/60'}
+                        bg-glass border border-glass-line
                         ${isSpotlit ? 'top-10' : ''} 
                         opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 group/volume
                     `}
@@ -261,7 +259,7 @@ export function SpotlightableTile({
                 >
                     <button
                         onClick={() => setShowVolumeModal(true)}
-                        className={`hover:text-primary transition-colors focus:outline-none shrink-0 ${isDark ? 'text-white' : 'text-text-main'}`}
+                        className={`hover:text-primary transition-colors focus:outline-none shrink-0 text-text-main`}
                         title={isLocallyMuted || volume === 0 ? "Adjust Volume (Currently Muted)" : "Adjust Volume"}
                     >
                         {isLocallyMuted || volume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
