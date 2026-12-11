@@ -5,15 +5,15 @@ import { isAcceptablePassword } from '@/lib/password-strength';
 import { PasswordStrengthMeter } from '@/components/ui/PasswordStrengthMeter';
 import { DeleteAccountModal } from '@/components/settings/DeleteAccountModal';
 import { DevicesSection } from '@/components/settings/DevicesSection';
-import { InvitesSection } from '@/components/settings/InvitesSection';
 import { Check, Loader2, Trash2 } from '@/lib/icons';
 import { Button } from '@/components/ui/Button';
 
-interface AccountTabProps {
+interface SecurityTabProps {
     onClose: () => void;
 }
 
-export function AccountTab({ onClose }: AccountTabProps) {
+/** Password, signed-in devices and account deletion ("Login & Security"). */
+export function SecurityTab({ onClose }: SecurityTabProps) {
     const router = useRouter();
     const { user, changePassword, deleteAccount } = useAuthStore();
 
@@ -167,11 +167,9 @@ export function AccountTab({ onClose }: AccountTabProps) {
 
                 <DevicesSection refreshKey={devicesVersion} />
 
-                <InvitesSection />
-
                 <div className="h-px bg-line-subtle" />
 
-                {/* Same look as the other sections; the confirmation dialog carries the warning. */}
+                {/* A normal section; the confirmation dialog carries the warning. */}
                 <div className="space-y-3">
                     <h4 className="text-xs font-bold text-text-muted uppercase tracking-widest px-1">Delete Account</h4>
                     <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-line-subtle bg-surface-2">
@@ -179,7 +177,7 @@ export function AccountTab({ onClose }: AccountTabProps) {
                             Removes your account and all its data permanently.
                         </p>
                         <Button variant="secondary" size="compact" className="shrink-0" onClick={() => setShowDeleteModal(true)}>
-                            <Trash2 className="w-4 h-4" /> Delete…
+                            <Trash2 className="w-4 h-4" /> Delete
                         </Button>
                     </div>
                 </div>

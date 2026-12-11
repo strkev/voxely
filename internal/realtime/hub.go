@@ -64,6 +64,7 @@ type Hub struct {
 	originHosts []string
 
 	groupPushAt map[string]time.Time // last "someone is in the group" push per group
+	chatPushAt  map[string]time.Time // last "new message" push per group and member
 
 	// Users who had the app open today (only the count leaves the hub).
 	activeDay   string
@@ -96,6 +97,7 @@ func NewHub(st *store.Store, originHosts []string) *Hub {
 		pendingCalls: make(map[string]pendingCall),
 		originHosts:  originHosts,
 		groupPushAt:  make(map[string]time.Time),
+		chatPushAt:   make(map[string]time.Time),
 	}
 }
 

@@ -67,7 +67,6 @@ export default function RoomPage() {
 
     // ── Chat state ────────────────────────────────────────────────────────────
     const soundsEnabled = useSettingsStore(s => s.soundsEnabled);
-    const soundVolume = useSettingsStore(s => s.soundVolume);
     const videoQuality = useSettingsStore(s => s.videoQuality);
     const showDevInfo = useSettingsStore(s => s.showDevInfo);
     const controlBarVisible = useSettingsStore(s => s.controlBarVisible);
@@ -75,7 +74,6 @@ export default function RoomPage() {
     const screenShareFps = useSettingsStore(s => s.screenShareFps);
     const theme = useSettingsStore(s => s.theme);
     const hydrated = useSettingsStore(s => s.hydrated);
-    const joinUnmuted = useSettingsStore(s => s.joinUnmuted);
     const setControlBarVisible = useSettingsStore(s => s.setControlBarVisible);
 
     // UI Store access
@@ -83,6 +81,7 @@ export default function RoomPage() {
         chatOpen, setChatOpen, chatSidebarWidth,
         e2eeOpen, setE2eeOpen,
         groupSettingsOpen, setGroupSettingsOpen,
+        effectsOpen,
         setUnread,
         friendsSidebarOpen, setFriendsSidebarOpen,
         isRoomOpen: uiIsRoomOpen, setIsRoomOpen: setUiIsRoomOpen,
@@ -96,6 +95,7 @@ export default function RoomPage() {
         setE2eeOpen: s.setE2eeOpen,
         groupSettingsOpen: s.groupSettingsOpen,
         setGroupSettingsOpen: s.setGroupSettingsOpen,
+        effectsOpen: s.effectsOpen,
         setUnread: s.setUnread,
         friendsSidebarOpen: s.friendsSidebarOpen,
         setFriendsSidebarOpen: s.setFriendsSidebarOpen,
@@ -182,10 +182,10 @@ export default function RoomPage() {
         setIsSecureContext(isSecure);
     }, []);
 
-    // Chat, encryption details and group settings share the right-hand panel
+    // Chat, encryption details, group settings and camera effects share the right-hand panel
     // (one at a time). If the room would get too narrow next to it, the panel
     // covers the whole width and the room keeps its full size behind it.
-    const rightPanelOpen = chatOpen || e2eeOpen || groupSettingsOpen;
+    const rightPanelOpen = chatOpen || e2eeOpen || groupSettingsOpen || effectsOpen;
     const rightPanel = useRightPanelLayout(chatSidebarWidth);
     const roomPadding = rightPanelOpen && !rightPanel.full ? rightPanel.width : 0;
     const isCompact = windowWidth - roomPadding < 700;
@@ -196,7 +196,7 @@ export default function RoomPage() {
 
     const handleConfirmLeave = useCallback(() => {
         if (soundsEnabled) {
-            playSound('leave', soundVolume);
+            playSound('leave');
         }
 
         const target = storeConfirmLeave();
@@ -207,7 +207,7 @@ export default function RoomPage() {
                 router.push(target);
             }, 400);
         }
-    }, [storeConfirmLeave, router, soundsEnabled, soundVolume]);
+    }, [storeConfirmLeave, router, soundsEnabled]);
 
 
     // Escape key closes the right-hand panel (chat or encryption details)
@@ -218,6 +218,7 @@ export default function RoomPage() {
             if (ui.chatOpen) setChatOpen(false);
             if (ui.e2eeOpen) setE2eeOpen(false);
             if (ui.groupSettingsOpen) setGroupSettingsOpen(false);
+            if (ui.effectsOpen) ui.setEffectsOpen(false);
         };
         document.addEventListener('keydown', handleKeyDown);
         return () => document.removeEventListener('keydown', handleKeyDown);
@@ -251,7 +252,7 @@ export default function RoomPage() {
             <LiveKitRoom
                 room={room}
                 video={false}
-                audio={joinUnmuted}
+                audio={true}
                 token={livekitToken || undefined}
                 serverUrl={serverUrl}
                 data-lk-theme="default"
@@ -303,7 +304,7 @@ export default function RoomPage() {
                             }
                         }}
                     >
-                        <CustomControlBar />
+                        <CustomControlBar showLabels={windowWidth - roomPadding >= 960} />
                     </div>
                 ) : (
                     <button

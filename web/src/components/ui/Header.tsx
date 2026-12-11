@@ -3,7 +3,7 @@ import { Link } from '@/lib/router';
 import { useRouter, usePathname } from '@/lib/router';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useLeaveGuardStore } from '@/store/useLeaveGuardStore';
-import { ChevronDown, LogOut, LayoutDashboard, Settings, ShieldCheck, Users } from '@/lib/icons';
+import { ChevronDown, LogOut, Settings, ShieldCheck, Users } from '@/lib/icons';
 import { FriendRequestsModal } from '@/components/FriendRequestsModal';
 import { SettingsModal } from '@/components/SettingsModal';
 import { useFriendsStore, UserStatus } from '@/store/useFriendsStore';
@@ -154,14 +154,6 @@ export function Header() {
 
                                     {/* Menu items */}
                                     <div className="py-1.5">
-                                        <button
-                                            onClick={() => { setOpen(false); navigateOrGuard('/dashboard'); }}
-                                            className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-surface-2 transition-colors"
-                                        >
-                                            <LayoutDashboard className="w-4 h-4 text-text-muted" />
-                                            Dashboard
-                                        </button>
-
                                         {isAdmin && (
                                             <button
                                                 onClick={() => { setOpen(false); navigateOrGuard('/admin'); }}

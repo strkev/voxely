@@ -11,15 +11,75 @@ interface StatsState {
     receivedRate: string;
 }
 
+/** Bits per second in the fitting unit: bps, kbps, Mbps, Gbps. */
+function formatRate(bps: number): string {
+    const units = ['bps', 'kbps', 'Mbps', 'Gbps'];
+    let i = 0;
+    while (bps >= 1000 && i < units.length - 1) {
+        bps /= 1000;
+        i++;
+    }
+    return `${i === 0 ? Math.round(bps) : bps.toFixed(1)} ${units[i]}`;
+}
+
+/** Bytes in the fitting unit (KB, MB, GB, TB); empty below 1 KB. */
+function formatBytes(bytes: number): string {
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let v = bytes / 1024;
+    if (v < 1) return '';
+    let i = 0;
+    while (v >= 1024 && i < units.length - 1) {
+        v /= 1024;
+        i++;
+    }
+    return `${parseFloat(v.toFixed(1))} ${units[i]}`;
+}
+
+const POS_KEY = 'dev-overlay-pos';
+const MARGIN = 8;
+
+type Pos = { x: number; y: number };
+
+function loadPos(): Pos | null {
+    try {
+        const p = JSON.parse(localStorage.getItem(POS_KEY) || 'null');
+        return p && typeof p.x === 'number' && typeof p.y === 'number' ? p : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Keeps the overlay fully on screen. */
+function clamp(pos: Pos, el: HTMLElement | null): Pos {
+    const w = el?.offsetWidth ?? 0;
+    const h = el?.offsetHeight ?? 0;
+    return {
+        x: Math.min(Math.max(MARGIN, pos.x), Math.max(MARGIN, window.innerWidth - w - MARGIN)),
+        y: Math.min(Math.max(MARGIN, pos.y), Math.max(MARGIN, window.innerHeight - h - MARGIN)),
+    };
+}
+
+/**
+ * Upload / download bitrate of this connection (Settings → Interface →
+ * Developer Overlay). Floats above everything and can be dragged anywhere;
+ * the position is remembered.
+ */
 export function DevInfoOverlay() {
     const room = useRoomContext();
     const setShowDevInfo = useSettingsStore(s => s.setShowDevInfo);
+    const elRef = useRef<HTMLDivElement>(null);
+    // null until placed: then top centre, below the room's topbar.
+    const [pos, setPos] = useState<Pos | null>(loadPos);
+    const dragRef = useRef<{ dx: number; dy: number; id: number } | null>(null);
+    const [dragging, setDragging] = useState(false);
+    const posRef = useRef(pos);
+    posRef.current = pos;
 
     const [stats, setStats] = useState<StatsState>({
         sentBytes: 0,
         receivedBytes: 0,
-        sentRate: '0 kbps',
-        receivedRate: '0 kbps'
+        sentRate: formatRate(0),
+        receivedRate: formatRate(0)
     });
 
     const [mounted, setMounted] = useState(false);
@@ -74,14 +134,14 @@ export function DevInfoOverlay() {
                     const sentDiff = Math.max(0, totalSent - lastStatsRef.current.sent);
                     const receivedDiff = Math.max(0, totalReceived - lastStatsRef.current.received);
 
-                    const sentBitrate = Math.round((sentDiff * 8) / (elapsedSeconds * 1000));
-                    const receivedBitrate = Math.round((receivedDiff * 8) / (elapsedSeconds * 1000));
+                    const sentBitrate = (sentDiff * 8) / elapsedSeconds;
+                    const receivedBitrate = (receivedDiff * 8) / elapsedSeconds;
 
                     setStats({
                         sentBytes: totalSent,
                         receivedBytes: totalReceived,
-                        sentRate: sentBitrate >= 1000 ? `${(sentBitrate / 1000).toFixed(1)} Mbps` : `${sentBitrate} kbps`,
-                        receivedRate: receivedBitrate >= 1000 ? `${(receivedBitrate / 1000).toFixed(1)} Mbps` : `${receivedBitrate} kbps`
+                        sentRate: formatRate(sentBitrate),
+                        receivedRate: formatRate(receivedBitrate),
                     });
                 }
             } else {
@@ -96,45 +156,77 @@ export function DevInfoOverlay() {
         return () => clearInterval(interval);
     }, [room]);
 
-    const formatBytes = (bytes: number) => {
-        if (bytes === 0) return '0 B';
-        const k = 1024;
-        const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-        const i = Math.floor(Math.log(bytes) / Math.log(k));
-        return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+
+    // First placement, and back on screen when the window shrinks.
+    useEffect(() => {
+        if (!mounted) return;
+        const place = () => setPos(p => {
+            const el = elRef.current;
+            if (p) return clamp(p, el);
+            const headerH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--header-height')) || 64;
+            return clamp({ x: (window.innerWidth - (el?.offsetWidth ?? 0)) / 2, y: headerH + 70 }, el);
+        });
+        place();
+        window.addEventListener('resize', place);
+        return () => window.removeEventListener('resize', place);
+    }, [mounted]);
+
+    const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (e.button !== 0 || (e.target as HTMLElement).closest('button') || !pos) return;
+        dragRef.current = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, id: e.pointerId };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        setDragging(true);
+    };
+    const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+        const d = dragRef.current;
+        if (!d || d.id !== e.pointerId) return;
+        const next = clamp({ x: e.clientX - d.dx, y: e.clientY - d.dy }, elRef.current);
+        posRef.current = next;
+        setPos(next);
+    };
+    const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!dragRef.current || dragRef.current.id !== e.pointerId) return;
+        dragRef.current = null;
+        setDragging(false);
+        if (posRef.current) localStorage.setItem(POS_KEY, JSON.stringify(posRef.current));
     };
 
     if (!mounted || typeof document === 'undefined') return null;
 
     return createPortal(
         <div
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-(--z-dev) flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/85 backdrop-blur-xl border border-white/10 text-white shadow-2xl transition-all cursor-default"
-            style={{ userSelect: 'none' }}
+            ref={elRef}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            className={`fixed z-(--z-dev) flex items-center gap-3 h-[42px] pl-4 pr-1.5 rounded-2xl bg-glass backdrop-blur-md border border-glass-line text-text-main select-none touch-none transition-shadow ${dragging ? 'cursor-grabbing shadow-xl' : 'cursor-grab shadow-lg'}`}
+            style={{ left: pos?.x ?? 0, top: pos?.y ?? 0, visibility: pos ? 'visible' : 'hidden' }}
+            aria-label="Connection stats"
+            title="Drag to move"
         >
-            <div className="flex items-center gap-3 text-xs font-medium font-mono ml-1">
-                <div className="flex items-center gap-1.5 group">
-                    <ArrowUp className="w-3 h-3 text-status-online" />
-                    <span className="text-white/80">{stats.sentRate}</span>
-                    <span className="text-xs text-white/30 hidden sm:inline">({formatBytes(stats.sentBytes)})</span>
+            <div className="flex items-center gap-3 text-xs font-medium tabular-nums">
+                <div className="flex items-center gap-1.5" title="Sending">
+                    <ArrowUp className="w-3.5 h-3.5 text-status-online" />
+                    <span>{stats.sentRate}</span>
+                    {formatBytes(stats.sentBytes) && <span className="text-text-faint hidden sm:inline">{formatBytes(stats.sentBytes)}</span>}
                 </div>
-
-                <div className="w-px h-3 bg-white/10" />
-
-                <div className="flex items-center gap-1.5 group">
-                    <ArrowDown className="w-3 h-3 text-chart-blue" />
-                    <span className="text-white/80">{stats.receivedRate}</span>
-                    <span className="text-xs text-white/30 hidden sm:inline">({formatBytes(stats.receivedBytes)})</span>
+                <div className="w-px h-4 bg-line" />
+                <div className="flex items-center gap-1.5" title="Receiving">
+                    <ArrowDown className="w-3.5 h-3.5 text-chart-blue" />
+                    <span>{stats.receivedRate}</span>
+                    {formatBytes(stats.receivedBytes) && <span className="text-text-faint hidden sm:inline">{formatBytes(stats.receivedBytes)}</span>}
                 </div>
             </div>
-
             <button
                 onClick={() => setShowDevInfo(false)}
-                className="ml-1 p-1 hover:bg-white/10 rounded-full transition-colors text-white/40 hover:text-white"
+                className="p-1.5 rounded-xl text-text-muted hover:text-text-main hover:bg-tint transition-colors cursor-pointer"
                 title="Close stats"
+                aria-label="Close stats"
             >
                 <X className="w-3.5 h-3.5" />
             </button>
         </div>,
-        document.body
+        document.body,
     );
 }

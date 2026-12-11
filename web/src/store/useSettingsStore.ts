@@ -43,7 +43,6 @@ export function screenShareCaptureResolution(res: ScreenShareResolution, fps: Sc
 
 interface SettingsState {
     soundsEnabled: boolean;
-    soundVolume: number; // 0–1
     videoQuality: VideoQuality;
     screenShareResolution: ScreenShareResolution;
     screenShareFps: ScreenShareFps;
@@ -58,7 +57,6 @@ interface SettingsState {
     blurRadius: number;
     theme: 'light' | 'dark' | 'system';
     microphoneGain: number;
-    joinUnmuted: boolean;
     audioDeviceId: string | null;
     videoDeviceId: string | null;
     audioOutputDeviceId: string | null;
@@ -71,7 +69,6 @@ interface SettingsState {
     hydrated: boolean;
     setHydrated: (v: boolean) => void;
     setSoundsEnabled: (v: boolean) => void;
-    setSoundVolume: (v: number) => void;
     setVideoQuality: (v: VideoQuality) => void;
     setScreenShareResolution: (v: ScreenShareResolution) => void;
     setScreenShareFps: (v: ScreenShareFps) => void;
@@ -85,7 +82,6 @@ interface SettingsState {
     setBlurRadius: (v: number) => void;
     setTheme: (v: 'light' | 'dark' | 'system') => void;
     setMicrophoneGain: (v: number) => void;
-    setJoinUnmuted: (v: boolean) => void;
     setAudioDeviceId: (v: string | null, label?: string | null) => void;
     setVideoDeviceId: (v: string | null, label?: string | null) => void;
     setAudioOutputDeviceId: (v: string | null, label?: string | null) => void;
@@ -97,7 +93,6 @@ export const useSettingsStore = create<SettingsState>()(
     persist(
         (set) => ({
             soundsEnabled: true,
-            soundVolume: 100,
             videoQuality: '1080p',
             screenShareResolution: 'Source',
             screenShareFps: 60,
@@ -111,7 +106,6 @@ export const useSettingsStore = create<SettingsState>()(
             blurRadius: 10,
             theme: 'system',
             microphoneGain: 1.0,
-            joinUnmuted: true,
             audioDeviceId: null,
             videoDeviceId: null,
             audioOutputDeviceId: null,
@@ -123,7 +117,6 @@ export const useSettingsStore = create<SettingsState>()(
             hydrated: false,
             setHydrated: (v) => set({ hydrated: v }),
             setSoundsEnabled: (v) => set({ soundsEnabled: v }),
-            setSoundVolume: (v) => set({ soundVolume: Math.max(0, Math.min(100, v)) }),
             setVideoQuality: (v) => set({ videoQuality: v }),
             setScreenShareResolution: (v) => set({ screenShareResolution: v }),
             setScreenShareFps: (v) => set({ screenShareFps: v }),
@@ -137,7 +130,6 @@ export const useSettingsStore = create<SettingsState>()(
             setBlurRadius: (v) => set({ blurRadius: v }),
             setTheme: (v) => set({ theme: v }),
             setMicrophoneGain: (v) => set({ microphoneGain: Math.max(0, Math.min(5, v)) }),
-            setJoinUnmuted: (v) => set({ joinUnmuted: v }),
             setAudioDeviceId: (v, label = null) => set({ audioDeviceId: v, audioDeviceLabel: v ? label : null }),
             setVideoDeviceId: (v, label = null) => set({ videoDeviceId: v, videoDeviceLabel: v ? label : null }),
             setAudioOutputDeviceId: (v, label = null) => set({ audioOutputDeviceId: v, audioOutputDeviceLabel: v ? label : null }),
@@ -150,10 +142,13 @@ export const useSettingsStore = create<SettingsState>()(
         }),
         { 
             name: 'user-settings',
-            // v1: joining unmuted is the default. Settings carried over from the
-            // old version (same storage key) are reset once.
-            version: 1,
-            migrate: (state, storedVersion) => (storedVersion < 1 ? { ...state, joinUnmuted: true } : state),
+            // v2: "join unmuted" and the sound volume are gone (always unmuted,
+            // always full volume); their stored values are dropped.
+            version: 2,
+            migrate: (state) => {
+                const { joinUnmuted: _j, soundVolume: _v, ...rest } = state as Partial<SettingsState> & { joinUnmuted?: boolean; soundVolume?: number };
+                return rest;
+            },
             onRehydrateStorage: () => (state) => {
                 state?.setHydrated(true);
             }

@@ -172,7 +172,7 @@ func ValidEndpoint(endpoint string) bool {
 
 // Message is what the service worker receives (as JSON) and shows.
 type Message struct {
-	Type  string `json:"type"` // call, call-ended, invite, friend-request, friend-joined
+	Type  string `json:"type"` // call, call-ended, invite, friend-request, friend-joined, group-active, group-message
 	Title string `json:"title"`
 	Body  string `json:"body"`
 	Tag   string `json:"tag"` // notifications with the same tag replace each other

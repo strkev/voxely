@@ -8,7 +8,7 @@ import { useSettingsStore } from '@/store/useSettingsStore';
  * Must be used inside a <LiveKitRoom> component tree.
  */
 export function useRoomSounds() {
-    const { soundsEnabled, soundVolume } = useSettingsStore();
+    const soundsEnabled = useSettingsStore(s => s.soundsEnabled);
     const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant();
     const participants = useParticipants();
 
@@ -20,7 +20,7 @@ export function useRoomSounds() {
     const isFirstMount = useRef(true);
 
     const play = (name: Parameters<typeof playSound>[0]) => {
-        if (soundsEnabled) playSound(name, soundVolume);
+        if (soundsEnabled) playSound(name);
     };
 
     // Play join sound once when the hook first mounts (we just joined)

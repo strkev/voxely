@@ -22,6 +22,22 @@ export interface Group {
     notify: boolean;
     /** Users in the group room right now. */
     participants: string[];
+    /** Unread chat messages from others (server caps it at 100). */
+    unread: number;
+    /** Pinned to the top of the dashboard (at most MAX_PINNED). */
+    pinned: boolean;
+    /** The user's own order on the dashboard; null = not arranged yet. */
+    position: number | null;
+}
+
+export const MAX_PINNED = 3;
+
+/** Dashboard order: pinned first, then the user's order, then by name. */
+export function arrangeGroups(groups: Group[]): Group[] {
+    return [...groups].sort((a, b) =>
+        Number(b.pinned) - Number(a.pinned)
+        || (a.position ?? Infinity) - (b.position ?? Infinity)
+        || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
 interface GroupsState {
@@ -36,6 +52,15 @@ interface GroupsState {
     removeMember: (id: string, userId: string) => Promise<string | null>;
     setRole: (id: string, userId: string, role: 'admin' | 'member') => Promise<string | null>;
     setNotify: (id: string, notify: boolean) => Promise<string | null>;
+    /** The group chat open on this device (its messages are read as they come). */
+    viewingChat: string | null;
+    setViewingChat: (id: string | null) => void;
+    addUnread: (id: string) => void;
+    clearUnread: (id: string) => void;
+    /** Marks the chat read up to seq on the server (and the badge here). */
+    markRead: (id: string, seq: number) => void;
+    /** Saves the dashboard order (front to back) and pins; optimistic. */
+    saveLayout: (order: string[], pinned: string[]) => Promise<string | null>;
 }
 
 /** Runs a mutation and reloads the list; returns an error message or null. */
@@ -87,4 +112,23 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     },
     setRole: (id, userId, role) => mutate(`/api/groups/${id}/members/${userId}/role`, 'PUT', { role }, get().fetchGroups),
     setNotify: (id, notify) => mutate(`/api/groups/${id}/notify`, 'PUT', { notify }, get().fetchGroups),
+
+    viewingChat: null,
+    setViewingChat: (id) => set({ viewingChat: id }),
+    addUnread: (id) => set(s => ({ groups: s.groups.map(g => (g.id === id ? { ...g, unread: Math.min(100, g.unread + 1) } : g)) })),
+    clearUnread: (id) => set(s => ({ groups: s.groups.map(g => (g.id === id && g.unread ? { ...g, unread: 0 } : g)) })),
+    markRead: (id, seq) => {
+        get().clearUnread(id);
+        void api(`/api/groups/${id}/chat/read`, { method: 'PUT', body: { seq } });
+    },
+    saveLayout: async (order, pinned) => {
+        const pos = new Map(order.map((id, i) => [id, i]));
+        set(s => ({ groups: s.groups.map(g => ({ ...g, position: pos.get(g.id) ?? null, pinned: pinned.includes(g.id) })) }));
+        const res = await api('/api/groups/layout', { method: 'PUT', body: { order, pinned } });
+        if (!res.ok) {
+            await get().fetchGroups();
+            return res.data.error ?? 'Could not save the order';
+        }
+        return null;
+    },
 }));

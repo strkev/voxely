@@ -105,6 +105,17 @@ export function useFriendsSocket(userId: string | null) {
         on('groups:changed', () => {
             void useGroupsStore.getState().fetchGroups();
         });
+        // Group chat badge: count messages from others in chats not open here.
+        on('chat:message', ({ groupId, message }: { groupId: string; message?: { senderId?: string } }) => {
+            const groups = useGroupsStore.getState();
+            if (typeof groupId !== 'string' || groups.viewingChat === groupId) return;
+            if (message?.senderId && message.senderId === useAuthStore.getState().user?.id) return;
+            groups.addUnread(groupId);
+        });
+        // Read on another device of ours.
+        on('chat:read', ({ groupId }: { groupId: string }) => {
+            if (typeof groupId === 'string') useGroupsStore.getState().clearUnread(groupId);
+        });
         on('group:presence', ({ roomId, participants }: { roomId: string; participants: string[] }) => {
             if (typeof roomId !== 'string' || !Array.isArray(participants)) return;
             useGroupsStore.getState().setPresence(roomId, participants.filter(p => typeof p === 'string'));

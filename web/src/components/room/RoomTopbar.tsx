@@ -9,6 +9,7 @@ import { useGroupChat } from '@/hooks/useGroupChat';
 import { toast } from '@/lib/toast';
 import { GroupSettings } from '@/components/groups/GroupModals';
 import { RightPanel } from '@/components/room/RightPanel';
+import { CameraEffectsPanel } from '@/components/room/CameraEffectsPanel';
 import { useGroupsStore } from '@/store/useGroupsStore';
 import { User } from '@/store/useAuthStore';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
@@ -50,16 +51,20 @@ interface RoomTopbarProps {
     handleShowToast: (msg: { id?: string, name: string, text: string }) => void;
 }
 
-function LocalCameraAwareQuickAction({ onOpenSettings }: { onOpenSettings: () => void }) {
+function LocalCameraAwareQuickAction() {
     const { isCameraEnabled } = useLocalParticipant();
+    const effectsOpen = useUIStore(s => s.effectsOpen);
+    const setEffectsOpen = useUIStore(s => s.setEffectsOpen);
 
-    if (!isCameraEnabled) return null;
+    if (!isCameraEnabled && !effectsOpen) return null;
 
     return (
         <button
-            onClick={onOpenSettings}
-            className="shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border bg-glass hover:bg-surface text-text-main hover:text-primary border-glass-line hover:border-primary/40 leading-none"
-            title="Update Background"
+            onClick={() => setEffectsOpen(o => !o)}
+            aria-expanded={effectsOpen}
+            className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border bg-glass hover:bg-surface hover:text-primary border-glass-line hover:border-primary/40 leading-none ${effectsOpen ? 'text-primary' : 'text-text-main'}`}
+            title="Camera effects"
+            aria-label="Camera effects"
         >
             <ImageIcon className="w-4 h-4" />
         </button>
@@ -79,8 +84,6 @@ export function RoomTopbar({
     handleShowToast,
 }: RoomTopbarProps) {
     const setFriendsSidebarOpen = useUIStore(s => s.setFriendsSidebarOpen);
-    const setShowSettings = useUIStore(s => s.setShowSettings);
-    const setSettingsTab = useUIStore(s => s.setSettingsTab);
     const chatOpen = useUIStore(s => s.chatOpen);
     const setChatOpen = useUIStore(s => s.setChatOpen);
     const unread = useUIStore(s => s.unread);
@@ -108,7 +111,7 @@ export function RoomTopbar({
     const connectionState = useConnectionState();
     const isGroup = roomKind === 'group';
     // Groups keep their chat: stored end-to-end encrypted on the server.
-    const groupChat = useGroupChat(isGroup ? roomId : null, user?.id);
+    const groupChat = useGroupChat(isGroup ? roomId : null, user?.id, chatOpen);
     const chatConnected = isGroup ? groupChat.status === 'ready' : connectionState === ConnectionState.Connected;
 
     const messages = React.useMemo<ChatMessage[]>(() => {
@@ -248,7 +251,8 @@ export function RoomTopbar({
             )}
 
             <div className="flex-1 min-w-[8px]" />
-            <LocalCameraAwareQuickAction onOpenSettings={() => { setSettingsTab('video'); setShowSettings(true); }} />
+            <LocalCameraAwareQuickAction />
+            <CameraEffectsPanel />
 
 
             {/* Chat toggle button lives inside ChatSidebar */}

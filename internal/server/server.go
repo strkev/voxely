@@ -130,6 +130,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/groups/{id}/members/{userId}", s.requireAuth(s.handleRemoveGroupMember))
 	mux.Handle("PUT /api/groups/{id}/members/{userId}/role", s.requireAuth(s.handleSetGroupRole))
 	mux.Handle("PUT /api/groups/{id}/notify", s.requireAuth(s.handleSetGroupNotify))
+	mux.Handle("PUT /api/groups/layout", s.requireAuth(s.handleGroupLayout))
+	mux.Handle("PUT /api/groups/{id}/chat/read", s.requireAuth(s.handleChatRead))
 	mux.Handle("GET /api/groups/{id}/chat/keys", s.requireAuth(s.handleChatKeys))
 	mux.Handle("POST /api/groups/{id}/chat/epochs", s.requireAuth(s.handleCreateChatEpoch))
 	mux.Handle("GET /api/groups/{id}/chat/messages", s.requireAuth(s.handleChatMessages))

@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -160,5 +161,39 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 		return
 	}
 	s.hub.ChatMessage(memberIDs(g), g.ID, m)
+	// The sender has read everything up to their own message.
+	if err := s.store.MarkGroupChatRead(r.Context(), g.ID, u.ID, m.Seq); err != nil {
+		slog.Warn("mark own message read", "err", err)
+	}
+	if notify, err := s.store.GroupMemberIDs(r.Context(), g.ID, true); err != nil {
+		slog.Error("chat push members", "err", err)
+	} else {
+		s.hub.ChatMessagePush(notify, g.ID, g.Name, u.ID, u.Name)
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"message": m})
+}
+
+// handleChatRead marks the group chat as read up to a message (seq). The
+// user's other devices update their unread badge.
+func (s *Server) handleChatRead(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	var req struct {
+		Seq int64 `json:"seq"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Seq < 0 {
+		writeError(w, http.StatusBadRequest, "Invalid position")
+		return
+	}
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	if err := s.store.MarkGroupChatRead(r.Context(), g.ID, u.ID, req.Seq); err != nil {
+		s.internalError(w, "chat read", err)
+		return
+	}
+	s.hub.EmitToUser(u.ID, "chat:read", map[string]any{"groupId": g.ID, "seq": req.Seq})
+	w.WriteHeader(http.StatusNoContent)
 }
