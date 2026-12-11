@@ -2,10 +2,11 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useTrackToggle, useMediaDeviceSelect } from '@/lib/livekit-react';
 import { Track } from 'livekit-client';
 import { ReactionButton } from './Reactions';
-import { Mic, MicOff, Video, VideoOff, MonitorUp, MonitorOff, ChevronDown, Check } from '@/lib/icons';
+import { Mic, MicOff, Video, VideoOff, MonitorUp, MonitorOff, ChevronDown, ChevronRight, Check, ImageIcon } from '@/lib/icons';
+import { useUIStore } from '@/store/useUIStore';
 import {
-    useSettingsStore, SCREEN_FPS_OPTIONS, SCREEN_RES_OPTIONS, screenShareCaptureResolution,
-    type ScreenShareFps, type ScreenShareResolution,
+    useSettingsStore, SCREEN_FPS_OPTIONS, SCREEN_RES_OPTIONS, QUALITY_OPTIONS, screenShareCaptureResolution,
+    type ScreenShareFps, type ScreenShareResolution, type VideoQuality,
 } from '@/store/useSettingsStore';
 
 function DeviceMenu({
@@ -18,6 +19,12 @@ function DeviceMenu({
     const { devices, activeDeviceId, setActiveMediaDevice } = useMediaDeviceSelect({ kind });
     const setAudioDeviceId = useSettingsStore(state => state.setAudioDeviceId);
     const setVideoDeviceId = useSettingsStore(state => state.setVideoDeviceId);
+    const videoQuality = useSettingsStore(state => state.videoQuality);
+    const setVideoQuality = useSettingsStore(state => state.setVideoQuality);
+    const setEffectsOpen = useUIStore(state => state.setEffectsOpen);
+    const isCamera = kind === 'videoinput';
+    const heading = `px-5 pt-3 pb-1 text-xs font-bold uppercase tracking-widest text-text-faint`;
+    const item = `w-full text-left px-5 py-2.5 text-sm flex items-center justify-between transition-colors hover:bg-tint text-text-main`;
 
     return (
         <div 
@@ -28,7 +35,8 @@ function DeviceMenu({
                 bg-raised border-line
             `}
         >
-            <div className="py-1 max-h-60 overflow-y-auto scrollbar-hide">
+            <div className={`py-1 overflow-y-auto scrollbar-hide ${isCamera ? 'max-h-[70vh]' : 'max-h-60'}`}>
+                {isCamera && <div className={heading}>Camera</div>}
                 {devices.length === 0 ? (
                     <div className={`px-5 py-4 text-sm text-text-muted`}>No devices found</div>
                 ) : (
@@ -47,12 +55,32 @@ function DeviceMenu({
                                 }}
                                 className={`w-full text-left px-5 py-3 text-sm flex items-center justify-between transition-colors hover:bg-tint text-text-main`}
                             >
-                                <span className="truncate pr-3">{device.label || 'Unbekanntes Gerät'}</span>
+                                <span className="truncate pr-3">{device.label || 'Unknown device'}</span>
                                 {activeDeviceId === device.deviceId && (
                                     <Check className="w-5 h-5 text-primary shrink-0" />
                                 )}
                             </button>
                         ))}
+                    </>
+                )}
+                {isCamera && (
+                    <>
+                        <div className="my-1 h-px bg-line" />
+                        <div className={heading}>Quality</div>
+                        {QUALITY_OPTIONS.map((q: VideoQuality) => (
+                            <button key={q} onClick={() => setVideoQuality(q)} className={item}>
+                                <span>{q}</span>
+                                {videoQuality === q && <Check className="w-5 h-5 text-primary shrink-0" />}
+                            </button>
+                        ))}
+                        <div className="my-1 h-px bg-line" />
+                        <button
+                            onClick={() => { setEffectsOpen(true); onClose(); }}
+                            className={item}
+                        >
+                            <span className="flex items-center gap-2"><ImageIcon className="w-4 h-4 text-text-muted" />Background effects</span>
+                            <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
+                        </button>
                     </>
                 )}
             </div>
@@ -122,7 +150,8 @@ function screenShareOptions() {
 }
 
 // --- Hauptkomponente ---
-export function CustomControlBar() {
+/** showLabels: text next to the icons; off when the room is too narrow for it. */
+export function CustomControlBar({ showLabels = true }: { showLabels?: boolean }) {
     const [openMenu, setOpenMenu] = useState<'mic' | 'cam' | 'screen' | 'reactions' | null>(null);
     const containerRef = useRef<HTMLDivElement>(null);
 
@@ -151,15 +180,15 @@ export function CustomControlBar() {
             <div className={`relative flex items-stretch border rounded-full transition-colors shadow-sm bg-surface border-line`}>
                 <button
                     onClick={() => toggleMic()}
-                    className={`flex items-center gap-2.5 px-4 sm:px-5 py-2.5 text-sm font-medium rounded-l-full transition-colors text-text-main hover:bg-tint`}
+                    className={`flex items-center gap-2.5 p-3 text-sm font-medium rounded-l-full transition-colors text-text-main hover:bg-tint`}
                 >
                     {isMicEnabled ? <Mic className="w-5 h-5 shrink-0" /> : <MicOff className="w-5 h-5 shrink-0 text-danger" />}
-                    <span className="hidden sm:inline">Microphone</span>
+                    {showLabels && <span>Microphone</span>}
                 </button>
                 <div className={`w-[1px] my-1.5 bg-line`} /> {/* Trennlinie */}
                 <button
                     onClick={() => setOpenMenu(openMenu === 'mic' ? null : 'mic')}
-                    className={`px-2.5 sm:px-3 rounded-r-full transition-colors flex items-center justify-center hover:bg-tint text-text-muted`}
+                    className={`px-3 rounded-r-full transition-colors flex items-center justify-center hover:bg-tint text-text-muted`}
                 >
                     <ChevronDown className={`w-4 h-4 transition-transform duration-200 shrink-0 ${openMenu === 'mic' ? 'rotate-180' : ''}`} />
                 </button>
@@ -173,15 +202,15 @@ export function CustomControlBar() {
             <div className={`relative flex items-stretch border rounded-full transition-colors shadow-sm bg-surface border-line`}>
                 <button
                     onClick={() => toggleCam()}
-                    className={`flex items-center gap-2.5 px-4 sm:px-5 py-2.5 text-sm font-medium rounded-l-full transition-colors text-text-main hover:bg-tint`}
+                    className={`flex items-center gap-2.5 p-3 text-sm font-medium rounded-l-full transition-colors text-text-main hover:bg-tint`}
                 >
                     {isCamEnabled ? <Video className="w-5 h-5 shrink-0" /> : <VideoOff className="w-5 h-5 shrink-0 text-danger" />}
-                    <span className="hidden sm:inline">Camera</span>
+                    {showLabels && <span>Camera</span>}
                 </button>
                 <div className={`w-[1px] my-1.5 bg-line`} /> {/* Trennlinie */}
                 <button
                     onClick={() => setOpenMenu(openMenu === 'cam' ? null : 'cam')}
-                    className={`px-2.5 sm:px-3 rounded-r-full transition-colors flex items-center justify-center hover:bg-tint text-text-muted`}
+                    className={`px-3 rounded-r-full transition-colors flex items-center justify-center hover:bg-tint text-text-muted`}
                 >
                     <ChevronDown className={`w-4 h-4 transition-transform duration-200 shrink-0 ${openMenu === 'cam' ? 'rotate-180' : ''}`} />
                 </button>
@@ -199,20 +228,20 @@ export function CustomControlBar() {
             }`}>
                 <button
                     onClick={() => toggleScreen()}
-                    className={`flex items-center gap-2.5 px-4 sm:px-5 py-2.5 text-sm font-medium rounded-l-full transition-colors whitespace-nowrap ${
+                    className={`flex items-center gap-2.5 p-3 text-sm font-medium rounded-l-full transition-colors whitespace-nowrap ${
                         isScreenShareEnabled
                             ? 'hover:bg-primary-hover'
                             : 'text-text-main hover:bg-tint'
                     }`}
                 >
                     {isScreenShareEnabled ? <MonitorOff className="w-5 h-5 shrink-0" /> : <MonitorUp className="w-5 h-5 shrink-0" />}
-                    <span className="hidden sm:inline">Share screen</span>
+                    {showLabels && <span>Share screen</span>}
                 </button>
                 <div className={`w-[1px] my-1.5 ${isScreenShareEnabled ? 'bg-white/30' : 'bg-line'}`} />
                 <button
                     onClick={() => setOpenMenu(openMenu === 'screen' ? null : 'screen')}
                     title="Screen share quality"
-                    className={`px-2.5 sm:px-3 rounded-r-full transition-colors flex items-center justify-center ${
+                    className={`px-3 rounded-r-full transition-colors flex items-center justify-center ${
                         isScreenShareEnabled
                             ? 'hover:bg-primary-hover'
                             : 'hover:bg-tint text-text-muted'

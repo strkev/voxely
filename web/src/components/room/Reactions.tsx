@@ -109,7 +109,7 @@ export function ReactionButton({ open, onToggle }: { open: boolean; onToggle: ()
                 aria-label="Send a reaction"
                 aria-expanded={open}
                 title="Reactions"
-                className="flex items-center gap-2.5 px-4 py-2.5 text-sm font-medium rounded-full transition-colors text-text-main hover:bg-tint"
+                className="flex items-center gap-2.5 p-3 text-sm font-medium rounded-full transition-colors text-text-main hover:bg-tint"
             >
                 <Smile className="w-5 h-5 shrink-0" />
             </button>

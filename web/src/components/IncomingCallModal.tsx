@@ -8,7 +8,7 @@ import { playSound } from '@/lib/sounds';
 import { Modal } from '@/components/ui/Modal';
 
 export const IncomingCallModal: React.FC = () => {
-    const { soundVolume, soundsEnabled } = useSettingsStore();
+    const soundsEnabled = useSettingsStore(s => s.soundsEnabled);
     const { incomingCall, outgoingCall, clearOutgoingCall, clearIncomingCall, friends } = useFriendsStore();
     const callee = outgoingCall ? friends.find(f => f.id === outgoingCall.recipientId) : undefined;
     // Calls placed from inside a room show as a tile there (CallingTile).
@@ -38,15 +38,15 @@ export const IncomingCallModal: React.FC = () => {
         }
 
         // Play immediate
-        playSound('call', soundVolume);
+        playSound('call');
 
         // Repeat every 2.5 seconds
         const interval = setInterval(() => {
-            playSound('call', soundVolume);
+            playSound('call');
         }, 2000);
 
         return () => clearInterval(interval);
-    }, [ringing, soundsEnabled, soundVolume]);
+    }, [ringing, soundsEnabled]);
 
     if (!incomingCall && !showOutgoing) return null;
 

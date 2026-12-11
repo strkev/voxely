@@ -39,7 +39,7 @@ export function NotificationsSection() {
             <div className={usable && !busy ? '' : 'opacity-60 pointer-events-none'}>
                 <SettingsToggle
                     label="Push Notifications"
-                    description="Ring and notify on this device when Voxely is closed: calls, room invites, friend requests"
+                    description="Calls and invites when Voxely is closed"
                     value={state === 'on'}
                     onChange={toggle}
                     icon={Phone}

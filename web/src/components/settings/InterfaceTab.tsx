@@ -19,7 +19,7 @@ export function InterfaceTab() {
                 />
                 <SettingsToggle
                     label="Developer Overlay"
-                    description="Show bitrate, resolution, and FPS"
+                    description="Show upload and download bitrate in rooms"
                     value={showDevInfo}
                     onChange={() => setShowDevInfo(!showDevInfo)}
                 />

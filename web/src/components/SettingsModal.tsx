@@ -1,30 +1,27 @@
 import React, { useState } from 'react';
 import { Modal, ModalCloseButton } from '@/components/ui/Modal';
 import { useDevices } from '@/hooks/useDevices';
-import { AudioTab } from '@/components/settings/AudioTab';
-import { VideoTab } from '@/components/settings/VideoTab';
-import { SharingTab } from '@/components/settings/SharingTab';
+import { DevicesTab } from '@/components/settings/MediaDevicesTab';
 import { InterfaceTab } from '@/components/settings/InterfaceTab';
 import { SoundsTab } from '@/components/settings/SoundsTab';
 import { ProfileTab } from '@/components/settings/ProfileTab';
-import { AccountTab } from '@/components/settings/AccountTab';
+import { SecurityTab } from '@/components/settings/SecurityTab';
+import { InvitesSection } from '@/components/settings/InvitesSection';
 import { SettingsNavButton } from '@/components/ui/SettingsNavButton';
-import { Settings, Mic, Video, Monitor, Palette, Bell, User } from '@/lib/icons';
+import { Settings, Mic, Palette, Bell, User, Lock, ChevronRight, ChevronLeft } from '@/lib/icons';
 import { useAuthStore } from '@/store/useAuthStore';
 import type { SettingsTab } from '@/store/useUIStore';
 
-type TabId = Exclude<SettingsTab, 'profile'>;
+type TabId = Exclude<SettingsTab, 'profile' | 'security'>;
 
 interface SettingsModalProps {
     onClose: () => void;
-    /** 'profile' is kept for old callers: profile and account share one tab now. */
+    /** 'profile' is kept for old callers: profile and account share one tab. 'security' opens Login & Security. */
     defaultTab?: SettingsTab;
 }
 
 const tabs: { id: TabId; label: string; icon: React.ElementType }[] = [
-    { id: 'audio', label: 'Voice & Audio', icon: Mic },
-    { id: 'video', label: 'Video', icon: Video },
-    { id: 'sharing', label: 'Screen Share', icon: Monitor },
+    { id: 'devices', label: 'Devices', icon: Mic },
     { id: 'interface', label: 'Interface', icon: Palette },
     { id: 'sounds', label: 'Notifications & Sounds', icon: Bell },
     { id: 'account', label: 'Profile & Account', icon: User },
@@ -34,36 +31,54 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
     const { user } = useAuthStore();
     const devices = useDevices();
 
-    const [activeTab, setActiveTab] = useState<TabId>(defaultTab === 'profile' ? 'account' : defaultTab || 'audio');
+    const [activeTab, setActiveTab] = useState<TabId>(
+        defaultTab === 'profile' || defaultTab === 'security' ? 'account' : defaultTab || 'devices',
+    );
+    // Login & Security is a page inside the Account tab.
+    const [securityOpen, setSecurityOpen] = useState(defaultTab === 'security');
     if (!user) return null;
+
+    const selectTab = (id: TabId) => {
+        setActiveTab(id);
+        setSecurityOpen(false);
+    };
 
     const renderTab = () => {
         switch (activeTab) {
-            case 'audio':
+            case 'devices':
                 return (
-                    <AudioTab
+                    <DevicesTab
                         audioDevices={devices.audioDevices}
                         audioOutputDevices={devices.audioOutputDevices}
-                    />
-                );
-            case 'video':
-                return (
-                    <VideoTab
                         videoDevices={devices.videoDevices}
                     />
                 );
-            case 'sharing':
-                return <SharingTab />;
             case 'interface':
                 return <InterfaceTab />;
             case 'sounds':
                 return <SoundsTab />;
             case 'account':
+                if (securityOpen) return <SecurityTab onClose={onClose} />;
                 return (
                     <>
                         <ProfileTab />
                         <div className="h-px bg-line-subtle" />
-                        <AccountTab onClose={onClose} />
+                        <InvitesSection />
+                        <div className="h-px bg-line-subtle" />
+                        <button
+                            type="button"
+                            onClick={() => setSecurityOpen(true)}
+                            className="w-full flex items-center gap-3 p-4 rounded-2xl border border-line-subtle bg-surface-2 hover:bg-tint transition-colors text-left"
+                        >
+                            <div className="w-10 h-10 shrink-0 rounded-2xl bg-surface flex items-center justify-center shadow-sm">
+                                <Lock className="w-5 h-5 text-primary" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <p className="text-sm font-bold text-text-main">Login & Security</p>
+                                <p className="text-xs text-text-muted">Password, signed-in devices, delete account</p>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
+                        </button>
                     </>
                 );
             default:
@@ -95,7 +110,7 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
                             <button
                                 key={tab.id}
                                 type="button"
-                                onClick={() => setActiveTab(tab.id)}
+                                onClick={() => selectTab(tab.id)}
                                 aria-label={tab.label}
                                 aria-current={active ? 'page' : undefined}
                                 title={tab.label}
@@ -113,7 +128,7 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
                         <SettingsNavButton
                             key={tab.id}
                             isActive={activeTab === tab.id}
-                            onClick={() => setActiveTab(tab.id)}
+                            onClick={() => selectTab(tab.id)}
                             icon={tab.icon}
                             label={tab.label}
                         />
@@ -124,9 +139,21 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
             {/* Content Area */}
             <div className="flex-1 flex flex-col min-w-0 bg-surface min-h-0">
                 <div className="flex items-center justify-between px-5 py-3 md:px-8 md:py-6 border-b border-line-subtle shrink-0">
-                    <h3 className="text-base font-bold text-text-main">
-                        {tabs.find(t => t.id === activeTab)?.label}
-                    </h3>
+                    {activeTab === 'account' && securityOpen ? (
+                        <button
+                            type="button"
+                            onClick={() => setSecurityOpen(false)}
+                            aria-label="Back to Profile & Account"
+                            className="flex items-center gap-1 -ml-1 text-base font-bold text-text-main hover:text-primary transition-colors"
+                        >
+                            <ChevronLeft className="w-5 h-5" />
+                            Login & Security
+                        </button>
+                    ) : (
+                        <h3 className="text-base font-bold text-text-main">
+                            {tabs.find(t => t.id === activeTab)?.label}
+                        </h3>
+                    )}
                     <ModalCloseButton onClick={onClose} className="hidden md:block p-2" />
                 </div>
 

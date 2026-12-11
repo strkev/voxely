@@ -1,6 +1,6 @@
 import { create } from '@/lib/store';
 
-export type SettingsTab = 'audio' | 'video' | 'sharing' | 'interface' | 'sounds' | 'profile' | 'account';
+export type SettingsTab = 'devices' | 'interface' | 'sounds' | 'profile' | 'account' | 'security';
 
 interface UIState {
     // Sidebar
@@ -24,6 +24,9 @@ interface UIState {
     /** The safety-number panel in the room. */
     e2eeOpen: boolean;
     setE2eeOpen: (open: boolean) => void;
+    /** Camera effects panel (background blur / image) with a live preview. */
+    effectsOpen: boolean;
+    setEffectsOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
     /** The group's settings panel in a group room. */
     groupSettingsOpen: boolean;
     setGroupSettingsOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
@@ -47,26 +50,31 @@ export const useUIStore = create<UIState>((set) => ({
     showSettings: false,
     setShowSettings: (show) => set({ showSettings: show }),
     
-    settingsTab: 'audio',
+    settingsTab: 'devices',
     setSettingsTab: (tab) => set({ settingsTab: tab }),
     
     isRoomOpen: false,
     setIsRoomOpen: (open) => set({ isRoomOpen: open }),
     roomKind: 'room',
     setRoomKind: (kind) => set({ roomKind: kind }),
-    // Chat, encryption details and group settings share the right-hand panel:
+    // Chat, encryption details, group settings and camera effects share the right-hand panel:
     // opening one closes the others.
     e2eeOpen: false,
-    setE2eeOpen: (open) => set(open ? { e2eeOpen: true, chatOpen: false, groupSettingsOpen: false } : { e2eeOpen: false }),
+    setE2eeOpen: (open) => set(open ? { e2eeOpen: true, chatOpen: false, groupSettingsOpen: false, effectsOpen: false } : { e2eeOpen: false }),
+    effectsOpen: false,
+    setEffectsOpen: (open) => set((state) => {
+        const next = typeof open === 'function' ? open(state.effectsOpen) : open;
+        return next ? { effectsOpen: true, chatOpen: false, e2eeOpen: false, groupSettingsOpen: false } : { effectsOpen: false };
+    }),
     groupSettingsOpen: false,
     setGroupSettingsOpen: (open) => set((state) => {
         const next = typeof open === 'function' ? open(state.groupSettingsOpen) : open;
-        return next ? { groupSettingsOpen: true, chatOpen: false, e2eeOpen: false } : { groupSettingsOpen: false };
+        return next ? { groupSettingsOpen: true, chatOpen: false, e2eeOpen: false, effectsOpen: false } : { groupSettingsOpen: false };
     }),
     chatOpen: false,
     setChatOpen: (open) => set((state) => {
         const next = typeof open === 'function' ? open(state.chatOpen) : open;
-        return next ? { chatOpen: true, e2eeOpen: false, groupSettingsOpen: false } : { chatOpen: false };
+        return next ? { chatOpen: true, e2eeOpen: false, groupSettingsOpen: false, effectsOpen: false } : { chatOpen: false };
     }),
     chatSidebarWidth: 320,
     setChatSidebarWidth: (width) => set({ chatSidebarWidth: width }),
