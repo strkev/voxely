@@ -36,7 +36,7 @@ export function SecurityCheckOverlay() {
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
                     exit={{ opacity: 0, transition: { duration: 0.8, ease: "easeInOut" } }}
-                    className="fixed inset-0 z-[10000] flex items-center justify-center bg-[#1e1f22]/80 backdrop-blur-md"
+                    className="fixed inset-0 z-(--z-blocking) flex items-center justify-center bg-background/80 backdrop-blur-md"
                 >
                     <motion.div
                         initial={{ scale: 0.9, y: 20 }}
@@ -73,7 +73,7 @@ export function SecurityCheckOverlay() {
                                 initial={{ opacity: 0 }}
                                 animate={{ opacity: 1 }}
                                 transition={{ delay: 0.4 }}
-                                className="text-2xl font-bold text-white"
+                                className="text-2xl font-bold text-text-main"
                             >
                                 {isReady ? 'Connection secured!' : 'Securing your connection...'}
                             </motion.h2>
@@ -88,7 +88,7 @@ export function SecurityCheckOverlay() {
                         </div>
 
                         {/* Progress bar */}
-                        <div className="w-64 h-1.5 bg-white/5 rounded-full overflow-hidden mt-2">
+                        <div className="w-64 h-1.5 bg-tint-strong rounded-full overflow-hidden mt-2">
                             <motion.div
                                 initial={{ width: "0%" }}
                                 animate={{ width: isReady ? "100%" : "70%" }}
@@ -96,7 +96,7 @@ export function SecurityCheckOverlay() {
                                     duration: isReady ? 0.5 : 4,
                                     ease: isReady ? "easeOut" : "linear"
                                 }}
-                                className="h-full bg-primary shadow-[0_0_10px_rgba(255,90,95,0.5)] rounded-full"
+                                className="h-full bg-primary shadow-[0_0_10px_rgba(235,93,99,0.5)] rounded-full"
                             />
                         </div>
                     </motion.div>

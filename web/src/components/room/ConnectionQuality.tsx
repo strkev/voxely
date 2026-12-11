@@ -27,7 +27,7 @@ export function ConnectionQualityBars({ participant }: { participant?: Participa
     const filled = BARS[quality];
     const tone =
         quality === ConnectionQuality.Lost ? 'text-danger'
-        : quality === ConnectionQuality.Poor ? 'text-amber-500'
+        : quality === ConnectionQuality.Poor ? 'text-warning'
         : 'text-success';
 
     return (
@@ -71,7 +71,7 @@ export function WeakConnectionNotice() {
             role="status"
             className="pointer-events-auto flex items-center gap-2 max-w-[calc(100vw-2rem)] px-4 py-2 rounded-full bg-raised border border-line shadow-lg text-sm text-text-main animate-in"
         >
-            <AlertCircle className="w-4 h-4 shrink-0 text-amber-500" />
+            <AlertCircle className="w-4 h-4 shrink-0 text-warning" />
             <span>
                 {quality === ConnectionQuality.Lost
                     ? 'Your connection dropped out. Audio and video may freeze.'

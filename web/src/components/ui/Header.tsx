@@ -64,7 +64,7 @@ export function Header() {
 
     return (
         <>
-            <header className="w-full h-16 border-b border-line-subtle bg-[var(--color-surface)] flex items-center justify-between px-3 sm:px-4 z-[60] sticky top-0 shadow-sm">
+            <header className="w-full h-(--header-height) border-b border-line-subtle bg-[var(--color-surface)] flex items-center justify-between px-3 sm:px-4 z-(--z-header) sticky top-0 shadow-sm">
                 {isInRoom ? (
                     <button
                         onClick={() => navigateOrGuard(user ? '/dashboard' : '/')}
@@ -130,9 +130,9 @@ export function Header() {
                                     <div className="border-b border-line-subtle px-3 py-2.5">
                                         <div className="flex items-center bg-surface-3 rounded-lg p-0.5 overflow-hidden">
                                             {[
-                                                { value: 'online' as UserStatus, label: 'Online', color: '#22c55e' },
-                                                { value: 'away' as UserStatus, label: 'Away', color: '#f59e0b' },
-                                                { value: 'invisible' as UserStatus, label: 'Invisible', color: '#9ca3af' },
+                                                { value: 'online' as UserStatus, label: 'Online', color: 'var(--color-status-online)' },
+                                                { value: 'away' as UserStatus, label: 'Away', color: 'var(--color-status-away)' },
+                                                { value: 'invisible' as UserStatus, label: 'Invisible', color: 'var(--color-status-invisible)' },
                                             ].map((option) => (
                                                 <button
                                                     key={option.value}

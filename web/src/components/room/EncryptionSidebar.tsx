@@ -46,7 +46,7 @@ function StatusBadge({ status }: { status: Verification }) {
         return <span className="inline-flex items-center gap-1 h-5 px-1.5 rounded-md text-xs font-semibold bg-success-soft text-success"><Check className="w-3 h-3" />Verified</span>;
     }
     if (status === 'changed') {
-        return <span className="inline-flex items-center gap-1 h-5 px-1.5 rounded-md text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400"><ShieldAlert className="w-3 h-3" />New key</span>;
+        return <span className="inline-flex items-center gap-1 h-5 px-1.5 rounded-md text-xs font-semibold bg-warning-soft text-warning"><ShieldAlert className="w-3 h-3" />New key</span>;
     }
     return <span className="inline-flex items-center h-5 px-1.5 rounded-md text-xs font-medium bg-surface-3 text-text-muted">Not verified</span>;
 }
@@ -107,7 +107,7 @@ export function EncryptionSidebar({ isOpen, onClose }: { isOpen: boolean; onClos
                         const own = m.userId === me;
                         const st = status[m.connId];
                         return (
-                            <li key={m.connId} className={`rounded-xl border p-3 ${st === 'changed' ? 'border-amber-500/50 bg-amber-500/5' : 'border-line-subtle'}`}>
+                            <li key={m.connId} className={`rounded-xl border p-3 ${st === 'changed' ? 'border-warning-line bg-warning-soft' : 'border-line-subtle'}`}>
                                 <div className="flex items-center justify-between gap-2 mb-1">
                                     <span className="text-sm font-semibold text-text-main truncate">{m.name}{own ? ' (your other device)' : ''}</span>
                                     {!own && <StatusBadge status={st} />}
@@ -157,8 +157,8 @@ export function KeyChangeWarning() {
 
     const names = [...new Set(warnings.map(w => w.name))].join(', ');
     return (
-        <div role="alert" className="pointer-events-auto w-[min(36rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-2xl bg-raised border border-amber-500/50 shadow-lg animate-in">
-            <ShieldAlert className="w-5 h-5 shrink-0 text-amber-500 mt-0.5" />
+        <div role="alert" className="pointer-events-auto w-[min(36rem,calc(100vw-2rem))] flex items-start gap-3 p-3 rounded-2xl bg-raised border border-warning-line shadow-lg animate-in">
+            <ShieldAlert className="w-5 h-5 shrink-0 text-warning mt-0.5" />
             <div className="flex-1 min-w-0 text-sm text-text-main">
                 <p className="font-semibold">Safety number changed: {names}</p>
                 <p className="text-text-muted mt-0.5">Probably a new device. To be sure, compare the safety number again.</p>

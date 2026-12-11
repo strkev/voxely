@@ -178,7 +178,7 @@ export function RoomTopbar({
 
     return (
         <>
-            <div className="absolute top-4 left-0 right-0 z-40 flex items-center px-3 sm:px-4 gap-2 sm:gap-3 overflow-visible py-2 -my-2 flex-wrap sm:flex-nowrap">
+            <div className="absolute top-4 left-0 right-0 z-(--z-room-ui) flex items-center px-3 sm:px-4 gap-2 sm:gap-3 overflow-visible py-2 -my-2 flex-wrap sm:flex-nowrap">
             {/* Friends toggle button */}
             <button
                 onClick={() => setFriendsSidebarOpen(o => !o)}
@@ -226,7 +226,7 @@ export function RoomTopbar({
                     : e2eeReady ? 'End-to-end encrypted – verify safety numbers' : 'Establishing end-to-end encryption…'}
                 aria-label={keyWarnings.length > 0 ? 'Encryption details: a safety number changed' : 'Encryption details'}
                 aria-expanded={showE2EE}
-                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none bg-glass hover:bg-surface border-glass-line hover:border-primary/40 ${keyWarnings.length > 0 ? 'text-amber-500' : e2eeReady ? 'text-success' : 'text-text-muted animate-pulse'}`}
+                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none bg-glass hover:bg-surface border-glass-line hover:border-primary/40 ${keyWarnings.length > 0 ? 'text-warning' : e2eeReady ? 'text-success' : 'text-text-muted animate-pulse'}`}
             >
                 {keyWarnings.length > 0 ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
             </button>

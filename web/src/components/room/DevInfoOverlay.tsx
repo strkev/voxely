@@ -108,7 +108,7 @@ export function DevInfoOverlay() {
 
     return createPortal(
         <div
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-[900] flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-900/90 backdrop-blur-xl border border-white/10 text-white shadow-2xl transition-all cursor-default"
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-(--z-dev) flex items-center gap-2 px-3 py-1.5 rounded-full bg-gray-900/90 backdrop-blur-xl border border-white/10 text-white shadow-2xl transition-all cursor-default"
             style={{ userSelect: 'none' }}
         >
             <div className="flex items-center gap-3 text-xs font-medium font-mono ml-1">

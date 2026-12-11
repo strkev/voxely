@@ -556,7 +556,7 @@ function UserActions({ user, onChanged, onDelete }: { user: AdminUser; onChanged
                 {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Manage'}
             </button>
             {open && (
-                <div className="fixed w-60 z-[1000] bg-surface border border-line-subtle rounded-xl shadow-xl overflow-hidden py-1" style={pos}>
+                <div className="fixed w-60 z-(--z-dropdown) bg-surface border border-line-subtle rounded-xl shadow-xl overflow-hidden py-1" style={pos}>
                     <button className={item} onClick={exportData}><Download className="w-4 h-4 text-text-muted" /> Export data (JSON)</button>
                     <button className={item} onClick={toggleInvites}>
                         {user.canInvite
@@ -596,7 +596,7 @@ function DeleteUserModal({ user, onClose, onDeleted }: { user: AdminUser; onClos
     };
 
     return (
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+        <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
             <form onSubmit={submit} className="bg-surface rounded-3xl shadow-2xl border border-line-subtle max-w-sm w-full p-7 space-y-4">
                 <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-danger-soft mx-auto">
                     <Trash2 className="w-7 h-7 text-danger" />
@@ -610,12 +610,12 @@ function DeleteUserModal({ user, onClose, onDeleted }: { user: AdminUser; onClos
                 <label className="block text-xs text-text-muted">
                     Type <strong className="text-text-main">{user.name}</strong> to confirm
                     <input value={name} onInput={e => setName((e.target as HTMLInputElement).value)} autoFocus
-                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-line bg-surface text-text-main text-sm focus:outline-none focus:border-red-400" />
+                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-line bg-surface text-text-main text-sm focus:outline-none focus:border-danger-strong" />
                 </label>
                 <label className="block text-xs text-text-muted">
                     Your password
                     <input type="password" autoComplete="current-password" value={password} onInput={e => setPassword((e.target as HTMLInputElement).value)}
-                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-line bg-surface text-text-main text-sm focus:outline-none focus:border-red-400" />
+                        className="mt-1.5 w-full px-3 py-2.5 rounded-xl border border-line bg-surface text-text-main text-sm focus:outline-none focus:border-danger-strong" />
                 </label>
                 <div className="flex gap-2 pt-1">
                     <button type="button" onClick={onClose} className="flex-1 py-2.5 rounded-xl border border-line text-sm font-medium text-text-main hover:bg-surface-2">Cancel</button>
@@ -767,7 +767,7 @@ function UpdateConfirmModal({ version, current, onClose, onStarted }: { version:
     };
 
     return (
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+        <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center bg-black/40 backdrop-blur-sm p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
             <form onSubmit={submit} className="bg-surface rounded-3xl shadow-2xl border border-line-subtle max-w-sm w-full p-7 space-y-4">
                 <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-primary/10 mx-auto">
                     <ArrowUp className="w-7 h-7 text-primary" />

@@ -99,7 +99,7 @@
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  z-index: 35; /* above the video tiles, below the control bar (z-40) */
+  z-index: 35; /* above the video tiles, below the room UI (--z-room-ui) */
 }
 
 .reaction-float {

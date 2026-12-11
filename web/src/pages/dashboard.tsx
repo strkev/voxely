@@ -73,7 +73,7 @@ export default function DashboardPage() {
     const getInitials = (name: string) => name.split(' ').map((w: string) => w[0]).join('').toUpperCase().slice(0, 2);
 
     return (
-        <div className="flex flex-1 h-[calc(100vh-64px)]">
+        <div className="flex flex-1 h-[calc(100dvh-var(--header-height))]">
             {/* Friends Sidebar – hidden on mobile by default, toggled via button */}
             <div className={`hidden sm:block`}>
                 <FriendsSidebar onOpenRequests={() => setShowFriendsModal(true)} onCall={initiateCall} />
@@ -81,9 +81,9 @@ export default function DashboardPage() {
 
             {/* Mobile Friends Sidebar Overlay */}
             {mobileFriendsOpen && (
-                <div className="fixed inset-0 z-40 sm:hidden" onClick={() => setMobileFriendsOpen(false)}>
+                <div className="fixed inset-0 z-(--z-panel) sm:hidden" onClick={() => setMobileFriendsOpen(false)}>
                     <div className="absolute inset-0 bg-black/20" />
-                    <div className="absolute top-16 left-0 bottom-0 [&_.friends-sidebar]:!static [&_.friends-sidebar]:!h-full" onClick={e => e.stopPropagation()}>
+                    <div className="absolute top-(--header-height) left-0 bottom-0 [&_.friends-sidebar]:!static [&_.friends-sidebar]:!h-full" onClick={e => e.stopPropagation()}>
                         <FriendsSidebar
                             onOpenRequests={() => setShowFriendsModal(true)}
                             onClose={() => setMobileFriendsOpen(false)}
@@ -96,13 +96,13 @@ export default function DashboardPage() {
             {/* Mobile Friends Toggle */}
             <button
                 onClick={() => setMobileFriendsOpen(o => !o)}
-                className="fixed bottom-4 right-4 z-30 sm:hidden flex items-center gap-1.5 bg-glass backdrop-blur-md border border-line rounded-full px-3.5 py-2.5 text-xs font-medium text-text-main shadow-lg hover:bg-surface transition-all"
+                className="fixed bottom-4 right-4 z-(--z-room-ui) sm:hidden flex items-center gap-1.5 bg-glass backdrop-blur-md border border-line rounded-full px-3.5 py-2.5 text-xs font-medium text-text-main shadow-lg hover:bg-surface transition-all"
                 aria-label="Toggle friends sidebar"
             >
                 <Users className="w-4 h-4" />
                 Friends
                 {incomingRequests.length > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-primary text-xs font-bold text-white ring-2 ring-white animate-pulse-soft">
+                    <span className="absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-primary text-xs font-bold text-white ring-2 ring-surface animate-pulse-soft">
                         {incomingRequests.length > 9 ? '9+' : incomingRequests.length}
                     </span>
                 )}

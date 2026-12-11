@@ -24,8 +24,8 @@ function VolumeMeter({ level }: { level: number }) {
         <div className="h-1.5 w-full bg-surface-4 rounded-full overflow-hidden flex gap-0.5 p-0.5">
             {[...Array(20)].map((_, i) => {
                 const isActive = (i / 20) < level;
-                let colorClass = "bg-green-500";
-                if (i > 14) colorClass = "bg-yellow-500";
+                let colorClass = "bg-status-online";
+                if (i > 14) colorClass = "bg-status-away";
                 if (i > 17) colorClass = "bg-danger-strong";
 
                 return (
@@ -281,7 +281,7 @@ export function AudioTab({
 
                     {!isOutputSupported ? (
                         <div className="w-full bg-surface-2 border border-line-subtle rounded-xl px-4 py-2.5 text-sm font-medium text-text-muted flex items-center gap-2 italic">
-                            <AlertCircle className="w-4 h-4 shrink-0 text-amber-500" />
+                            <AlertCircle className="w-4 h-4 shrink-0 text-warning" />
                             Not supported in this browser
                         </div>
                     ) : (

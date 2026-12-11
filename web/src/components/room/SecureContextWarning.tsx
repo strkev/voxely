@@ -8,7 +8,7 @@ export function SecureContextWarning() {
     return (
         <div className="flex-1 flex flex-col items-center justify-center min-h-[50vh] px-4">
             <div className="bg-surface shadow-flat border border-line-subtle rounded-2xl p-8 max-w-md w-full text-center flex flex-col items-center">
-                <div className="w-16 h-16 bg-amber-50 text-amber-500 rounded-full flex items-center justify-center mb-6">
+                <div className="w-16 h-16 bg-warning-soft text-warning rounded-full flex items-center justify-center mb-6">
                     <Lock className="w-8 h-8" />
                 </div>
                 <h2 className="text-2xl font-bold text-text-main mb-3">Secure Connection Required</h2>

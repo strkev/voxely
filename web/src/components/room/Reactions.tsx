@@ -118,7 +118,7 @@ export function ReactionButton({ open, onToggle }: { open: boolean; onToggle: ()
                 <div
                     role="menu"
                     aria-label="Reactions"
-                    className="absolute bottom-full right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 mb-2 z-[100] flex gap-1 p-1.5 rounded-full bg-raised border border-line shadow-xl animate-in fade-in slide-in-from-bottom-2"
+                    className="absolute bottom-full right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 mb-2 z-(--z-dropdown) flex gap-1 p-1.5 rounded-full bg-raised border border-line shadow-xl animate-in fade-in slide-in-from-bottom-2"
                 >
                     {REACTIONS.map((emoji, i) => (
                         <button

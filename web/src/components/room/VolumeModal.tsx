@@ -79,7 +79,7 @@ export function VolumeModal({
     return createPortal(
         <AnimatePresence>
             {isOpen && (
-                <div className="fixed inset-0 z-[1001] flex items-center justify-center p-6">
+                <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center p-6">
                     {/* Backdrop */}
                     <motion.div
                         initial={{ opacity: 0 }}
@@ -110,7 +110,7 @@ export function VolumeModal({
                             ref={sliderRef}
                             onMouseDown={handleMouseDown}
                             onTouchStart={handleTouchStart}
-                            className={`relative w-32 h-64 bg-white/10 rounded-[40px] overflow-hidden touch-none shadow-2xl border border-white/5 active:scale-[0.98] transition-all duration-200 ${isDragging ? 'cursor-ns-resize' : 'cursor-pointer'}`}
+                            className={`relative w-32 h-64 bg-white/10 rounded-3xl overflow-hidden touch-none shadow-2xl border border-white/5 active:scale-[0.98] transition-all duration-200 ${isDragging ? 'cursor-ns-resize' : 'cursor-pointer'}`}
                         >
                             {/* The Fill Background */}
                             <motion.div

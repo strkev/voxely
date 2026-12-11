@@ -62,7 +62,7 @@ export function ProfileTab() {
                                     type="text"
                                     value={editName}
                                     onChange={(e) => { setEditName(e.currentTarget.value); setProfileSuccess(''); }}
-                                    className="w-full h-12 pl-11 pr-4 rounded-2xl border border-line-subtle bg-surface-2 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm font-semibold"
+                                    className="w-full h-12 pl-11 pr-4 rounded-2xl border border-line-subtle bg-surface-2 focus:bg-surface focus:outline-none focus:border-primary transition-all text-sm font-semibold"
                                     required
                                     maxLength={50}
                                 />

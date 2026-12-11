@@ -101,7 +101,7 @@ export function VideoTab({
 
                 <div className="space-y-6 pl-1">
                     <div className="space-y-3">
-                        <div className="grid grid-cols-3 gap-2 bg-surface-2 p-1.5 rounded-[20px] border border-line-subtle">
+                        <div className="grid grid-cols-3 gap-2 bg-surface-2 p-1.5 rounded-2xl border border-line-subtle">
                             {[
                                 { id: 'none', label: 'None', icon: CircleSlash },
                                 { id: 'blur', label: 'Blur', icon: MonitorPlay },
@@ -113,7 +113,7 @@ export function VideoTab({
                                     <button
                                         key={effect.id}
                                         onClick={() => setVirtualBackground(effect.id as 'none' | 'blur' | 'image')}
-                                        className={`flex flex-col items-center justify-center gap-1.5 py-4 rounded-[16px] transition-all ${isActive
+                                        className={`flex flex-col items-center justify-center gap-1.5 py-4 rounded-xl transition-all ${isActive
                                             ? 'bg-surface text-primary shadow-sm'
                                             : 'text-text-muted hover:text-text-main'
                                             }`}

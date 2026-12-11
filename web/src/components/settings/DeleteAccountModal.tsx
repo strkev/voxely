@@ -11,13 +11,13 @@ interface DeleteAccountModalProps {
 export function DeleteAccountModal({ onConfirm, onCancel, deleting, error }: DeleteAccountModalProps) {
     const [password, setPassword] = useState('');
     return (
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-            <div className="bg-surface rounded-[32px] shadow-2xl border border-white/10 max-w-sm w-full p-8 animate-in zoom-in duration-300 relative overflow-hidden">
+        <div className="fixed inset-0 z-(--z-modal-nested) flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+            <div className="bg-raised rounded-3xl shadow-2xl border border-line-subtle max-w-sm w-full p-8 animate-in zoom-in duration-300 relative overflow-hidden">
                 {/* Decorative background element */}
                 <div className="absolute -right-12 -top-12 w-48 h-48 bg-danger-strong/5 rounded-full blur-3xl pointer-events-none" />
 
                 <div className="relative">
-                    <div className="flex items-center justify-center w-20 h-20 rounded-[24px] bg-danger-soft mx-auto mb-6 shadow-sm border border-danger-line">
+                    <div className="flex items-center justify-center w-20 h-20 rounded-3xl bg-danger-soft mx-auto mb-6 shadow-sm border border-danger-line">
                         <Trash2 className="w-10 h-10 text-danger transition-transform hover:scale-110 duration-300" />
                     </div>
                     <h2 className="text-2xl font-bold text-text-main text-center mb-3">Wait! Are you sure?</h2>
@@ -39,13 +39,13 @@ export function DeleteAccountModal({ onConfirm, onCancel, deleting, error }: Del
                             onInput={e => setPassword(e.currentTarget.value)}
                             placeholder="Enter your password to confirm"
                             aria-label="Password"
-                            className="w-full px-4 py-3.5 rounded-2xl border border-line-subtle bg-transparent text-sm text-text-main focus:outline-none focus:ring-2 focus:ring-red-500/30"
+                            className="w-full px-4 py-3.5 rounded-2xl border border-line-subtle bg-transparent text-sm text-text-main focus:outline-none focus:border-danger-strong"
                         />
                         {error && <p className="text-xs text-danger text-center">{error}</p>}
                         <button
                             type="submit"
                             disabled={deleting || !password}
-                            className="w-full py-4 rounded-2xl bg-danger-strong text-white text-sm font-bold shadow-lg shadow-red-500/20 hover:bg-primary-hover active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
+                            className="w-full py-4 rounded-2xl bg-danger-strong text-white text-sm font-bold shadow-lg shadow-danger-strong/20 hover:bg-danger-strong-hover active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
                         >
                             {deleting ? <Loader2 className="w-5 h-5 animate-spin" /> : (
                                 <>
@@ -57,7 +57,7 @@ export function DeleteAccountModal({ onConfirm, onCancel, deleting, error }: Del
                         <button
                             type="button"
                             onClick={onCancel}
-                            className="w-full py-4 rounded-2xl border border-line-subtle text-sm font-bold text-text-muted hover:text-text-main hover:bg-surface-2 transition-all"
+                            className="w-full py-4 rounded-2xl border border-line-subtle text-sm font-bold text-text-muted hover:text-text-main hover:bg-tint transition-all"
                         >
                             Nevermind, keep it
                         </button>

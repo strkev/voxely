@@ -50,14 +50,14 @@ export const IncomingCallModal: React.FC = () => {
     if (!incomingCall && !showOutgoing) return null;
 
     return (
-        <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        <div className="fixed inset-0 z-(--z-call) flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
             <AnimatePresence mode="wait">
                 {incomingCall && (
                     <motion.div
                         initial={{ scale: 0.9, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         exit={{ scale: 0.9, opacity: 0 }}
-                        className="bg-[#1e1f22] w-full max-w-md rounded-2xl shadow-2xl overflow-hidden border border-white/10"
+                        className="bg-raised w-full max-w-md rounded-3xl shadow-2xl overflow-hidden border border-line-subtle"
                     >
                         <div className="p-8 flex flex-col items-center">
                             {/* Animated Avatar */}
@@ -76,14 +76,14 @@ export const IncomingCallModal: React.FC = () => {
                                     style={{ backgroundColor: incomingCall.caller.avatarColor }}
                                 />
                                 <div 
-                                    className="relative w-24 h-24 rounded-full flex items-center justify-center text-3xl font-bold text-white shadow-xl border-4 border-[#1e1f22]"
+                                    className="relative w-24 h-24 rounded-full flex items-center justify-center text-3xl font-bold text-white shadow-xl border-4 border-raised"
                                     style={{ backgroundColor: incomingCall.caller.avatarColor }}
                                 >
                                     {incomingCall.caller.name.charAt(0).toUpperCase()}
                                 </div>
                             </div>
 
-                            <h2 className="text-2xl font-bold text-white mb-1 text-center">
+                            <h2 className="text-2xl font-bold text-text-main mb-1 text-center">
                                 {incomingCall.participants.length + 1 > 1 
                                     ? `${incomingCall.participants.length + 1} in room` 
                                     : "Waiting for you"}
@@ -101,14 +101,14 @@ export const IncomingCallModal: React.FC = () => {
                             <div className="flex gap-4 w-full">
                                 <button
                                     onClick={() => respondToCall(incomingCall.caller.id, false)}
-                                    className="flex-1 flex items-center justify-center gap-2 bg-danger-strong hover:bg-danger-strong-hover text-white font-semibold py-4 rounded-xl transition-all active:scale-95 shadow-lg shadow-red-500/20"
+                                    className="flex-1 flex items-center justify-center gap-2 bg-danger-strong hover:bg-danger-strong-hover text-white font-semibold py-4 rounded-xl transition-all active:scale-95 shadow-lg shadow-danger-strong/20"
                                 >
                                     <PhoneOff size={24} />
                                     Decline
                                 </button>
                                 <button
                                     onClick={() => respondToCall(incomingCall.caller.id, true)}
-                                    className="flex-1 flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white font-semibold py-4 rounded-xl transition-all active:scale-95 shadow-lg shadow-green-500/20"
+                                    className="flex-1 flex items-center justify-center gap-2 bg-success-strong hover:bg-success-strong-hover text-white font-semibold py-4 rounded-xl transition-all active:scale-95 shadow-lg shadow-success-strong/20"
                                 >
                                     <Phone size={24} />
                                     Accept
@@ -123,7 +123,7 @@ export const IncomingCallModal: React.FC = () => {
                         initial={{ scale: 0.9, opacity: 0 }}
                         animate={{ scale: 1, opacity: 1 }}
                         exit={{ scale: 0.9, opacity: 0 }}
-                        className="bg-[#1e1f22] w-full max-w-sm rounded-2xl shadow-2xl overflow-hidden border border-white/10"
+                        className="bg-raised w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden border border-line-subtle"
                     >
                         <div className="pt-14 pb-10 px-8 flex flex-col items-center">
                             <div className="relative mb-6">
@@ -137,17 +137,17 @@ export const IncomingCallModal: React.FC = () => {
                                         repeat: Infinity,
                                         ease: "easeInOut"
                                     }}
-                                    className="absolute -inset-4 bg-blue-500/20 rounded-full"
+                                    className="absolute -inset-4 bg-primary/20 rounded-full"
                                 />
-                                <div className="w-20 h-20 bg-blue-500 rounded-full flex items-center justify-center text-white shadow-xl ring-4 ring-[#1e1f22]">
+                                <div className="w-20 h-20 bg-primary rounded-full flex items-center justify-center text-white shadow-xl ring-4 ring-raised">
                                     <Phone size={32} />
                                 </div>
                             </div>
 
-                            <h2 className="text-xl font-bold text-white mb-2 text-center">
+                            <h2 className="text-xl font-bold text-text-main mb-2 text-center">
                                 Calling{callee ? ` ${callee.name}` : ''}...
                             </h2>
-                            <p className="text-sm text-white/60 mb-6 text-center">
+                            <p className="text-sm text-text-muted mb-6 text-center">
                                 {outgoingCall.via === 'push'
                                     ? 'Offline – a notification was sent to their devices.'
                                     : '\u00a0'}
@@ -158,7 +158,7 @@ export const IncomingCallModal: React.FC = () => {
                                     terminateCall(outgoingCall.recipientId);
                                     clearOutgoingCall();
                                 }}
-                                className="w-full flex items-center justify-center gap-2 bg-gray-700 hover:bg-gray-600 text-white font-semibold py-4 rounded-xl transition-all active:scale-95 border border-white/5"
+                                className="w-full flex items-center justify-center gap-2 bg-surface-3 hover:bg-surface-4 text-text-main font-semibold py-4 rounded-xl transition-all active:scale-95 border border-line-subtle"
                             >
                                 <PhoneOff size={20} />
                                 Cancel

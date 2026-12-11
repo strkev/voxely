@@ -22,7 +22,7 @@ export function FileBubble({ transfer, isOwn, isDark }: { transfer: FileTransfer
             <div className={`flex items-end gap-2 ${isOwn ? 'flex-row-reverse' : 'flex-row'}`}>
                 <div
                     className={`
-                        w-full max-w-[320px] overflow-hidden rounded-[22px] border transition-all duration-200
+                        w-full max-w-[320px] overflow-hidden rounded-3xl border transition-all duration-200
                         ${isOwn
                             ? 'bg-primary border-primary shadow-md shadow-primary/10 text-white'
                             : 'bg-surface border-line-subtle text-text-main shadow-sm hover:shadow-md'

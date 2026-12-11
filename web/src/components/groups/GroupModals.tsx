@@ -45,12 +45,12 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
     }, []);
 
     return createPortal(
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm overscroll-contain" onMouseDown={onClose}>
+        <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm overscroll-contain" onMouseDown={onClose}>
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-label={title}
-                className="bg-raised border border-line-subtle rounded-2xl shadow-xl w-full max-w-md max-h-[calc(100vh-2rem)] flex flex-col animate-in"
+                className="bg-raised border border-line-subtle rounded-3xl shadow-xl w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col animate-in"
                 onMouseDown={e => e.stopPropagation()}
             >
                 <div className="flex items-center justify-between px-5 pt-5 pb-3">
@@ -66,7 +66,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
     );
 }
 
-const inputClass = 'w-full h-11 px-4 rounded-xl border border-line bg-surface text-sm text-text-main placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50';
+const inputClass = 'w-full h-11 px-4 rounded-xl border border-line bg-surface text-sm text-text-main placeholder:text-text-muted focus:outline-none focus:border-primary/50';
 /** Focuses an input once it is mounted (autoFocus does not fire inside portals). */
 function useAutoFocus<T extends HTMLElement>() {
     const ref = useRef<T>(null);

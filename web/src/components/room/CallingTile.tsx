@@ -41,7 +41,7 @@ export function CallingTile() {
 
     return (
         <div
-            className={`relative w-full h-full rounded-[16px] overflow-hidden flex flex-col items-center justify-center gap-3 bg-surface border border-line-subtle animate-in`}
+            className={`relative w-full h-full rounded-video overflow-hidden flex flex-col items-center justify-center gap-3 bg-surface border border-line-subtle animate-in`}
             style={{ containerType: 'inline-size' }}
             role="status"
             aria-label={`${name}: ${status}`}

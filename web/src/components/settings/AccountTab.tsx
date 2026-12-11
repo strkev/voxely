@@ -102,7 +102,7 @@ export function AccountTab({ onClose }: AccountTabProps) {
                                 placeholder="••••••••"
                                 autoComplete="new-password"
                                 aria-describedby="new-password-strength"
-                                className="w-full h-12 px-4 rounded-2xl border border-line-subtle bg-surface-2 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm font-semibold"
+                                className="w-full h-12 px-4 rounded-2xl border border-line-subtle bg-surface-2 focus:bg-surface focus:outline-none focus:border-primary transition-all text-sm font-semibold"
                             />
                             <PasswordStrengthMeter id="new-password-strength" password={newPassword} userInputs={[user.name]} />
                         </div>
@@ -121,7 +121,7 @@ export function AccountTab({ onClose }: AccountTabProps) {
                                             setProfileError('');
                                         }}
                                         placeholder="••••••••"
-                                        className="w-full h-12 px-4 rounded-2xl border border-line-subtle bg-surface-2 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm font-semibold"
+                                        className="w-full h-12 px-4 rounded-2xl border border-line-subtle bg-surface-2 focus:bg-surface focus:outline-none focus:border-primary transition-all text-sm font-semibold"
                                     />
                                 </div>
                                 <div className="space-y-2">
@@ -136,7 +136,7 @@ export function AccountTab({ onClose }: AccountTabProps) {
                                             setProfileError('');
                                         }}
                                         placeholder="Enter current password to continue"
-                                        className="w-full h-12 px-4 rounded-2xl border border-primary/20 bg-primary/5 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all text-sm font-semibold"
+                                        className="w-full h-12 px-4 rounded-2xl border border-primary/20 bg-primary/5 focus:bg-surface focus:outline-none focus:border-primary transition-all text-sm font-semibold"
                                         required
                                     />
                                 </div>
@@ -172,7 +172,7 @@ export function AccountTab({ onClose }: AccountTabProps) {
 
                 <div className="space-y-4">
                     <h4 className="text-xs font-bold text-text-muted uppercase tracking-widest px-1">Account Actions</h4>
-                    <div className="group relative p-6 bg-danger-soft/50 rounded-[28px] border border-danger-line backdrop-blur-sm transition-all hover:bg-danger-soft overflow-hidden">
+                    <div className="group relative p-6 bg-danger-soft/50 rounded-3xl border border-danger-line backdrop-blur-sm transition-all hover:bg-danger-soft overflow-hidden">
                         {/* Decorative background element */}
                         <div className="absolute -right-6 -top-6 w-24 h-24 bg-danger-strong/5 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-500 pointer-events-none" />
 
@@ -191,7 +191,7 @@ export function AccountTab({ onClose }: AccountTabProps) {
 
                             <button
                                 onClick={() => setShowDeleteModal(true)}
-                                className="w-full h-12 rounded-2xl bg-surface text-danger text-xs font-bold shadow-sm border border-danger-line hover:border-red-600 hover:shadow-lg hover:shadow-red-500/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2 group/btn"
+                                className="w-full h-12 rounded-2xl bg-surface text-danger text-xs font-bold shadow-sm border border-danger-line hover:border-danger-strong hover:shadow-lg hover:shadow-danger-strong/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2 group/btn"
                             >
                                 Delete My Account
                             </button>
