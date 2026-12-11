@@ -222,7 +222,7 @@ export function ChatSidebar({
                 <>
                     <div
                         className={`
-                            fixed top-16 right-0 bottom-0 z-[50]
+                            fixed top-(--header-height) right-0 bottom-0 z-(--z-panel)
                             flex flex-col
                             bg-background border-l border-line-subtle
                             ${isOpen ? 'flex' : 'hidden'}
@@ -231,7 +231,7 @@ export function ChatSidebar({
                     >
                         {/* Drag Handle (at full width it sits on the left edge, so the chat can be dragged narrower again) */}
                         <div
-                            className={`hidden sm:block absolute top-0 left-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 z-[60] transition-colors ${panel.full ? '' : '-ml-1.5'}`}
+                            className={`hidden sm:block absolute top-0 left-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 z-10 transition-colors ${panel.full ? '' : '-ml-1.5'}`}
                             onMouseDown={(e) => {
                                 e.preventDefault();
                                 setIsResizing(true);
@@ -248,7 +248,7 @@ export function ChatSidebar({
                                 {/* Connection indicator */}
                                 {connected ? (
                                     <span title={persistent ? 'End-to-end encrypted, kept until the group is deleted' : 'e2e encryption active'} className="flex items-center justify-center">
-                                        <ShieldCheck className="w-4 h-4 text-green-500 hover:text-success transition-colors" />
+                                        <ShieldCheck className="w-4 h-4 text-success hover:opacity-80 transition-colors" />
                                     </span>
                                 ) : (
                                     <span title="Chat encryption starting or failed" className="flex items-center justify-center">

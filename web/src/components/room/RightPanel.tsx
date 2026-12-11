@@ -31,7 +31,7 @@ export function RightPanel({
     return createPortal(
         <aside
             aria-label={label}
-            className="fixed top-16 right-0 bottom-0 z-[50] flex flex-col bg-background border-l border-line-subtle"
+            className="fixed top-(--header-height) right-0 bottom-0 z-(--z-panel) flex flex-col bg-background border-l border-line-subtle"
             style={{ width: panel.full ? '100%' : `${panel.width}px` }}
         >
             <div className="flex items-center justify-between gap-2 px-4 py-3 border-b shrink-0 border-line-subtle bg-surface">

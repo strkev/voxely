@@ -52,6 +52,16 @@
   --color-danger-line: #FEE2E2;
   --color-success: #16A34A;
   --color-success-soft: #F0FDF4;
+  --color-success-strong: #16A34A;         /* filled buttons, white text */
+  --color-success-strong-hover: #15803D;
+  --color-warning: #D97706;
+  --color-warning-soft: #FFFBEB;
+  --color-warning-line: #FDE68A;
+
+  /* Presence: the same three colours everywhere a status is shown */
+  --color-status-online: #22C55E;
+  --color-status-away: #F59E0B;
+  --color-status-invisible: #9CA3AF;
 
   --font-sans: var(--font-inter);
 
@@ -62,9 +72,35 @@
   --shadow-active-speaker: 0 8px 24px rgba(235, 93, 99, 0.15);
 }
 
+/* Layout constants and the stacking order. Use z-(--z-modal) etc. in
+   components; small z-0…z-30 values are only for stacking inside one component. */
+:root {
+  --header-height: 4rem;
+
+  --z-room-ui: 40;        /* room topbar, control bar, mobile overlays */
+  --z-room-notice: 45;    /* notices over the room topbar */
+  --z-panel: 50;          /* slide-in side panels below the header */
+  --z-header: 60;         /* app header, room invite banner */
+  --z-dropdown: 100;      /* menus, selects, popovers */
+  --z-dev: 900;           /* dev info overlay */
+  --z-modal: 1000;        /* dialogs */
+  --z-modal-nested: 1100; /* a dialog opened from a dialog */
+  --z-call: 1150;         /* incoming / outgoing call */
+  --z-blocking: 1200;     /* security check overlay */
+  --z-tutorial: 1300;     /* tutorial spotlight and Voxy's bubble */
+  --z-toast: 1400;
+}
+
 [data-lk-theme] {
   --lk-bg: var(--color-background) !important;
   outline: none !important;
+}
+
+/* No focus outline or ring anywhere (design decision). Text fields show
+   focus by switching their border to the primary colour instead. */
+*:focus,
+*:focus-visible {
+  outline: none;
 }
 
 body {

@@ -4,10 +4,10 @@
   /* Friends sidebar: slide-in overlay on mobile */
   .friends-sidebar {
     position: fixed;
-    top: 64px;
+    top: var(--header-height);
     left: 0;
     bottom: 0;
-    z-index: 40;
+    z-index: var(--z-panel);
     width: 280px;
     min-width: 280px;
     box-shadow: 4px 0 16px rgba(0, 0, 0, 0.1);

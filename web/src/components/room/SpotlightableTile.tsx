@@ -146,14 +146,14 @@ export function SpotlightableTile({
     return (
         <div
             ref={containerRef}
-            className={`relative w-full h-full group rounded-[16px] transition-shadow duration-200 ${isScreenShare ? 'lk-screen-share-tile' : ''} ${isFullScreen ? 'bg-black rounded-none flex items-center justify-center' : ''}`}
+            className={`relative w-full h-full group rounded-video transition-shadow duration-200 ${isScreenShare ? 'lk-screen-share-tile' : ''} ${isFullScreen ? 'bg-black rounded-none flex items-center justify-center' : ''}`}
             style={{
                 containerType: 'inline-size',
                 '--user-color': userColor
             } as React.CSSProperties}
         >
             {(isCameraTrack || !isWatching) && (
-                <div className={`absolute inset-0 flex items-center justify-center z-0 rounded-[16px] overflow-hidden bg-surface border border-line-subtle ${isFullScreen ? 'rounded-none border-0' : ''}`}>
+                <div className={`absolute inset-0 flex items-center justify-center z-0 rounded-video overflow-hidden bg-surface border border-line-subtle ${isFullScreen ? 'rounded-none border-0' : ''}`}>
                     <div
                         className={`w-[32%] max-w-[120px] min-w-[40px] aspect-square rounded-full flex items-center justify-center font-bold shadow-md transition-all duration-500 ${isSpeaking ? 'avatar-speaking' : ''} pointer-events-none`}
                         style={{
@@ -166,7 +166,7 @@ export function SpotlightableTile({
                     </div>
 
                     {!isWatching && isScreenShare && (
-                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-5 bg-black/40 backdrop-blur-md rounded-[16px]">
+                        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-5 bg-black/40 backdrop-blur-md rounded-video">
                             <h3 className="text-white text-xl font-bold tracking-tight drop-shadow-md mb-1">{participantName}</h3>
 
                             <button
@@ -189,7 +189,7 @@ export function SpotlightableTile({
                     {/* Custom Participant Name & Status Badge */}
                     <div className="absolute bottom-2 left-2 z-20 flex items-center gap-1.5 backdrop-blur-md pl-2 pr-2.5 py-1 rounded-lg pointer-events-none bg-surface-3/90 shadow-sm">
                         {!isScreenShare && (
-                            <div className={`flex items-center justify-center ${isMicMuted ? 'text-primary' : 'text-green-500'}`}>
+                            <div className={`flex items-center justify-center ${isMicMuted ? 'text-primary' : 'text-status-online'}`}>
                                 {isMicMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
                             </div>
                         )}
@@ -230,7 +230,7 @@ export function SpotlightableTile({
                         <button
                             onClick={(e) => { e.stopPropagation(); toggleHiddenTrack(volumeKey, true); }}
                             title="Stop Watching"
-                            className={`p-1.5 rounded-lg text-white/70 hover:bg-danger-strong/20 hover:text-red-400 transition-all duration-150`}
+                            className={`p-1.5 rounded-lg text-white/70 hover:bg-danger-strong/20 hover:text-danger-strong transition-all duration-150`}
                         >
                             <EyeOff className="w-4 h-4" />
                         </button>

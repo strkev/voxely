@@ -70,7 +70,7 @@ export function TutorialSpotlight() {
     } : null;
 
     return createPortal(
-        <div className="fixed inset-0 z-[9999] pointer-events-none overflow-hidden">
+        <div className="fixed inset-0 z-(--z-tutorial) pointer-events-none overflow-hidden">
             {/* Dark Overlay with Highlight Hole */}
             <svg className="absolute inset-0 w-full h-full pointer-events-none">
                 <defs>
@@ -116,7 +116,7 @@ export function TutorialSpotlight() {
                         }}
                         exit={{ opacity: 0, scale: 0.95 }}
                         transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-                        className="absolute border-[3px] border-primary rounded-[24px] pointer-events-none shadow-[0_0_0_5000px_rgba(0,0,0,0.05),0_0_30px_rgba(255,90,95,0.4)]"
+                        className="absolute border-[3px] border-primary rounded-3xl pointer-events-none shadow-[0_0_0_5000px_rgba(0,0,0,0.05),0_0_30px_rgba(235,93,99,0.4)]"
                         style={{ position: 'absolute' }}
                     />
                 )}

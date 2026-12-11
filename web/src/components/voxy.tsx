@@ -144,7 +144,7 @@ export const Mascot: React.FC<MascotProps> = ({
                         y: shouldShowBelow ? -5 : 5,
                         transition: { duration: 0.2 }
                     }}
-                    className={`fixed w-max max-w-[280px] bg-[#313338] text-white shadow-[0_8px_25px_rgba(0,0,0,0.25)] border border-zinc-700/50 z-[10001] flex flex-col items-center gap-3 ${isTutorial ? 'p-4 rounded-[24px]' : 'py-2.5 px-4 rounded-3xl rounded-br-sm pointer-events-none'} ${shouldShowBelow ? 'mt-3 mb-0' : 'mb-3 mt-0'}`}
+                    className={`fixed w-max max-w-[280px] bg-[#313338] text-white shadow-[0_8px_25px_rgba(0,0,0,0.25)] border border-zinc-700/50 z-(--z-tutorial) flex flex-col items-center gap-3 ${isTutorial ? 'p-4 rounded-3xl' : 'py-2.5 px-4 rounded-3xl rounded-br-sm pointer-events-none'} ${shouldShowBelow ? 'mt-3 mb-0' : 'mb-3 mt-0'}`}
                     style={{
                         top: shouldShowBelow ? `${bubbleRect.top + 120}px` : `${bubbleRect.top - 70}px`,
                         left: `${bubbleRect.left + bubbleRect.width / 2}px`,

@@ -89,10 +89,10 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
     return createPortal(
         <div
             ref={backdropRef}
-            className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-(--z-modal) flex items-center justify-center bg-black/40 backdrop-blur-sm p-4"
             onClick={(e) => { if (e.target === backdropRef.current) onClose(); }}
         >
-            <div className="bg-surface rounded-3xl shadow-2xl border border-white/10 w-full max-w-4xl flex flex-col md:flex-row overflow-hidden h-[600px] max-h-[90vh]">
+            <div className="bg-surface rounded-3xl shadow-2xl border border-line-subtle w-full max-w-4xl flex flex-col md:flex-row overflow-hidden h-[600px] max-h-[90vh]">
                 {/* Sidebar Navigation */}
                 <div className={`w-full md:w-64 bg-surface-2 border-b md:border-b-0 md:border-r border-line-subtle flex flex-col shrink-0 transition-all duration-300 ${isNavExpanded ? 'h-auto' : 'h-auto md:h-full'}`}>
                     <div className="p-6 md:p-8 flex items-center justify-between">

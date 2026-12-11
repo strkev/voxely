@@ -29,7 +29,7 @@ export function SettingsSelect({ value, onChange, options, disabled, placeholder
         <div ref={containerRef} className="relative w-full">
             <button
                 type="button"
-                className={`w-full flex items-center justify-between bg-surface-2 border border-line-subtle/50 rounded-xl px-4 py-2.5 text-sm font-medium text-text-main focus:outline-none focus:ring-2 focus:ring-primary/20 transition-all cursor-pointer hover:bg-surface-3/50 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
+                className={`w-full flex items-center justify-between bg-surface-2 border border-line-subtle/50 rounded-xl px-4 py-2.5 text-sm font-medium text-text-main focus:outline-none transition-all cursor-pointer hover:bg-surface-3/50 ${disabled ? 'opacity-50 cursor-not-allowed' : ''}`}
                 onClick={() => !disabled && setIsOpen(!isOpen)}
                 disabled={disabled}
             >
@@ -38,7 +38,7 @@ export function SettingsSelect({ value, onChange, options, disabled, placeholder
             </button>
 
             {isOpen && (
-                <div className="absolute z-[100] w-full mt-2 bg-raised border border-line-subtle rounded-xl shadow-lg overflow-hidden animate-in fade-in slide-in-from-top-2">
+                <div className="absolute z-(--z-dropdown) w-full mt-2 bg-raised border border-line-subtle rounded-xl shadow-lg overflow-hidden animate-in fade-in slide-in-from-top-2">
                     <div className="max-h-60 overflow-y-auto py-1 scrollbar-hide">
                         {options.length === 0 ? (
                             <div className="px-4 py-3 text-sm text-text-muted">No options available</div>

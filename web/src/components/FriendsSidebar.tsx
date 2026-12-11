@@ -266,7 +266,7 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                                             {currentRoomId && onInvite && !inRoomUserIds?.has(friend.id) && (
                                                 invitedFriendIds.has(friend.id) ? (
                                                     <span className="friends-sidebar__invited-indicator" title="Invited!">
-                                                        <Check className="w-3.5 h-3.5 text-green-500" />
+                                                        <Check className="w-3.5 h-3.5 text-success" />
                                                     </span>
                                                 ) : (
                                                     <button

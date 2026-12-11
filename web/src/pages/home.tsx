@@ -30,7 +30,7 @@ export default function Home() {
 
   /* ── LOGGED OUT ──────────────────────────────────────────────── */
   return (
-    <div className="min-h-[calc(100vh-64px)] flex flex-col items-center justify-center px-4 py-16">
+    <div className="min-h-[calc(100dvh-var(--header-height))] flex flex-col items-center justify-center px-4 py-16">
       {/* Hero */}
       <div className="max-w-2xl w-full text-center flex flex-col items-center gap-6 sm:gap-8">
         {/* Badge */}

@@ -453,7 +453,7 @@ export default function RoomPage() {
 
     return (
         <div
-            className={`fixed inset-0 top-16 overflow-hidden transition-[padding-right] duration-300 bg-background`}
+            className={`fixed inset-0 top-(--header-height) overflow-hidden transition-[padding-right] duration-300 bg-background`}
             style={{ paddingRight: `${roomPadding}px` }}
         >
             {room && keyManager && (
@@ -485,7 +485,7 @@ export default function RoomPage() {
                 <AutoStartAudio />
                 <SecurityCheckOverlay />
                 {/* Notices below the room's button row (centred on the room, not the window) */}
-                <div className="absolute top-12 left-1/2 -translate-x-1/2 z-[46] flex flex-col items-center gap-2 pointer-events-none">
+                <div className="absolute top-12 left-1/2 -translate-x-1/2 z-(--z-room-notice) flex flex-col items-center gap-2 pointer-events-none">
                     <KeyChangeWarning />
                     <WeakConnectionNotice />
                 </div>
@@ -499,7 +499,7 @@ export default function RoomPage() {
                 {/* Collapsible control bar */}
                 {controlBarVisible ? (
                     <div
-                        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-40 transition-opacity duration-200 ${rightPanelOpen && rightPanel.full ? 'opacity-0 pointer-events-none' : ''}`}
+                        className={`absolute bottom-4 left-1/2 -translate-x-1/2 z-(--z-room-ui) transition-opacity duration-200 ${rightPanelOpen && rightPanel.full ? 'opacity-0 pointer-events-none' : ''}`}
                         onMouseEnter={() => {
                             if (autoHideControlBar && controlBarTimerRef.current) {
                                 clearTimeout(controlBarTimerRef.current);
@@ -518,7 +518,7 @@ export default function RoomPage() {
                 ) : (
                     <button
                         onClick={() => setControlBarVisible(true)}
-                        className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-40 bg-glass hover:bg-surface backdrop-blur-md border border-glass-line rounded-full shadow-lg p-2 transition-all duration-200 hover:scale-105 ${rightPanelOpen && rightPanel.full ? 'opacity-0 pointer-events-none' : ''}`}
+                        className={`absolute bottom-3 left-1/2 -translate-x-1/2 z-(--z-room-ui) bg-glass hover:bg-surface backdrop-blur-md border border-glass-line rounded-full shadow-lg p-2 transition-all duration-200 hover:scale-105 ${rightPanelOpen && rightPanel.full ? 'opacity-0 pointer-events-none' : ''}`}
                         title="Show controls"
                     >
                         <ChevronUp className="w-4 h-4 text-text-main" />
@@ -530,11 +530,11 @@ export default function RoomPage() {
                     <>
                         {/* Invisible backdrop to capture outside clicks */}
                         <div
-                            className="fixed inset-0 z-40 bg-transparent"
+                            className="fixed inset-0 z-(--z-room-ui) bg-transparent"
                             onClick={() => setFriendsSidebarOpen(false)}
                         />
                         {/* Wrapper with !static and !h-full to prevent Mobile Safari from shifting the sticky sidebar upwards and hiding its header */}
-                        <div className="fixed top-16 left-0 bottom-0 z-50 [&_.friends-sidebar]:!static [&_.friends-sidebar]:!h-full">
+                        <div className="fixed top-(--header-height) left-0 bottom-0 z-(--z-panel) [&_.friends-sidebar]:!static [&_.friends-sidebar]:!h-full">
                             <FriendsSidebarWithPresence
                                 roomId={roomId}
                                 isRoomOpen={uiIsRoomOpen}

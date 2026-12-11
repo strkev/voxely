@@ -22,7 +22,7 @@ function DeviceMenu({
     return (
         <div 
             className={`
-                z-[100] border rounded-2xl shadow-xl overflow-hidden animate-in fade-in slide-in-from-bottom-2
+                z-(--z-dropdown) border rounded-2xl shadow-xl overflow-hidden animate-in fade-in slide-in-from-bottom-2
                 fixed bottom-[90px] left-1/2 -translate-x-1/2 w-[calc(100vw-2rem)] max-w-xs
                 sm:absolute sm:bottom-full sm:left-auto sm:right-0 sm:translate-x-0 sm:mb-2 sm:w-60 sm:max-w-none
                 bg-raised border-line
@@ -62,7 +62,7 @@ function DeviceMenu({
 
 
 const MENU_CLASS = `
-    z-[100] border rounded-2xl shadow-xl overflow-hidden animate-in fade-in slide-in-from-bottom-2
+    z-(--z-dropdown) border rounded-2xl shadow-xl overflow-hidden animate-in fade-in slide-in-from-bottom-2
     fixed bottom-[90px] left-1/2 -translate-x-1/2 w-[calc(100vw-2rem)] max-w-xs
     sm:absolute sm:bottom-full sm:left-auto sm:right-0 sm:translate-x-0 sm:mb-2 sm:w-60 sm:max-w-none
 `;

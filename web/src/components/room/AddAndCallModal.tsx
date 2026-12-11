@@ -16,8 +16,8 @@ export function AddAndCallModal({ person, groupName, busy, onCancel, onConfirm }
     if (!person || typeof document === 'undefined') return null;
 
     return createPortal(
-        <div className="fixed inset-0 z-[2000] flex items-center justify-center backdrop-blur-sm p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onCancel}>
-            <div className="bg-surface rounded-2xl shadow-xl w-full max-w-sm p-6" role="dialog" aria-modal="true" aria-labelledby="add-and-call-title" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center backdrop-blur-sm p-4" style={{ backgroundColor: 'rgba(0,0,0,0.4)' }} onClick={onCancel}>
+            <div className="bg-raised rounded-3xl shadow-xl w-full max-w-sm p-6" role="dialog" aria-modal="true" aria-labelledby="add-and-call-title" onClick={e => e.stopPropagation()}>
                 <div className="flex items-center gap-3 mb-3">
                     <Phone className="w-6 h-6 text-primary" />
                     <h2 id="add-and-call-title" className="text-xl font-bold text-text-main">Add {person} to the group?</h2>
@@ -29,7 +29,7 @@ export function AddAndCallModal({ person, groupName, busy, onCancel, onConfirm }
                 <div className="flex gap-3">
                     <button
                         onClick={onCancel}
-                        className="flex-1 py-2.5 rounded-xl border border-line text-sm font-medium hover:bg-surface-2 transition-colors"
+                        className="flex-1 py-2.5 rounded-xl border border-line text-sm font-medium hover:bg-tint transition-colors"
                     >
                         Cancel
                     </button>

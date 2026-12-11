@@ -2,8 +2,8 @@ import React from 'react';
 import { passwordStrength, type StrengthLevel } from '@/lib/password-strength';
 
 const LABEL: Record<StrengthLevel, string> = { weak: 'Weak', medium: 'Medium', strong: 'Strong' };
-const COLOR: Record<StrengthLevel, string> = { weak: 'bg-danger', medium: 'bg-amber-500', strong: 'bg-success' };
-const TEXT: Record<StrengthLevel, string> = { weak: 'text-danger', medium: 'text-amber-600 dark:text-amber-400', strong: 'text-success' };
+const COLOR: Record<StrengthLevel, string> = { weak: 'bg-danger', medium: 'bg-warning', strong: 'bg-success' };
+const TEXT: Record<StrengthLevel, string> = { weak: 'text-danger', medium: 'text-warning', strong: 'text-success' };
 
 /**
  * Strength bar under a new-password field. Weak passwords are not accepted

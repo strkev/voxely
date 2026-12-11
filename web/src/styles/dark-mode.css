@@ -36,6 +36,9 @@
   --color-danger-line: rgba(235, 93, 99, 0.24);
   --color-success: #6EE7A0;
   --color-success-soft: rgba(34, 197, 94, 0.12);
+  --color-warning: #FBBF24;
+  --color-warning-soft: rgba(245, 158, 11, 0.12);
+  --color-warning-line: rgba(245, 158, 11, 0.30);
 
   --shadow-flat: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-active-speaker: 0 8px 24px rgba(235, 93, 99, 0.20);

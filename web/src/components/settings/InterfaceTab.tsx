@@ -37,7 +37,7 @@ export function InterfaceTab() {
                         <p className="text-xs text-text-muted">Choose your preferred theme</p>
                     </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 bg-surface-2 p-1.5 rounded-[20px] border border-line-subtle">
+                <div className="grid grid-cols-3 gap-2 bg-surface-2 p-1.5 rounded-2xl border border-line-subtle">
                     {(['light', 'dark', 'system'] as const).map((value) => {
                         const options = {
                             light: { icon: Sun, label: 'Light' },
@@ -50,7 +50,7 @@ export function InterfaceTab() {
                             <button
                                 key={value}
                                 onClick={() => setTheme(value)}
-                                className={`flex items-center justify-center gap-2 py-3 rounded-[16px] text-xs font-bold transition-all ${isActive
+                                className={`flex items-center justify-center gap-2 py-3 rounded-xl text-xs font-bold transition-all ${isActive
                                     ? 'bg-surface text-primary shadow-sm'
                                     : 'text-text-muted hover:text-text-main'
                                     }`}
