@@ -4,6 +4,7 @@ import { useGroupsStore, type Group } from '@/store/useGroupsStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { Users, Plus, Settings, BellOff } from '@/lib/icons';
 import { Avatar, CreateGroupModal, GroupSettingsModal } from './GroupModals';
+import { Button } from '@/components/ui/Button';
 
 function GroupCard({ group, onSettings }: { group: Group; onSettings: () => void }) {
     const router = useRouter();
@@ -75,12 +76,9 @@ export function GroupsSection() {
                     <Users className="w-5 h-5 text-primary" />
                     Your Groups
                 </h2>
-                <button
-                    onClick={() => setCreating(true)}
-                    className="h-9 px-3.5 rounded-xl text-sm font-semibold text-primary border border-primary/30 hover:bg-primary/10 inline-flex items-center gap-1.5"
-                >
+                <Button variant="outline" size="compact" className="text-sm text-primary border-primary/30 hover:bg-primary/10" onClick={() => setCreating(true)}>
                     <Plus className="w-4 h-4" /> New group
-                </button>
+                </Button>
             </div>
 
             {loaded && groups.length === 0 ? (

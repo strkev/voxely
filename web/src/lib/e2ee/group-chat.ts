@@ -26,6 +26,9 @@
 import { api } from '@/lib/api';
 import { getAccountKeys, type AccountKeys } from './account';
 import { b64, unb64 } from './identity';
+import { logger } from '@/lib/log';
+
+const log = logger('group-chat');
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -145,7 +148,7 @@ export class GroupChatKeys {
             this.keys.set(
                 k.epoch,
                 unwrapEpochKey(this.groupId, this.me, k).catch(err => {
-                    console.warn('[group-chat] could not open key of epoch', k.epoch, err);
+                    log.warn('could not open key of epoch', k.epoch, err);
                     return null;
                 }),
             );
@@ -271,6 +274,6 @@ export async function rotateAfterMemberChange(groupId: string, userId: string): 
         const chat = await openGroupChat(groupId, userId);
         if (chat && !chat.current) await chat.ensureCurrent();
     } catch (err) {
-        console.warn('[group-chat] rotation after member change', err);
+        log.warn('rotation after member change', err);
     }
 }

@@ -1,6 +1,6 @@
-import { useEffect } from "react";
 import { useRouter } from '@/lib/router';
 import { AlertCircle, RotateCcw, Home } from '@/lib/icons';
+import { Button } from '@/components/ui/Button';
 
 export default function GlobalError({
     error,
@@ -10,10 +10,6 @@ export default function GlobalError({
     reset: () => void;
 }) {
     const router = useRouter();
-
-    useEffect(() => {
-        console.error("[ErrorBoundary]", error);
-    }, [error]);
 
     return (
         <div className="min-h-[60vh] flex items-center justify-center px-4">
@@ -38,20 +34,14 @@ export default function GlobalError({
                 )}
 
                 <div className="flex gap-3 w-full mt-1">
-                    <button
-                        onClick={() => router.push("/dashboard")}
-                        className="flex-1 flex items-center justify-center gap-2 h-11 rounded-xl border border-line text-text-main text-sm font-medium hover:bg-surface-2 transition-colors"
-                    >
+                    <Button variant="secondary" size="md" className="flex-1" onClick={() => router.push("/dashboard")}>
                         <Home className="w-4 h-4" />
                         Dashboard
-                    </button>
-                    <button
-                        onClick={() => reset()}
-                        className="flex-1 flex items-center justify-center gap-2 h-11 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors"
-                    >
+                    </Button>
+                    <Button size="md" className="flex-1" onClick={() => reset()}>
                         <RotateCcw className="w-4 h-4" />
                         Try Again
-                    </button>
+                    </Button>
                 </div>
             </div>
         </div>

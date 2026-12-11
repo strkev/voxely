@@ -1,6 +1,7 @@
 import React from 'react';
 import { useRouter } from '@/lib/router';
 import { Lock } from '@/lib/icons';
+import { Button } from '@/components/ui/Button';
 
 export function SecureContextWarning() {
     const router = useRouter();
@@ -15,9 +16,9 @@ export function SecureContextWarning() {
                 <p className="text-text-muted mb-6 leading-relaxed">
                     To protect your privacy, video and audio chats are only available over <strong>HTTPS</strong> or <strong>localhost</strong>.
                 </p>
-                <button onClick={() => router.push('/dashboard')} className="w-full py-2.5 px-6 bg-primary text-white rounded-xl font-medium hover:bg-primary-hover transition-colors">
+                <Button size="md" className="w-full" onClick={() => router.push('/dashboard')}>
                     Back to Dashboard
-                </button>
+                </Button>
             </div>
         </div>
     );

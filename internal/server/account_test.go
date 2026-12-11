@@ -169,6 +169,26 @@ func TestUserInvites(t *testing.T) {
 	if code, _ := carol.do("POST", "/api/auth/register", map[string]string{"name": "carol", "password": "password-carol", "inviteCode": open}); code != http.StatusForbidden {
 		t.Fatalf("revoked code accepted: %d", code)
 	}
+	// Finished codes can be cleared from the own list; the admin still sees them.
+	_, body = alice.do("POST", "/api/invites", nil)
+	stillOpen := body["invite"].(map[string]any)["code"].(string)
+	if code, _ := alice.do("POST", "/api/invites/"+stillOpen+"/hide", nil); code != http.StatusNotFound {
+		t.Fatalf("open code hidden: %d", code)
+	}
+	for _, c := range []string{open, used} {
+		if code, _ := alice.do("POST", "/api/invites/"+c+"/hide", nil); code != http.StatusNoContent {
+			t.Fatalf("hide %s: %d", c, code)
+		}
+	}
+	_, list = alice.do("GET", "/api/invites", nil)
+	for _, i := range list["invites"].([]any) {
+		if c := i.(map[string]any)["code"]; c == open || c == used {
+			t.Fatalf("hidden code still listed: %v", c)
+		}
+	}
+	if all, _ := e.st.Invites(ctx, ""); len(all) < 3 {
+		t.Fatalf("admin list lost hidden codes: %d", len(all))
+	}
 	_, body = alice.do("POST", "/api/invites", nil)
 	last := body["invite"].(map[string]any)["code"].(string)
 	if err := e.st.SetCanInvite(ctx, aliceID, false); err != nil {

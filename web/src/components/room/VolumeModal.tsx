@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { X, Volume2, VolumeX } from '@/lib/icons';
-import { motion, AnimatePresence } from '@/lib/motion';
+import { Modal } from '@/components/ui/Modal';
 
 interface VolumeModalProps {
     isOpen: boolean;
@@ -74,72 +73,70 @@ export function VolumeModal({
         };
     }, [isDragging, handleUpdateVolume]);
 
-    if (typeof document === 'undefined') return null;
+    const onSliderKey = (e: React.KeyboardEvent) => {
+        const step = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 5 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -5
+            : e.key === 'PageUp' ? 20 : e.key === 'PageDown' ? -20 : e.key === 'Home' ? -100 : e.key === 'End' ? 100 : 0;
+        if (!step) return;
+        e.preventDefault();
+        onVolumeChange(Math.max(0, Math.min(100, volume + step)));
+    };
 
-    return createPortal(
-        <AnimatePresence>
-            {isOpen && (
-                <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center p-6">
-                    {/* Backdrop */}
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        onClick={onClose}
-                        className="absolute inset-0 bg-black/40 backdrop-blur-sm"
-                    />
+    if (!isOpen) return null;
 
-                    {/* Modal Content */}
-                    <motion.div
-                        initial={{ scale: 0.9, opacity: 0, y: 20 }}
-                        animate={{ scale: 1, opacity: 1, y: 0 }}
-                        exit={{ scale: 0.9, opacity: 0, y: 20 }}
-                        className="relative z-10 w-full max-w-[280px] flex flex-col items-center gap-8 select-none"
-                    >
-                        {/* Header Info */}
-                        <div className="text-center space-y-2 pointer-events-none">
-                            <h2 className="text-4xl font-bold text-white tracking-tight">
-                                {currentVolume} <span className="text-white/40 font-light">%</span>
-                            </h2>
-                            <p className="text-white/60 text-sm font-medium uppercase tracking-wider">
-                                {participantName}
-                            </p>
-                        </div>
+    return (
+        <Modal
+            onClose={onClose}
+            label={`Volume of ${participantName}`}
+            className="modal-panel--bare max-w-[280px] items-center gap-8 select-none"
+        >
+            {/* Header Info */}
+            <div className="text-center space-y-2 pointer-events-none">
+                <h2 className="text-4xl font-bold text-white tracking-tight">
+                    {currentVolume} <span className="text-white/40 font-light">%</span>
+                </h2>
+                <p className="text-white/60 text-sm font-medium uppercase tracking-wider">
+                    {participantName}
+                </p>
+            </div>
 
-                        <div
-                            ref={sliderRef}
-                            onMouseDown={handleMouseDown}
-                            onTouchStart={handleTouchStart}
-                            className={`relative w-32 h-64 bg-white/10 rounded-3xl overflow-hidden touch-none shadow-2xl border border-white/5 active:scale-[0.98] transition-all duration-200 ${isDragging ? 'cursor-ns-resize' : 'cursor-pointer'}`}
-                        >
-                            {/* The Fill Background */}
-                            <motion.div
-                                className="absolute bottom-0 left-0 right-0 bg-primary"
-                                style={{ height: `${currentVolume}%` }}
-                            />
-                            
-                            {/* Glass Effect Overlay */}
-                            <div className="absolute inset-0 bg-gradient-to-b from-white/10 to-transparent pointer-events-none" />
+            <div
+                ref={sliderRef}
+                role="slider"
+                tabIndex={0}
+                aria-label={`Volume of ${participantName}`}
+                aria-orientation="vertical"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={currentVolume}
+                onKeyDown={onSliderKey}
+                onMouseDown={handleMouseDown}
+                onTouchStart={handleTouchStart}
+                className={`relative w-32 h-64 bg-white/10 rounded-3xl overflow-hidden touch-none shadow-2xl border border-white/5 active:scale-[0.98] transition-all duration-200 ${isDragging ? 'cursor-ns-resize' : 'cursor-pointer'}`}
+            >
+                {/* The Fill Background */}
+                <div
+                    className="absolute bottom-0 left-0 right-0 bg-primary"
+                    style={{ height: `${currentVolume}%` }}
+                />
 
-                            {/* Icons inside slider */}
-                            <div className="absolute inset-0 flex flex-col items-center justify-between p-8 pointer-events-none">
-                                <Volume2 className={`w-8 h-8 transition-colors duration-300 ${currentVolume > 50 ? 'text-white' : 'text-white/40'}`} />
-                                <VolumeX className={`w-8 h-8 transition-colors duration-300 ${currentVolume === 0 ? 'text-white' : 'text-white/40'}`} />
-                            </div>
+                {/* Glass Effect Overlay */}
+                <div className="absolute inset-0 bg-gradient-to-b from-white/10 to-transparent pointer-events-none" />
 
-                        </div>
-
-                        {/* Close Button */}
-                        <button
-                            onClick={onClose}
-                            className="p-4 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-lg border border-white/10"
-                        >
-                            <X className="w-6 h-6" />
-                        </button>
-                    </motion.div>
+                {/* Icons inside slider */}
+                <div className="absolute inset-0 flex flex-col items-center justify-between p-8 pointer-events-none">
+                    <Volume2 className={`w-8 h-8 transition-colors duration-300 ${currentVolume > 50 ? 'text-white' : 'text-white/40'}`} />
+                    <VolumeX className={`w-8 h-8 transition-colors duration-300 ${currentVolume === 0 ? 'text-white' : 'text-white/40'}`} />
                 </div>
-            )}
-        </AnimatePresence>,
-        document.body
+            </div>
+
+            {/* Close Button */}
+            <button
+                onClick={onClose}
+                aria-label="Close"
+                className="p-4 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-lg border border-white/10"
+            >
+                <X className="w-6 h-6" />
+            </button>
+        </Modal>
     );
 }

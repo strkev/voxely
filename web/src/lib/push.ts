@@ -4,6 +4,9 @@
  * the browser's push service only relays ciphertext.
  */
 import { api } from '@/lib/api';
+import { logger } from '@/lib/log';
+
+const log = logger('push');
 
 export type PushState = 'on' | 'off' | 'denied' | 'needs-install' | 'unsupported' | 'unavailable';
 
@@ -72,7 +75,7 @@ export async function enablePush(): Promise<string | null> {
         const saved = await api('/api/push/subscription', { body: sub.toJSON() });
         return saved.ok ? null : saved.data.error ?? 'Could not enable notifications.';
     } catch (err) {
-        console.warn('[push] subscribe failed', err);
+        log.warn('subscribe failed', err);
         return 'Could not enable notifications on this device.';
     }
 }

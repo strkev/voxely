@@ -3,6 +3,10 @@
  * No external files needed. All sounds are generated programmatically.
  */
 
+import { logger } from '@/lib/log';
+
+const log = logger('sounds');
+
 export type SoundName =
     | 'join'
     | 'leave'
@@ -169,6 +173,6 @@ export function playSound(name: SoundName, volume = 100): void {
         SOUNDS[name](Math.max(0, Math.min(1, volume / 100)));
     } catch (e) {
         // Silently fail — sounds are non-critical
-        console.warn('Sound playback failed:', e);
+        log.warn('Sound playback failed:', e);
     }
 }

@@ -3,6 +3,9 @@ import { useRoomContext } from '@/lib/livekit-react';
 import { Track, RoomEvent, type LocalTrackPublication } from 'livekit-client';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { resolvePreferredDevice, type InputKind } from '@/lib/devices';
+import { logger } from '@/lib/log';
+
+const log = logger('devices');
 
 /**
  * Keeps the room's microphone, camera and speaker in line with the saved
@@ -50,7 +53,7 @@ export function useDeviceSync() {
                         await room.switchActiveDevice(p.kind, 'default', false);
                     }
                 } catch (err) {
-                    console.warn(`[devices] could not switch ${p.kind}, using system default`, err);
+                    log.warn(`could not switch ${p.kind}, using system default`, err);
                 }
             }
         };
@@ -83,7 +86,7 @@ export function useDeviceSync() {
             try {
                 await room.switchActiveDevice('audiooutput', target);
             } catch (err) {
-                console.warn('[devices] could not switch audio output', err);
+                log.warn('could not switch audio output', err);
             }
         })();
         return () => {

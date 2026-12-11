@@ -107,12 +107,13 @@ var (
 	ErrLimit        = errors.New("limit reached")
 )
 
-// Invites lists invite codes, newest first. createdBy "" lists all (admin).
+// Invites lists invite codes, newest first. createdBy "" lists all (admin);
+// a user's own list leaves out the codes they cleared away.
 func (s *Store) Invites(ctx context.Context, createdBy string) ([]Invite, error) {
 	q := `SELECT ` + inviteCols + ` ` + inviteFrom
 	args := []any{}
 	if createdBy != "" {
-		q += ` WHERE i.created_by = $1`
+		q += ` WHERE i.created_by = $1 AND i.hidden_at IS NULL`
 		args = append(args, createdBy)
 	}
 	rows, err := s.db.Query(ctx, q+` ORDER BY i.created_at DESC LIMIT 1000`, args...)
@@ -126,6 +127,23 @@ func (s *Store) Invites(ctx context.Context, createdBy string) ([]Invite, error)
 func (s *Store) RevokeInvite(ctx context.Context, code, createdBy string) error {
 	tag, err := s.db.Exec(ctx, `UPDATE invites SET revoked_at = now()
 		WHERE code = $1 AND used_by IS NULL AND revoked_at IS NULL AND ($2 = '' OR created_by::text = $2)`,
+		code, createdBy)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// HideInvite removes a code from its creator's list. Only codes that can no
+// longer be used (used, revoked or expired) can be hidden; open ones must be
+// revoked first.
+func (s *Store) HideInvite(ctx context.Context, code, createdBy string) error {
+	tag, err := s.db.Exec(ctx, `UPDATE invites SET hidden_at = now()
+		WHERE code = $1 AND created_by::text = $2 AND hidden_at IS NULL
+		  AND (used_by IS NOT NULL OR revoked_at IS NOT NULL OR expires_at <= now())`,
 		code, createdBy)
 	if err != nil {
 		return err

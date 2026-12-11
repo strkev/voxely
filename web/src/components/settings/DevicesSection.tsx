@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { Loader2, LogOut, Monitor } from '@/lib/icons';
+import { Button } from '@/components/ui/Button';
 
 interface Device {
     id: string;
@@ -73,30 +74,25 @@ export function DevicesSection({ refreshKey = 0 }: { refreshKey?: number }) {
                                 </p>
                             </div>
                             {!d.current && (
-                                <button
-                                    type="button"
+                                <Button
+                                    variant="danger-outline"
+                                    size="compact"
                                     onClick={() => signOut(d.id)}
                                     disabled={busy !== null}
-                                    className="h-9 px-3 rounded-xl text-xs font-bold text-danger border border-danger-line bg-surface hover:border-danger disabled:opacity-60 flex items-center gap-1.5"
                                     aria-label={`Sign out ${d.device}`}
                                 >
                                     {busy === d.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
                                     Sign out
-                                </button>
+                                </Button>
                             )}
                         </li>
                     ))}
                 </ul>
             )}
             {others > 0 && (
-                <button
-                    type="button"
-                    onClick={signOutOthers}
-                    disabled={busy !== null}
-                    className="w-full h-11 rounded-2xl text-xs font-bold border border-line hover:border-danger hover:text-danger transition-all disabled:opacity-60"
-                >
-                    {busy === 'others' ? <Loader2 className="w-4 h-4 animate-spin mx-auto" /> : `Sign out all other devices (${others})`}
-                </button>
+                <Button variant="danger-outline" size="md" className="w-full" onClick={signOutOthers} disabled={busy !== null}>
+                    {busy === 'others' ? <Loader2 className="w-4 h-4 animate-spin" /> : `Sign out all other devices (${others})`}
+                </Button>
             )}
             {error && <div className="p-3 bg-danger-soft text-danger rounded-2xl text-xs text-center">{error}</div>}
         </div>

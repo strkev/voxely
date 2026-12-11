@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { Modal as SharedModal, ModalBody } from '@/components/ui/Modal';
 import { useGroupsStore, type Group, type GroupMember } from '@/store/useGroupsStore';
 import { useFriendsStore } from '@/store/useFriendsStore';
 import { useAuthStore } from '@/store/useAuthStore';
-import { getContrastColor } from '@/lib/colors';
+import { DEFAULT_AVATAR_COLOR, getContrastColor } from '@/lib/colors';
 import { toast } from '@/lib/toast';
 import { X, Crown, ShieldCheck, Bell, BellOff, Trash2, LogOut, Plus, Check, Pencil } from '@/lib/icons';
+import { Button, buttonClasses } from '@/components/ui/Button';
 
 // ── Shared bits ──────────────────────────────────────────────────────────────
 
@@ -17,7 +18,7 @@ export function initials(name: string) {
 }
 
 export function Avatar({ name, color, size = 32 }: { name: string; color?: string; size?: number }) {
-    const bg = color || '#EB5D63';
+    const bg = color || DEFAULT_AVATAR_COLOR;
     return (
         <span
             className="shrink-0 inline-flex items-center justify-center rounded-full font-bold text-xs ring-2 ring-surface"
@@ -30,39 +31,10 @@ export function Avatar({ name, color, size = 32 }: { name: string; color?: strin
 }
 
 function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-        document.addEventListener('keydown', onKey);
-        return () => document.removeEventListener('keydown', onKey);
-    }, [onClose]);
-
-    // The page behind stays put; only the modal's content scrolls.
-    useEffect(() => {
-        const html = document.documentElement;
-        const prev = html.style.overflow;
-        html.style.overflow = 'hidden';
-        return () => { html.style.overflow = prev; };
-    }, []);
-
-    return createPortal(
-        <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm overscroll-contain" onMouseDown={onClose}>
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={title}
-                className="bg-raised border border-line-subtle rounded-3xl shadow-xl w-full max-w-md max-h-[calc(100dvh-2rem)] flex flex-col animate-in"
-                onMouseDown={e => e.stopPropagation()}
-            >
-                <div className="flex items-center justify-between px-5 pt-5 pb-3">
-                    <h2 className="text-lg font-semibold text-text-main truncate">{title}</h2>
-                    <button onClick={onClose} aria-label="Close" className="p-1.5 rounded-lg text-text-muted hover:bg-tint hover:text-text-main">
-                        <X className="w-4 h-4" />
-                    </button>
-                </div>
-                <div className="px-5 pb-5 min-h-0 overflow-y-auto overscroll-contain">{children}</div>
-            </div>
-        </div>,
-        document.body,
+    return (
+        <SharedModal title={title} onClose={onClose}>
+            <ModalBody>{children}</ModalBody>
+        </SharedModal>
     );
 }
 
@@ -74,7 +46,7 @@ function useAutoFocus<T extends HTMLElement>() {
     return ref;
 }
 
-const primaryBtn = 'h-11 px-4 rounded-xl bg-primary text-white text-sm font-semibold hover:bg-primary-hover disabled:opacity-50 transition-colors';
+const primaryBtn = buttonClasses('primary', 'md');
 
 // ── Create ───────────────────────────────────────────────────────────────────
 
@@ -313,8 +285,11 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
                                     : 'Leave this group? You can only come back if an admin adds you again.'}
                         </p>
                         <div className="flex gap-2">
-                            <button onClick={() => setConfirm(null)} className="flex-1 h-10 rounded-xl border border-line text-sm font-medium hover:bg-surface-2">Cancel</button>
-                            <button
+                            <Button variant="secondary" size="md" className="flex-1" onClick={() => setConfirm(null)}>Cancel</Button>
+                            <Button
+                                variant="danger"
+                                size="md"
+                                className="flex-1"
                                 disabled={busy}
                                 onClick={async () => {
                                     const ok = confirm === 'delete'
@@ -322,21 +297,20 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
                                         : await run(() => removeMember(group.id, me.id), 'You left the group');
                                     if (ok) onClose();
                                 }}
-                                className="flex-1 h-10 rounded-xl bg-danger-strong text-white text-sm font-bold hover:bg-danger-strong-hover"
                             >
                                 {confirm === 'delete' ? 'Delete group' : 'Leave group'}
-                            </button>
+                            </Button>
                         </div>
                     </div>
                 ) : (
                     <div className="flex gap-2">
-                        <button onClick={() => setConfirm('leave')} className="flex-1 h-10 rounded-xl border border-line text-sm font-medium text-text-main hover:bg-surface-2 inline-flex items-center justify-center gap-2">
+                        <Button variant="secondary" size="md" className="flex-1" onClick={() => setConfirm('leave')}>
                             <LogOut className="w-4 h-4" /> Leave group
-                        </button>
+                        </Button>
                         {isOwner && (
-                            <button onClick={() => setConfirm('delete')} className="flex-1 h-10 rounded-xl border border-danger-line text-sm font-medium text-danger hover:bg-danger-soft inline-flex items-center justify-center gap-2">
+                            <Button variant="danger-outline" size="md" className="flex-1" onClick={() => setConfirm('delete')}>
                                 <Trash2 className="w-4 h-4" /> Delete group
-                            </button>
+                            </Button>
                         )}
                     </div>
                 )}

@@ -118,13 +118,13 @@ export function ChatInput({
         if (!file) return;
 
         if (file.size > maxFileSize) {
-            alert(`File is too large. Maximum size is ${Math.round(maxFileSize / (1024 * 1024))} MB.`);
+            toast.error(`File is too large. Maximum size is ${Math.round(maxFileSize / (1024 * 1024))} MB.`, { id: 'chat-file' });
             e.currentTarget.value = '';
             return;
         }
 
         if (isBlockedFileType(file.name)) {
-            alert('This file type is not allowed for security reasons.');
+            toast.error('This file type is not allowed for security reasons.', { id: 'chat-file' });
             e.currentTarget.value = '';
             return;
         }

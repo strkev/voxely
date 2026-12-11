@@ -3,6 +3,9 @@ import { useRoomContext } from '@/lib/livekit-react';
 import { Track, LocalTrackPublication } from 'livekit-client';
 import type { BackgroundProcessorWrapper } from '@livekit/track-processors';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { logger } from '@/lib/log';
+
+const log = logger('virtual-background');
 
 export function useVirtualBackground() {
     const room = useRoomContext();
@@ -24,27 +27,27 @@ export function useVirtualBackground() {
 
             if (!camTrack || camTrack.mediaStreamTrack.readyState !== 'live') {
                 if (lastTrackSidRef.current !== undefined) {
-                    console.log('[VirtualBackground] Track gone or not live, resetting state');
+                    log.debug('Track gone or not live, resetting state');
                     lastTrackSidRef.current = undefined;
                 }
                 return;
             }
 
             if (!camTrack.dimensions) {
-                console.log('[VirtualBackground] Waiting for track dimensions...');
+                log.debug('Waiting for track dimensions...');
                 setTimeout(applyBackground, 300);
                 return;
             }
 
             try {
                 if (lastTrackSidRef.current !== camTrack.sid) {
-                    console.log('[VirtualBackground] Track changed. Recreating processor for:', camTrack.sid);
+                    log.debug('Track changed. Recreating processor for:', camTrack.sid);
 
                     if (processorRef.current) {
                         try {
                             await processorRef.current.destroy();
                         } catch (e) {
-                            console.warn('[VirtualBackground] Error destroying old processor:', e);
+                            log.warn('Error destroying old processor:', e);
                         }
                         processorRef.current = null;
                     }
@@ -73,7 +76,7 @@ export function useVirtualBackground() {
                     await processorRef.current.switchTo({ mode: 'virtual-background', imagePath: bgImage });
                 }
             } catch (err) {
-                console.error('[VirtualBackground] Failed to apply:', err);
+                log.error('Failed to apply:', err);
                 lastTrackSidRef.current = undefined;
             }
         };
@@ -96,7 +99,7 @@ export function useVirtualBackground() {
     useEffect(() => {
         return () => {
             if (processorRef.current) {
-                console.log('[VirtualBackground] Cleaning up processor on unmount');
+                log.debug('Cleaning up processor on unmount');
                 processorRef.current.destroy().catch(() => { });
                 processorRef.current = null;
                 lastTrackSidRef.current = undefined;

@@ -7,6 +7,7 @@ import { DeleteAccountModal } from '@/components/settings/DeleteAccountModal';
 import { DevicesSection } from '@/components/settings/DevicesSection';
 import { InvitesSection } from '@/components/settings/InvitesSection';
 import { Check, Loader2, Trash2 } from '@/lib/icons';
+import { Button } from '@/components/ui/Button';
 
 interface AccountTabProps {
     onClose: () => void;
@@ -26,6 +27,7 @@ export function AccountTab({ onClose }: AccountTabProps) {
 
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [deleting, setDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState<string | null>(null);
 
     if (!user) return null;
 
@@ -68,7 +70,6 @@ export function AccountTab({ onClose }: AccountTabProps) {
         setProfileLoading(false);
     };
 
-    const [deleteError, setDeleteError] = useState<string | null>(null);
     const handleDeleteAccount = async (password: string) => {
         setDeleting(true);
         const err = await deleteAccount(password);
@@ -86,7 +87,7 @@ export function AccountTab({ onClose }: AccountTabProps) {
         <>
             <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-8">
                 <div className="space-y-6">
-                    <h4 className="text-xs font-bold text-text-muted uppercase tracking-widest px-1">Password & Security</h4>
+                    <h4 className="text-xs font-bold text-text-muted uppercase tracking-widest px-1">Password</h4>
                     <div className="space-y-4">
                         <div className="space-y-2">
                             <label htmlFor="new-password" className="text-xs font-bold text-text-muted ml-1">New Password</label>
@@ -141,14 +142,14 @@ export function AccountTab({ onClose }: AccountTabProps) {
                                     />
                                 </div>
 
-                                <button
-                                    type="button"
+                                <Button
+                                    size="md"
+                                    className="w-full mt-4"
                                     onClick={handlePasswordUpdate}
                                     disabled={profileLoading || !currentPassword || !confirmPassword}
-                                    className="w-full h-12 mt-4 rounded-2xl bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-primary-hover active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
                                 >
                                     {profileLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Save New Password'}
-                                </button>
+                                </Button>
                                 <p className="text-xs text-text-muted text-center">All other devices will be signed out.</p>
                             </>
                         )}
@@ -162,40 +163,24 @@ export function AccountTab({ onClose }: AccountTabProps) {
                     </div>
                 )}
 
-                <div className="h-px bg-surface-2" />
+                <div className="h-px bg-line-subtle" />
 
                 <DevicesSection refreshKey={devicesVersion} />
 
                 <InvitesSection />
 
-                <div className="h-px bg-surface-2" />
+                <div className="h-px bg-line-subtle" />
 
-                <div className="space-y-4">
-                    <h4 className="text-xs font-bold text-text-muted uppercase tracking-widest px-1">Account Actions</h4>
-                    <div className="group relative p-6 bg-danger-soft/50 rounded-3xl border border-danger-line backdrop-blur-sm transition-all hover:bg-danger-soft overflow-hidden">
-                        {/* Decorative background element */}
-                        <div className="absolute -right-6 -top-6 w-24 h-24 bg-danger-strong/5 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-500 pointer-events-none" />
-
-                        <div className="relative space-y-5">
-                            <div className="flex items-start gap-4">
-                                <div className="w-10 h-10 rounded-2xl bg-surface flex items-center justify-center shadow-sm border border-danger-line shrink-0">
-                                    <Trash2 className="w-5 h-5 text-danger transition-transform group-hover:rotate-12" />
-                                </div>
-                                <div>
-                                    <h5 className="text-sm font-bold text-danger">Delete Account</h5>
-                                    <p className="text-xs text-white-500/70 mt-1 leading-relaxed max-w-[340px]">
-                                        Permanently remove your account and all associated data. This action is irreversible.
-                                    </p>
-                                </div>
-                            </div>
-
-                            <button
-                                onClick={() => setShowDeleteModal(true)}
-                                className="w-full h-12 rounded-2xl bg-surface text-danger text-xs font-bold shadow-sm border border-danger-line hover:border-danger-strong hover:shadow-lg hover:shadow-danger-strong/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2 group/btn"
-                            >
-                                Delete My Account
-                            </button>
-                        </div>
+                {/* Same look as the other sections; the confirmation dialog carries the warning. */}
+                <div className="space-y-3">
+                    <h4 className="text-xs font-bold text-text-muted uppercase tracking-widest px-1">Delete Account</h4>
+                    <div className="flex items-center justify-between gap-4 p-4 rounded-2xl border border-line-subtle bg-surface-2">
+                        <p className="text-xs text-text-muted leading-relaxed">
+                            Removes your account and all its data permanently.
+                        </p>
+                        <Button variant="secondary" size="compact" className="shrink-0" onClick={() => setShowDeleteModal(true)}>
+                            <Trash2 className="w-4 h-4" /> Delete…
+                        </Button>
                     </div>
                 </div>
             </div>

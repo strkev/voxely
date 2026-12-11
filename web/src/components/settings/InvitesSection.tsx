@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { Check, Link2, Loader2, Trash2, UserPlus } from '@/lib/icons';
+import { Check, Link2, Loader2, Trash2, UserPlus, X } from '@/lib/icons';
+import { Button } from '@/components/ui/Button';
 
 interface Invite {
     code: string;
@@ -67,6 +68,17 @@ export function InvitesSection() {
         await load();
     };
 
+    const hide = async (code: string) => {
+        setError('');
+        // Optimistic: the entry disappears at once.
+        setData(d => (d ? { ...d, invites: d.invites?.filter(i => i.code !== code) } : d));
+        const r = await api(`/api/invites/${code}/hide`, { method: 'POST' });
+        if (!r.ok) {
+            setError(r.data.error || 'Could not remove the code');
+            await load();
+        }
+    };
+
     const copy = async (inv: Invite) => {
         try {
             await navigator.clipboard.writeText(inv.link);
@@ -84,46 +96,53 @@ export function InvitesSection() {
                 Each code works once and expires after {Math.round((data.ttlHours ?? 168) / 24)} days. Whoever registers
                 with it becomes your friend automatically.
             </p>
-            <button
-                type="button"
-                onClick={create}
-                disabled={busy || openCount >= (data.maxOpen ?? 5)}
-                className="w-full h-12 rounded-2xl bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-primary-hover active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
-            >
+            <Button size="md" className="w-full" onClick={create} disabled={busy || openCount >= (data.maxOpen ?? 5)}>
                 {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <UserPlus className="w-5 h-5" />}
                 {openCount >= (data.maxOpen ?? 5) ? `Maximum of ${data.maxOpen} open codes reached` : 'Create invite code'}
-            </button>
+            </Button>
             {invites.length > 0 && (
                 <ul className="space-y-2">
                     {invites.slice(0, 20).map(inv => {
                         const st = status(inv);
                         return (
-                            <li key={inv.code} className={`flex items-center gap-3 p-3 rounded-2xl border border-line-subtle bg-surface-2 ${st.open ? '' : 'opacity-60'}`}>
-                                <div className="min-w-0 flex-1">
+                            <li key={inv.code} className="flex items-center gap-3 p-3 rounded-2xl border border-line-subtle bg-surface-2">
+                                <div className={`min-w-0 flex-1 ${st.open ? '' : 'opacity-60'}`}>
                                     <p className="text-sm font-mono font-bold tracking-wider">{inv.code}</p>
                                     <p className="text-xs text-text-muted truncate">{st.label}</p>
                                 </div>
                                 {st.open && (
                                     <>
-                                        <button
-                                            type="button"
+                                        <Button
+                                            variant="secondary"
+                                            size="compact"
                                             onClick={() => copy(inv)}
-                                            className="h-9 px-3 rounded-xl text-xs font-bold border border-line bg-surface hover:border-primary flex items-center gap-1.5"
                                             aria-label={`Copy invite link ${inv.code}`}
                                         >
                                             {copied === inv.code ? <Check className="w-4 h-4 text-success" /> : <Link2 className="w-4 h-4" />}
                                             {copied === inv.code ? 'Copied' : 'Copy link'}
-                                        </button>
-                                        <button
-                                            type="button"
+                                        </Button>
+                                        <Button
+                                            variant="danger-outline"
+                                            size="compact"
+                                            className="w-9 px-0"
                                             onClick={() => revoke(inv.code)}
-                                            className="h-9 w-9 rounded-xl border border-danger-line bg-surface text-danger hover:border-danger flex items-center justify-center"
                                             aria-label={`Revoke ${inv.code}`}
                                             title="Revoke"
                                         >
                                             <Trash2 className="w-4 h-4" />
-                                        </button>
+                                        </Button>
                                     </>
+                                )}
+                                {!st.open && (
+                                    <button
+                                        type="button"
+                                        onClick={() => hide(inv.code)}
+                                        aria-label={`Remove ${inv.code} from the list`}
+                                        title="Remove from list"
+                                        className="w-8 h-8 shrink-0 flex items-center justify-center rounded-lg text-text-muted hover:text-text-main hover:bg-tint transition-colors"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
                                 )}
                             </li>
                         );

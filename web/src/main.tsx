@@ -16,6 +16,10 @@ import GlobalError from '@/pages/error';
 import Home from '@/pages/home';
 import LoginPage from '@/pages/login';
 import RegisterPage from '@/pages/register';
+import { logger } from '@/lib/log';
+import { installErrorReporting } from '@/lib/error-report';
+
+const log = logger('app');
 
 // Heavier pages are split into their own chunks.
 const DashboardPage = lazy(() => import('@/pages/dashboard'));
@@ -61,7 +65,7 @@ class ErrorBoundary extends Component<{ children: ComponentChildren }, { error: 
         return { error };
     }
     componentDidCatch(error: Error) {
-        console.error('[ErrorBoundary]', error);
+        log.error('render error', error);
     }
     render() {
         if (this.state.error) {
@@ -97,10 +101,11 @@ function App() {
     );
 }
 
+installErrorReporting();
 render(<App />, document.getElementById('app')!);
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch(err => console.warn('ServiceWorker registration failed', err));
+        navigator.serviceWorker.register('/sw.js').catch(err => log.warn('ServiceWorker registration failed', err));
     });
 }

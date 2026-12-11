@@ -190,6 +190,24 @@ func (s *Server) handleRevokeInvite(w http.ResponseWriter, r *http.Request, u st
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Invite code revoked"})
 }
 
+func (s *Server) handleHideInvite(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	code, ok := validate.InviteCode(r.PathValue("code"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Invite code not found")
+		return
+	}
+	err := s.store.HideInvite(r.Context(), code, u.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Invite code not found or still open")
+		return
+	}
+	if err != nil {
+		s.internalError(w, "hide invite", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // ── Web Push ─────────────────────────────────────────────────────────────────
 
 func (s *Server) handlePushStatus(w http.ResponseWriter, r *http.Request, u store.PublicUser, sessionHash []byte) {

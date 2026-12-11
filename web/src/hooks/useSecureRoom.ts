@@ -6,6 +6,9 @@ import { getIdentity } from '@/lib/e2ee/identity';
 import { RoomKeyManager, type MemberInfo } from '@/lib/e2ee/room-keys';
 import { useUIStore } from '@/store/useUIStore';
 import { toast } from '@/lib/toast';
+import { logger } from '@/lib/log';
+
+const log = logger('room');
 
 export type RoomError = 'not_found' | 'forbidden' | 'unsupported' | 'connection' | 'removed';
 
@@ -116,7 +119,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
             setServerUrl(tok.data.url);
             setLivekitToken(tok.data.token);
         })().catch(err => {
-            console.error('[room] setup failed', err);
+            log.error('setup failed', err);
             if (!cancelled) setError('connection');
         });
 

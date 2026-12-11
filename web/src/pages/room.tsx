@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from '@/lib/router';
 import { useShallow } from '@/lib/store';
 import { useAuthStore } from '@/store/useAuthStore';
-import { useSettingsStore, VIDEO_PRESETS } from '@/store/useSettingsStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 import { useWindowWidth, useThemeBackground, usePreventTabClose, useRightPanelLayout } from '@/hooks/useRoomHooks';
 import { useSecureRoom } from '@/hooks/useSecureRoom';
 import { useParams } from '@/lib/router';
@@ -10,20 +10,20 @@ import {
     LiveKitRoom,
     KeyManagerProvider,
     RoomAudioRenderer,
-    useParticipants,
-    useMediaDeviceSelect,
 } from '@/lib/livekit-react';
 import { ChevronUp } from '@/lib/icons';
 import { playSound } from '@/lib/sounds';
-import { FriendsSidebar } from '@/components/FriendsSidebar';
+import { FriendsSidebarWithPresence } from '@/components/room/FriendsSidebarWithPresence';
+import { showRoomToast, type RoomToastMessage } from '@/components/room/roomToast';
+import { useRoomBuilder } from '@/hooks/useRoomBuilder';
+import { useRoomCalls } from '@/hooks/useRoomCalls';
+import { useNoMicHint } from '@/hooks/useNoMicHint';
 import { RoomInviteBanner } from '@/components/RoomInviteBanner';
 import { useFriends } from '@/components/FriendsProvider';
 import { useFriendsStore } from '@/store/useFriendsStore';
 import { useLeaveGuardStore } from '@/store/useLeaveGuardStore';
 import { AutoStartAudio } from '@/components/room/AutoStartAudio';
 import { useUIStore } from '@/store/useUIStore';
-import { useGroupsStore } from '@/store/useGroupsStore';
-import { toast } from '@/lib/toast';
 import { RoomModals } from '@/components/room/RoomModals';
 import { RoomTopbar } from '@/components/room/RoomTopbar';
 import { VideoConferenceView } from '@/components/room/VideoConferenceView';
@@ -39,52 +39,6 @@ import { WeakConnectionNotice } from '@/components/room/ConnectionQuality';
 import { KeyChangeWarning } from '@/components/room/EncryptionSidebar';
 import { SecurityCheckOverlay } from '@/components/room/SecurityCheckOverlay';
 
-import { Room } from 'livekit-client';
-import { resolvePreferredDevice } from '@/lib/devices';
-
-// ─── Friends Sidebar with Presence Tracking ─────────────────────────────────
-function FriendsSidebarWithPresence({
-    roomId,
-    isRoomOpen,
-    onInvite,
-    onOpenRequests,
-    onClose,
-    onToggleOpen,
-    onCall,
-    callDisabledReason,
-}: {
-    roomId: string;
-    isRoomOpen: boolean;
-    onInvite: (friendId: string) => void;
-    onOpenRequests: () => void;
-    onClose: () => void;
-    onToggleOpen?: (isOpen: boolean) => void;
-    onCall: (friendId: string) => void;
-    callDisabledReason?: (friendId: string) => string | undefined;
-}) {
-    const participants = useParticipants();
-    const inRoomUserIds = useMemo(() => {
-        const ids = new Set<string>();
-        participants.forEach(p => {
-            if (p.identity) ids.add(p.identity);
-        });
-        return ids;
-    }, [participants]);
-
-    return (
-        <FriendsSidebar
-            currentRoomId={roomId}
-            isRoomOpen={isRoomOpen}
-            onInvite={onInvite}
-            onOpenRequests={onOpenRequests}
-            onClose={onClose}
-            onToggleOpen={onToggleOpen}
-            onCall={onCall}
-            callDisabledReason={callDisabledReason}
-            inRoomUserIds={inRoomUserIds}
-        />
-    );
-}
 
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
@@ -151,34 +105,10 @@ export default function RoomPage() {
         setShowSettings: s.setShowSettings
     })));
 
-    // Custom Toast implementation using react-hot-toast for top-center design
-    const handleShowToast = useCallback((msg: { id?: string, name: string, text: string }) => {
-        // Remove all current toasts so only the newest one is visible instantly
-        toast.remove();
-        
-        toast.custom((t) => (
-            <div
-                className={`${t.visible ? 'animate-in slide-in-from-top-4 fade-in' : 'animate-out fade-out zoom-out-95'
-                    } duration-300 max-w-[300px] w-full bg-surface backdrop-blur-xl border border-line shadow-2xl rounded-2xl p-4 pointer-events-auto flex items-start flex-col gap-1 transition-all text-left cursor-pointer hover:border-primary/40`}
-                onClick={() => {
-                    toast.dismiss(t.id);
-                    if (msg.name === 'System') {
-                        setShowSettings(true);
-                    } else {
-                        setChatOpen(true);
-                    }
-                }}
-            >
-                <div className="flex items-center gap-2">
-                    <span className="flex h-2 w-2 rounded-full bg-primary animate-pulse" />
-                    <span className="text-xs font-bold text-text-main truncate">{msg.name}</span>
-                </div>
-                <p className="text-sm text-text-muted line-clamp-2 leading-relaxed break-words w-full">
-                    {msg.text}
-                </p>
-            </div>
-        ), { id: msg.id || Date.now().toString(), duration: 1500, position: 'top-center' });
-    }, [setChatOpen, setShowSettings]);
+    const handleShowToast = useCallback(
+        (msg: RoomToastMessage) => showRoomToast(msg, { openChat: () => setChatOpen(true), openSettings: () => setShowSettings(true) }),
+        [setChatOpen, setShowSettings],
+    );
 
     // Friends state & socket
     const incomingRequests = useFriendsStore(s => s.incomingRequests);
@@ -193,118 +123,22 @@ export default function RoomPage() {
     }, [mounted, authLoading, user, router]);
 
     useThemeBackground(theme);
-    const qPreset = VIDEO_PRESETS[videoQuality];
-
-    // Resolve the saved microphone/camera against the devices present right now
-    // (ids may have changed since the last visit). Unknown → system default.
-    const [startDevices, setStartDevices] = useState<{ audio?: string; video?: string } | null>(null);
-    useEffect(() => {
-        if (!hydrated) return;
-        let alive = true;
-        const s = useSettingsStore.getState();
-        Promise.all([
-            resolvePreferredDevice('audioinput', s.audioDeviceId, s.audioDeviceLabel),
-            resolvePreferredDevice('videoinput', s.videoDeviceId, s.videoDeviceLabel),
-        ]).then(([audio, video]) => alive && setStartDevices({ audio, video }));
-        return () => {
-            alive = false;
-        };
-    }, [hydrated]);
-    const audioDeviceId = startDevices?.audio;
-    const videoDeviceId = startDevices?.video;
-    const buildRoom = useCallback(({ worker, keyProvider }: { worker: Worker; keyProvider: import('livekit-client').BaseKeyProvider }) => new Room({
-        encryption: { keyProvider, worker },
-        // Each viewer only receives the quality its tile needs (camera and
-        // screen share alike); video of tiles that are hidden or in a
-        // background tab is paused. 'screen' keeps the full sharpness on
-        // high-DPI displays, so a large tile still gets the top layer.
-        adaptiveStream: { pixelDensity: 'screen' },
-        // Publishers stop encoding layers nobody is subscribed to – saves
-        // upload and CPU, especially on laptops and phones.
-        dynacast: true,
-        videoCaptureDefaults: {
-            deviceId: videoDeviceId || undefined,
-            resolution: { width: qPreset.width, height: qPreset.height, frameRate: qPreset.frameRate },
-        },
-        audioCaptureDefaults: {
-            deviceId: audioDeviceId || undefined,
-            // Explicit, so that no device switch can drop them: without echo
-            // cancellation a participant on speakers feeds everyone's voice
-            // back into the call (heard twice, slightly delayed).
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-        },
-        publishDefaults: {
-            videoCodec: 'vp9' as const,
-            videoEncoding: {
-                maxBitrate: qPreset.maxBitrate,
-                maxFramerate: qPreset.frameRate,
-            },
-            screenShareEncoding: {
-                maxBitrate: 50_000_000,
-                maxFramerate: screenShareFps,
-            },
-            screenShareSimulcastLayers: [],
-        },
-    }), [videoDeviceId, audioDeviceId, qPreset, screenShareFps]);
+    const { buildRoom, devicesReady } = useRoomBuilder(hydrated, videoQuality, screenShareFps);
 
     const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry } =
-        useSecureRoom(roomId, mounted && hydrated && !!startDevices && !!user, buildRoom);
+        useSecureRoom(roomId, mounted && hydrated && devicesReady && !!user, buildRoom);
     usePreventTabClose(!!livekitToken);
     const humanReadableRoomName = roomName || 'Room';
+
+    const {
+        roomKind, group, handleInviteFriend, handleCallFriend, callDisabledReason,
+        addAndCall, setAddAndCall, addingToGroup, confirmAddAndCall,
+    } = useRoomCalls(roomId, sendRoomInvite, initiateCall);
 
     const handleToggleOpenRoom = useCallback((isOpen: boolean) => {
         setUiIsRoomOpen(isOpen);
         toggleRoomOpen(roomId, isOpen);
     }, [toggleRoomOpen, roomId, setUiIsRoomOpen]);
-
-    const roomKind = useUIStore(s => s.roomKind);
-    const handleInviteFriend = useCallback((friendId: string) => {
-        if (roomKind === 'group') {
-            const group = useGroupsStore.getState().groups.find(g => g.id === roomId);
-            if (!group?.members.some(m => m.id === friendId)) {
-                toast.error('Only group members can join. Add them in the group settings first.');
-                return;
-            }
-        }
-        sendRoomInvite(friendId, roomId);
-    }, [sendRoomInvite, roomId, roomKind]);
-
-    // Group rooms only let members in: admins add someone before calling them,
-    // plain members can only call people already in the group.
-    const group = useGroupsStore(s => (roomKind === 'group' ? s.groups.find(g => g.id === roomId) : undefined));
-    const canAddToGroup = group?.myRole === 'owner' || group?.myRole === 'admin';
-    const [addAndCall, setAddAndCall] = useState<{ id: string; name: string } | null>(null);
-    const [addingToGroup, setAddingToGroup] = useState(false);
-    const handleCallFriend = useCallback((friendId: string) => {
-        if (group && !group.members.some(m => m.id === friendId)) {
-            if (!canAddToGroup) {
-                toast.error('Only the group\'s admins can add people.');
-                return;
-            }
-            const friend = useFriendsStore.getState().friends.find(f => f.id === friendId);
-            setAddAndCall({ id: friendId, name: friend?.name ?? 'This friend' });
-            return;
-        }
-        initiateCall(friendId, roomId);
-    }, [group, canAddToGroup, initiateCall, roomId]);
-    const callDisabledReason = useCallback((friendId: string) => {
-        if (!group || canAddToGroup || group.members.some(m => m.id === friendId)) return undefined;
-        return "Not in this group. Only the group's admins can add people.";
-    }, [group, canAddToGroup]);
-    const confirmAddAndCall = useCallback(async () => {
-        if (!addAndCall) return;
-        setAddingToGroup(true);
-        const err = await useGroupsStore.getState().addMember(roomId, addAndCall.id);
-        setAddingToGroup(false);
-        setAddAndCall(null);
-        if (err) {
-            toast.error(err);
-            return;
-        }
-        initiateCall(addAndCall.id, roomId);
-    }, [addAndCall, roomId, initiateCall]);
 
     const controlBarTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => {
@@ -337,7 +171,7 @@ export default function RoomPage() {
             handleShowToast({
                 id: `file-toast-${Date.now()}`,
                 name: senderName,
-                text: `📁 Datei gesendet: ${fileName}`
+                text: `📁 Sent a file: ${fileName}`
             });
         }
     }, [chatOpen, setUnread, handleShowToast]);
@@ -356,52 +190,9 @@ export default function RoomPage() {
     const roomPadding = rightPanelOpen && !rightPanel.full ? rightPanel.width : 0;
     const isCompact = windowWidth - roomPadding < 700;
 
-    // ── Missing Mic Indication ──────────────────────────────────────────────
-    const { devices: micDevices } = useMediaDeviceSelect({ kind: 'audioinput' });
-    const hasNoMic = micDevices.length === 0;
-
-    useEffect(() => {
-        if (!hasNoMic) return;
-
-        let micBtn: HTMLButtonElement | null = null;
-
-        const handleClick = (e: MouseEvent) => {
-            e.stopPropagation();
-            e.preventDefault();
-            handleShowToast({
-                id: Date.now().toString(),
-                name: 'System',
-                text: 'No microphone found. Please check your settings or permissions.'
-            });
-        };
-
-        const setup = () => {
-            micBtn = document.querySelector('.lk-button-group > button:first-child') as HTMLButtonElement | null;
-            if (micBtn && !micBtn.hasAttribute('data-mic-disabled')) {
-                micBtn.setAttribute('data-mic-disabled', 'true');
-                micBtn.style.opacity = '0.4';
-                micBtn.style.filter = 'grayscale(100%)';
-                micBtn.title = 'Kein Mikrofon gefunden';
-                micBtn.addEventListener('click', handleClick, true);
-            }
-        };
-
-        const interval = setInterval(setup, 500);
-        setup();
-
-        return () => {
-            clearInterval(interval);
-            if (micBtn) {
-                micBtn.removeAttribute('data-mic-disabled');
-                micBtn.style.opacity = '';
-                micBtn.style.filter = '';
-                micBtn.title = '';
-                micBtn.removeEventListener('click', handleClick, true);
-            }
-        };
-    }, [hasNoMic, handleShowToast]);
 
 
+    useNoMicHint(handleShowToast);
 
     const handleConfirmLeave = useCallback(() => {
         if (soundsEnabled) {
@@ -417,7 +208,6 @@ export default function RoomPage() {
             }, 400);
         }
     }, [storeConfirmLeave, router, soundsEnabled, soundVolume]);
-
 
 
     // Escape key closes the right-hand panel (chat or encryption details)
@@ -552,7 +342,6 @@ export default function RoomPage() {
             </LiveKitRoom>
             </KeyManagerProvider>
             )}
-
 
 
             {/* Room Invite Banner */}
