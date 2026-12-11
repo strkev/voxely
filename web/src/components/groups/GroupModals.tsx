@@ -5,6 +5,7 @@ import { useFriendsStore } from '@/store/useFriendsStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { DEFAULT_AVATAR_COLOR, getContrastColor } from '@/lib/colors';
 import { toast } from '@/lib/toast';
+import { getPushState } from '@/lib/push';
 import { X, Crown, ShieldCheck, Bell, BellOff, Trash2, LogOut, Plus, Check, Pencil } from '@/lib/icons';
 import { Button, buttonClasses } from '@/components/ui/Button';
 
@@ -142,6 +143,17 @@ export function GroupSettingsModal({ groupId, onClose }: { groupId: string; onCl
     );
 }
 
+/** Push notifications are on for this device (Settings → Notifications). */
+function usePushEnabled(): boolean {
+    const [on, setOn] = useState(false);
+    useEffect(() => {
+        let alive = true;
+        void getPushState().then(st => { if (alive) setOn(st === 'on'); });
+        return () => { alive = false; };
+    }, []);
+    return on;
+}
+
 /** Rename, notifications, members, leave/delete: in the dashboard's modal and the room's side panel. */
 export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: () => void }) {
     const group = useGroupsStore(s => s.groups.find(g => g.id === groupId));
@@ -152,6 +164,7 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
     const [editingName, setEditingName] = useState(false);
     const [confirm, setConfirm] = useState<null | 'leave' | 'delete'>(null);
     const [busy, setBusy] = useState(false);
+    const pushOn = usePushEnabled();
 
     const addable = useMemo(
         () => friends.filter(f => !group?.members.some(m => m.id === f.id)),
@@ -201,18 +214,18 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
                 )
             )}
 
-            {/* Notifications */}
-            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-2 border border-line-subtle cursor-pointer">
+            {/* Notifications: only once push is on for this device (Settings → Notifications) */}
+            {pushOn && <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-2 border border-line-subtle cursor-pointer">
                 <span className="flex items-center gap-3">
                     {group.notify ? <Bell className="w-4 h-4 text-primary" /> : <BellOff className="w-4 h-4 text-text-muted" />}
                     <span className="flex flex-col">
                         <span className="text-sm font-medium text-text-main">Notify me</span>
-                        <span className="text-xs text-text-muted">Push notification when someone enters the group room</span>
+                        <span className="text-xs text-text-muted">When someone writes or enters the voice room</span>
                     </span>
                 </span>
                 <input type="checkbox" className="accent-[var(--color-primary)] w-4 h-4" checked={group.notify}
                     onChange={e => run(() => setNotify(group.id, e.currentTarget.checked))} />
-            </label>
+            </label>}
 
             {/* Members */}
             <div>

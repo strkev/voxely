@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
 import { ChatError, openGroupChat, type DecryptedChatMessage, type GroupChatKeys, type StoredChatMessage } from '@/lib/e2ee/group-chat';
 import { logger } from '@/lib/log';
+import { useGroupsStore } from '@/store/useGroupsStore';
 
 const log = logger('group-chat');
 
@@ -20,7 +21,11 @@ export interface GroupChatMessage extends DecryptedChatMessage {
     history: boolean;
 }
 
-export function useGroupChat(groupId: string | null, userId: string | undefined) {
+/**
+ * active: the chat is on screen. New messages then count as read (badge and
+ * server read position); otherwise they raise the group's unread badge.
+ */
+export function useGroupChat(groupId: string | null, userId: string | undefined, active = false) {
     const [status, setStatus] = useState<GroupChatStatus>('off');
     const [error, setError] = useState<string | null>(null);
     const [messages, setMessages] = useState<GroupChatMessage[]>([]);
@@ -116,6 +121,29 @@ export function useGroupChat(groupId: string | null, userId: string | undefined)
             offReconnect();
         };
     }, [groupId, userId, fetchPage, merge]);
+
+    // On screen: this chat's messages don't raise the badge, and what is
+    // shown is marked read.
+    useEffect(() => {
+        if (!active || !groupId) return;
+        const store = useGroupsStore.getState();
+        store.setViewingChat(groupId);
+        store.clearUnread(groupId);
+        return () => {
+            if (useGroupsStore.getState().viewingChat === groupId) useGroupsStore.getState().setViewingChat(null);
+        };
+    }, [active, groupId]);
+
+    const lastMarkedRef = useRef(0);
+    useEffect(() => {
+        lastMarkedRef.current = 0;
+    }, [groupId]);
+    const latestSeq = messages.length ? messages[messages.length - 1].seq : 0;
+    useEffect(() => {
+        if (!active || !groupId || status !== 'ready' || latestSeq <= lastMarkedRef.current) return;
+        lastMarkedRef.current = latestSeq;
+        useGroupsStore.getState().markRead(groupId, latestSeq);
+    }, [active, groupId, status, latestSeq]);
 
     const loadOlder = useCallback(async () => {
         const chat = chatRef.current;

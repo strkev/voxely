@@ -60,6 +60,7 @@ function VolumeMeter({ level }: { level: number }) {
  */
 function useMicLevel(deviceId: string | null, gain: number) {
     const [level, setLevel] = useState(0);
+    const [blocked, setBlocked] = useState(false);
     const gainNodeRef = useRef<GainNode | null>(null);
 
     useEffect(() => {
@@ -75,6 +76,7 @@ function useMicLevel(deviceId: string | null, gain: number) {
         (async () => {
             try {
                 stream = await navigator.mediaDevices.getUserMedia(audioConstraints(deviceId));
+                setBlocked(false);
                 if (cancelled) {
                     stream.getTracks().forEach(t => t.stop());
                     return;
@@ -101,6 +103,7 @@ function useMicLevel(deviceId: string | null, gain: number) {
                 update();
             } catch (err) {
                 log.warn('Microphone level not available:', err);
+                if (!cancelled) setBlocked(true);
             }
         })();
 
@@ -114,7 +117,7 @@ function useMicLevel(deviceId: string | null, gain: number) {
         };
     }, [deviceId]);
 
-    return level;
+    return { level, blocked };
 }
 
 // ─── Microphone test (record & play back) ────────────────────────────────────
@@ -269,7 +272,7 @@ export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: D
         setAudioDeviceId, setAudioOutputDeviceId, setVideoDeviceId,
     } = useSettingsStore();
     const [advancedOpen, setAdvancedOpen] = useState(false);
-    const level = useMicLevel(audioDeviceId, microphoneGain);
+    const { level, blocked: micBlocked } = useMicLevel(audioDeviceId, microphoneGain);
 
     const mics = realDevices(audioDevices);
     const speakers = realDevices(audioOutputDevices);
@@ -290,7 +293,15 @@ export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: D
                             placeholder="System Default"
                             options={mics.map(d => ({ value: d.deviceId, label: d.label || `Microphone ${d.deviceId.slice(0, 5)}…` }))}
                         />
-                        <VolumeMeter level={level} />
+                        {/* Live input level: speak to see it move. */}
+                        <div className="flex items-center gap-3 px-1">
+                            <span className="shrink-0 text-xs font-medium text-text-muted w-20">Input level</span>
+                            {micBlocked ? (
+                                <span className="text-xs text-text-muted">No microphone access – allow it in the browser.</span>
+                            ) : (
+                                <VolumeMeter level={level} />
+                            )}
+                        </div>
                     </div>
 
                     <div className="space-y-4">

@@ -309,6 +309,38 @@ func (s *Server) handleSetGroupNotify(w http.ResponseWriter, r *http.Request, u 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handleGroupLayout stores the user's arrangement of their groups on the
+// dashboard: the order and up to three pinned groups.
+func (s *Server) handleGroupLayout(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	var req struct {
+		Order  []string `json:"order"`
+		Pinned []string `json:"pinned"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if len(req.Order) > 500 {
+		writeError(w, http.StatusBadRequest, "Too many groups")
+		return
+	}
+	for _, id := range append(append([]string{}, req.Order...), req.Pinned...) {
+		if !validate.RoomID(id) {
+			writeError(w, http.StatusBadRequest, "Invalid group")
+			return
+		}
+	}
+	switch err := s.store.SetGroupLayout(r.Context(), u.ID, req.Order, req.Pinned); {
+	case errors.Is(err, store.ErrLimit):
+		writeError(w, http.StatusBadRequest, "You can pin up to 3 groups")
+		return
+	case err != nil:
+		s.internalError(w, "group layout", err)
+		return
+	}
+	s.hub.GroupsChanged(u.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // endMediaSession removes a participant (or, with identity "", everyone)
 // from the LiveKit room. The end-to-end key is rotated by the remaining
 // members anyway; this also stops the encrypted media from reaching them.

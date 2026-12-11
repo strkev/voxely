@@ -19,6 +19,10 @@ import (
 // groupPushGap limits "someone is in <group>" pushes per group.
 const groupPushGap = 10 * time.Minute
 
+// chatPushGap limits "new message" pushes per group and member: a burst of
+// messages rings once (later ones replace it, same tag).
+const chatPushGap = 2 * time.Minute
+
 type groupPresence struct {
 	RoomID       string   `json:"roomId"`
 	Participants []string `json:"participants"`
@@ -141,6 +145,40 @@ func (h *Hub) RenameRoom(roomID, name string) {
 // connection of every member, the sender's other devices included.
 func (h *Hub) ChatMessage(memberIDs []string, roomID string, msg any) {
 	h.emitToUsers(memberIDs, "chat:message", map[string]any{"groupId": roomID, "message": msg})
+}
+
+// ChatMessagePush notifies members who want it (and are not connected) that
+// a new group chat message arrived. The text stays end-to-end encrypted, so
+// the push only says who wrote. Throttled per member and group.
+func (h *Hub) ChatMessagePush(recipients []string, roomID, roomName, senderID, senderName string) {
+	if h.notifier == nil {
+		return
+	}
+	now := time.Now()
+	for _, uid := range recipients {
+		if uid == senderID {
+			continue
+		}
+		key := roomID + "/" + uid
+		h.mu.Lock()
+		throttled := now.Sub(h.chatPushAt[key]) < chatPushGap
+		if !throttled {
+			h.chatPushAt[key] = now
+		}
+		h.mu.Unlock()
+		if throttled {
+			continue
+		}
+		if h.NotifyIfOffline(uid, push.Message{
+			Type: "group-message", Title: roomName, Body: senderName + " sent a message",
+			Tag: "chat-" + roomID, URL: "/dashboard?chat=" + roomID, TTL: 6 * time.Hour,
+		}) == 0 {
+			// Not sent (online or no device): the next message may push again.
+			h.mu.Lock()
+			delete(h.chatPushAt, key)
+			h.mu.Unlock()
+		}
+	}
 }
 
 // ChatEpoch tells members that a new chat epoch exists, so open chats fetch

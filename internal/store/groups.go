@@ -42,7 +42,27 @@ type Group struct {
 	// Of the user the group was loaded for:
 	MyRole string `json:"myRole"`
 	Notify bool   `json:"notify"`
+	// Unread chat messages from others (in epochs the user can read), capped at MaxUnread.
+	Unread int  `json:"unread"`
+	Pinned bool `json:"pinned"`
+	// The user's own order on the dashboard; nil = not arranged yet.
+	Position *int `json:"position"`
 }
+
+const (
+	// MaxUnread caps the unread count (the badge shows "99+").
+	MaxUnread = 100
+	// MaxPinnedGroups is how many groups a user can pin to the top.
+	MaxPinnedGroups = 3
+)
+
+// unreadSQL counts a member's unread messages from others in epochs they hold
+// a key for ($1 = room, $2 = user, $3 = last read seq).
+const unreadSQL = `(SELECT count(*) FROM (
+		SELECT 1 FROM chat_messages c
+		JOIN chat_epoch_keys k ON k.room_id = c.room_id AND k.epoch = c.epoch AND k.user_id = m.user_id
+		WHERE c.room_id = r.id AND c.seq > m.last_read_seq AND c.sender_id <> m.user_id
+		LIMIT 100) x)`
 
 // CreateGroup stores a new group with its owner and initial members.
 func (s *Store) CreateGroup(ctx context.Context, id, name, ownerID string, memberIDs []string) error {
@@ -90,16 +110,16 @@ func (s *Store) groupMembers(ctx context.Context, q pgx.Tx, roomID string) ([]Gr
 // GroupsForUser lists the groups a user belongs to, with all members.
 func (s *Store) GroupsForUser(ctx context.Context, userID string) ([]Group, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT r.id, r.name, r.created_at, m.role, m.notify
+		SELECT r.id, r.name, r.created_at, m.role, m.notify, `+unreadSQL+`, m.pinned, m.position
 		FROM room_members m JOIN rooms r ON r.id = m.room_id
 		WHERE m.user_id = $1 AND r.kind = 'group'
-		ORDER BY lower(r.name), r.created_at`, userID)
+		ORDER BY m.pinned DESC, m.position NULLS LAST, lower(r.name), r.created_at`, userID)
 	if err != nil {
 		return nil, err
 	}
 	groups, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Group, error) {
 		var g Group
-		err := row.Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify)
+		err := row.Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.Pinned, &g.Position)
 		return g, err
 	})
 	if err != nil {
@@ -118,10 +138,10 @@ func (s *Store) GroupsForUser(ctx context.Context, userID string) ([]Group, erro
 func (s *Store) GroupForUser(ctx context.Context, roomID, userID string) (Group, error) {
 	var g Group
 	err := s.db.QueryRow(ctx, `
-		SELECT r.id, r.name, r.created_at, m.role, m.notify
+		SELECT r.id, r.name, r.created_at, m.role, m.notify, `+unreadSQL+`, m.pinned, m.position
 		FROM room_members m JOIN rooms r ON r.id = m.room_id
 		WHERE r.id = $1 AND m.user_id = $2 AND r.kind = 'group'`, roomID, userID).
-		Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify)
+		Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.Pinned, &g.Position)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, ErrNotFound
 	}
@@ -144,7 +164,7 @@ func (s *Store) GroupRole(ctx context.Context, roomID, userID string) (string, e
 }
 
 // GroupMemberIDs returns all member ids; with notifyOnly, only those who want
-// a push when someone enters the group room.
+// a push (someone enters the group room, a new chat message).
 func (s *Store) GroupMemberIDs(ctx context.Context, roomID string, notifyOnly bool) ([]string, error) {
 	rows, err := s.db.Query(ctx,
 		`SELECT user_id::text FROM room_members WHERE room_id = $1 AND (NOT $2 OR notify)`, roomID, notifyOnly)
@@ -204,6 +224,43 @@ func (s *Store) SetGroupNotify(ctx context.Context, roomID, userID string, notif
 		return ErrNotFound
 	}
 	return nil
+}
+
+// MarkGroupChatRead moves the member's read position forward (never back).
+func (s *Store) MarkGroupChatRead(ctx context.Context, roomID, userID string, seq int64) error {
+	tag, err := s.db.Exec(ctx, `UPDATE room_members SET last_read_seq = GREATEST(last_read_seq, $3)
+		WHERE room_id = $1 AND user_id = $2`, roomID, userID, seq)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// SetGroupLayout stores how a user arranges their groups: order lists group
+// ids front to back, pinned the ones shown first (at most MaxPinnedGroups).
+// Ids of groups the user is not in are ignored; groups not listed keep no
+// position (they come after the arranged ones).
+func (s *Store) SetGroupLayout(ctx context.Context, userID string, order, pinned []string) error {
+	if len(pinned) > MaxPinnedGroups {
+		return ErrLimit
+	}
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE room_members SET pinned = false, position = NULL WHERE user_id = $1`, userID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE room_members m SET position = o.pos - 1
+			FROM unnest($2::text[]) WITH ORDINALITY AS o(id, pos)
+			WHERE m.user_id = $1 AND m.room_id = o.id`, userID, order); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE room_members SET pinned = true WHERE user_id = $1 AND room_id = ANY($2::text[])`,
+			userID, pinned)
+		return err
+	})
 }
 
 func (s *Store) RenameRoom(ctx context.Context, roomID, name string) error {

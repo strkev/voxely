@@ -111,7 +111,7 @@ export function RoomTopbar({
     const connectionState = useConnectionState();
     const isGroup = roomKind === 'group';
     // Groups keep their chat: stored end-to-end encrypted on the server.
-    const groupChat = useGroupChat(isGroup ? roomId : null, user?.id);
+    const groupChat = useGroupChat(isGroup ? roomId : null, user?.id, chatOpen);
     const chatConnected = isGroup ? groupChat.status === 'ready' : connectionState === ConnectionState.Connected;
 
     const messages = React.useMemo<ChatMessage[]>(() => {

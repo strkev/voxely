@@ -24,6 +24,9 @@ interface UIState {
     /** The safety-number panel in the room. */
     e2eeOpen: boolean;
     setE2eeOpen: (open: boolean) => void;
+    /** Group chat opened on the dashboard (without joining the voice room). */
+    groupChatId: string | null;
+    setGroupChatId: (id: string | null) => void;
     /** Camera effects panel (background blur / image) with a live preview. */
     effectsOpen: boolean;
     setEffectsOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
@@ -61,6 +64,8 @@ export const useUIStore = create<UIState>((set) => ({
     // opening one closes the others.
     e2eeOpen: false,
     setE2eeOpen: (open) => set(open ? { e2eeOpen: true, chatOpen: false, groupSettingsOpen: false, effectsOpen: false } : { e2eeOpen: false }),
+    groupChatId: null,
+    setGroupChatId: (id) => set({ groupChatId: id }),
     effectsOpen: false,
     setEffectsOpen: (open) => set((state) => {
         const next = typeof open === 'function' ? open(state.effectsOpen) : open;

@@ -42,6 +42,8 @@ interface ChatSidebarProps {
     hasOlder?: boolean;
     loadingOlder?: boolean;
     onLoadOlder?: () => void;
+    /** Off where something else opens the panel (dashboard group chat). */
+    showToggle?: boolean;
 }
 
 // ── ChatSidebar ───────────────────────────────────────────────────────────────
@@ -69,6 +71,7 @@ export function ChatSidebar({
     hasOlder = false,
     loadingOlder = false,
     onLoadOlder,
+    showToggle = true,
 }: ChatSidebarProps) {
     const [mounted, setMounted] = useState(false);
 
@@ -201,7 +204,7 @@ export function ChatSidebar({
     return (
         <>
             {/* ── Toggle button (top bar) ──────────────────────────────────── */}
-            <button
+            {showToggle && <button
                 onClick={onToggle}
                 aria-label={isOpen ? 'Close chat' : 'Open chat'}
                 title={isOpen ? 'Close chat' : 'Open chat'}
@@ -215,7 +218,7 @@ export function ChatSidebar({
                         {unreadCount > 99 ? '99+' : unreadCount}
                     </span>
                 )}
-            </button>
+            </button>}
 
             {/* ── Sidebar panel ─────────────────────────────────────────────── */}
             {mounted && typeof document !== 'undefined' ? createPortal(
