@@ -1,7 +1,12 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useRoomContext } from '@/lib/livekit-react';
 import { RoomEvent } from 'livekit-client';
 import { Volume2 } from '@/lib/icons';
+import { Modal } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/Button';
+import { logger } from '@/lib/log';
+
+const log = logger('audio-start');
 
 export function AutoStartAudio() {
     const room = useRoomContext();
@@ -10,7 +15,7 @@ export function AutoStartAudio() {
 
     useEffect(() => {
         const handleAudioStatusChanged = (playing: boolean) => {
-            console.log('[AutoStartAudio] status changed, playing:', playing);
+            log.debug('status changed, playing:', playing);
             setIsAudioAllowed(playing);
             if (playing) setIsBusy(false);
         };
@@ -20,7 +25,7 @@ export function AutoStartAudio() {
         room.startAudio().then(() => {
             setIsAudioAllowed(true);
         }).catch(() => {
-            console.warn('[AutoStartAudio] initial playback blocked');
+            log.warn('initial playback blocked');
             setIsAudioAllowed(false);
         });
 
@@ -35,14 +40,14 @@ export function AutoStartAudio() {
         const handleInteraction = async (e: Event) => {
             if (isAudioAllowed || isBusy) return;
             
-            console.log(`[AutoStartAudio] Interaction (${e.type}) detected, starting audio...`);
+            log.debug(`Interaction (${e.type}) detected, starting audio...`);
             setIsBusy(true);
             try {
                 await room.startAudio();
                 setIsAudioAllowed(true);
                 setIsBusy(false);
             } catch (err) {
-                console.error('[AutoStartAudio] startAudio failed:', err);
+                log.error('startAudio failed:', err);
                 // Allow retry after a short delay
                 setTimeout(() => setIsBusy(false), 1000);
             }
@@ -59,36 +64,36 @@ export function AutoStartAudio() {
     if (isAudioAllowed) return null;
 
     return (
-        <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center bg-black/40 backdrop-blur-md transition-opacity animate-in fade-in duration-300">
-            <div className="bg-raised p-8 rounded-3xl shadow-2xl border border-line-subtle flex flex-col items-center gap-6 max-w-sm text-center mx-4">
-                <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center animate-pulse">
-                    <Volume2 className="w-10 h-10 text-primary" />
-                </div>
-                <div>
-                    <h2 className="text-2xl font-bold text-text-main mb-2">Audio Required</h2>
-                    <p className="text-text-muted text-sm leading-relaxed">
-                        To hear others in the room, please click the button below to activate audio.
-                    </p>
-                </div>
-                <button
-                    disabled={isBusy}
-                    onClick={async (e) => {
-                        e.stopPropagation();
-                        if (isBusy) return;
-                        setIsBusy(true);
-                        try {
-                            await room.startAudio();
-                            setIsAudioAllowed(true);
-                        } catch (err) {
-                            console.error(err);
-                            setIsBusy(false);
-                        }
-                    }}
-                    className="w-full flex items-center justify-center gap-2 bg-primary text-white px-8 py-4 rounded-2xl font-bold shadow-lg hover:scale-[1.02] active:scale-[0.98] transition-all disabled:opacity-50"
-                >
-                    {isBusy ? 'Activating...' : 'Activate Audio'}
-                </button>
+        // Not dismissable: any click or key press starts audio (see above).
+        <Modal labelledBy="audio-required-title" backdropClassName="backdrop-blur-md" className="p-8 shadow-2xl items-center gap-6 max-w-sm text-center">
+            <div className="w-20 h-20 bg-primary/10 rounded-full flex items-center justify-center animate-pulse">
+                <Volume2 className="w-10 h-10 text-primary" />
             </div>
-        </div>
+            <div>
+                <h2 id="audio-required-title" className="text-2xl font-bold text-text-main mb-2">Audio Required</h2>
+                <p className="text-text-muted text-sm leading-relaxed">
+                    To hear others in the room, please click the button below to activate audio.
+                </p>
+            </div>
+            <Button
+                size="lg"
+                className="w-full"
+                disabled={isBusy}
+                onClick={async (e) => {
+                    e.stopPropagation();
+                    if (isBusy) return;
+                    setIsBusy(true);
+                    try {
+                        await room.startAudio();
+                        setIsAudioAllowed(true);
+                    } catch (err) {
+                        log.error('activate failed', err);
+                        setIsBusy(false);
+                    }
+                }}
+            >
+                {isBusy ? 'Activating...' : 'Activate Audio'}
+            </Button>
+        </Modal>
     );
 }

@@ -7,6 +7,9 @@ import { resizeImage } from '@/lib/image';
 import {
     ImageIcon, CircleSlash, MonitorPlay, Upload, Trash2,
 } from '@/lib/icons';
+import { logger } from '@/lib/log';
+
+const log = logger('profile-image');
 
 interface VideoTabProps {
     videoDevices: MediaDeviceInfo[];
@@ -33,7 +36,7 @@ export function VideoTab({
             setVirtualBackgroundImage(dataUrl);
             setVirtualBackground('image');
         } catch (err) {
-            console.error('Failed to resize image:', err);
+            log.error('Failed to resize image:', err);
         }
     };
 

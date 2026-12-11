@@ -259,11 +259,11 @@
 
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.4);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-status-online) 40%, transparent);
   }
 
   50% {
-    box-shadow: 0 0 0 4px rgba(34, 197, 94, 0);
+    box-shadow: 0 0 0 4px transparent;
   }
 }
 
@@ -323,7 +323,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  background: rgba(34, 197, 94, 0.12);
+  background: color-mix(in srgb, var(--color-status-online) 12%, transparent);
   animation: invite-confirm 0.3s ease;
 }
 

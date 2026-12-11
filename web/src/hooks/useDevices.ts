@@ -4,6 +4,9 @@ import {
     useMediaDeviceSelect,
 } from '@/lib/livekit-react';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { logger } from '@/lib/log';
+
+const log = logger('devices');
 
 export interface DevicesResult {
     audioDevices: MediaDeviceInfo[];
@@ -78,7 +81,7 @@ export function useDevices(): DevicesResult {
                                 await probe({ audio: true }).catch(() => {});
                                 await probe({ video: true }).catch(() => {});
                             } else {
-                                console.warn('useDevices: media permission denied or failed', e);
+                                log.warn('media permission denied or failed', e);
                             }
                         }
                         devices = await navigator.mediaDevices.enumerateDevices();
@@ -91,7 +94,7 @@ export function useDevices(): DevicesResult {
                 setFallbackVideoDevices(devices.filter(d => d.kind === 'videoinput'));
                 setFallbackAudioOutputDevices(devices.filter(d => d.kind === 'audiooutput'));
             } catch (err) {
-                console.error('useDevices: Error enumerating devices:', err);
+                log.error('Error enumerating devices:', err);
             }
         };
 

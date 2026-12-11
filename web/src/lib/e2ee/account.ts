@@ -19,6 +19,9 @@
  */
 import { api, type ApiResult } from '@/lib/api';
 import { b64, idb, unb64 } from './identity';
+import { logger } from '@/lib/log';
+
+const log = logger('account');
 
 declare const __KDF_WORKER_URL__: string;
 
@@ -271,12 +274,12 @@ export async function loginWithPassword(name: string, password: string): Promise
             try {
                 await storeLocal(r.data.user.id, await open(d.wrapKey, r.data.keyBackup));
             } catch (e) {
-                console.warn('[account] could not open key backup', e);
+                log.warn('could not open key backup', e);
             }
         }
         return r;
     } catch (e) {
-        console.error('[account] login', e);
+        log.error('login', e);
         return failure('Could not sign in securely. Please reload the page and try again.');
     }
 }
@@ -291,7 +294,7 @@ export async function registerWithPassword(name: string, password: string, invit
         if (r.ok) await storeLocal(r.data.user.id, up.secret);
         return r;
     } catch (e) {
-        console.error('[account] register', e);
+        log.error('register', e);
         return failure('Could not create the account securely. Please reload the page and try again.');
     }
 }

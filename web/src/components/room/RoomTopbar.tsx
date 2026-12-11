@@ -14,6 +14,9 @@ import { User } from '@/store/useAuthStore';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
 
 import { useUIStore } from '@/store/useUIStore';
+import { logger } from '@/lib/log';
+
+const log = logger('room-chat');
 
 export interface ChatMessage {
     id: string;
@@ -135,7 +138,7 @@ export function RoomTopbar({
             void sendGroup(text).then(err => { if (err) toast.error(err); });
             return;
         }
-        send(text).catch(console.error);
+        send(text).catch(err => log.error('send failed', err));
     }, [isGroup, sendGroup, send]);
 
     let chatUnavailable: string | undefined;

@@ -6,6 +6,9 @@ import { NoiseSuppressionProcessor } from '@/lib/rnnoise-processor';
 import { NativeNoiseProcessor } from '@/lib/native-noise-processor';
 import { FilterNoiseProcessor } from '@/lib/filter-noise-processor';
 import { GainProcessor } from '@/lib/gain-processor';
+import { logger } from '@/lib/log';
+
+const log = logger('audio-processing');
 
 type AnyNoiseProcessor = NoiseSuppressionProcessor | NativeNoiseProcessor | FilterNoiseProcessor;
 
@@ -46,7 +49,7 @@ export function useAudioProcessing() {
             if (!currentTrackId) {
                 // If track is gone (muted), we MUST reset the applied state so it reapplies when unmuted
                 if (appliedModeRef.current !== 'off' || appliedGainRef.current !== 1.0 || processedTrackIdRef.current) {
-                    console.log('[AudioProcessing] Track gone or muted, resetting state');
+                    log.debug('Track gone or muted, resetting state');
                     appliedModeRef.current = 'off';
                     appliedGainRef.current = 1.0;
                     processedTrackIdRef.current = null;
@@ -62,7 +65,7 @@ export function useAudioProcessing() {
             // Capture the original, un-processed hardware track if it changed
             if (currentTrackId !== processedTrackIdRef.current) {
                 originalTrackRef.current = activeTrack!;
-                console.log('[AudioProcessing] Fresh hardware track captured:', currentTrackId);
+                log.debug('Fresh hardware track captured:', currentTrackId);
             }
 
             const wasApplied = appliedModeRef.current !== 'off' || appliedGainRef.current !== 1.0;
@@ -70,13 +73,13 @@ export function useAudioProcessing() {
 
             // If settings changed OR track changed while processing is active, tear down the old one first
             if (wasApplied && (mode !== appliedModeRef.current || gain !== appliedGainRef.current)) {
-                console.log('[AudioProcessing] Settings changed, restoring original track and tearing down');
+                log.debug('Settings changed, restoring original track and tearing down');
                 
                 if (originalTrackRef.current && micPub?.track) {
                     try {
                         await micPub.track.replaceTrack(originalTrackRef.current);
                     } catch (e) {
-                        console.warn('[AudioProcessing] Failed to restore original track during teardown:', e);
+                        log.warn('Failed to restore original track during teardown:', e);
                     }
                 }
 
@@ -93,7 +96,7 @@ export function useAudioProcessing() {
             // Apply new processing if needed
             if (wantsApply && appliedModeRef.current === 'off' && appliedGainRef.current === 1.0) {
                 try {
-                    console.log('[AudioProcessing] Applying to track:', originalTrackRef.current?.id);
+                    log.debug('Applying to track:', originalTrackRef.current?.id);
                     const sourceTrack = originalTrackRef.current!;
 
                     let currentStream = new MediaStream([sourceTrack]);
@@ -120,10 +123,10 @@ export function useAudioProcessing() {
                     if (finalTrack && micPub!.track) {
                         await micPub!.track.replaceTrack(finalTrack);
                         processedTrackIdRef.current = finalTrack.id;
-                        console.info(`[AudioProcessing] Done. Hardware ID: ${sourceTrack.id}, Processed ID: ${finalTrack.id}`);
+                        log.info(`Done. Hardware ID: ${sourceTrack.id}, Processed ID: ${finalTrack.id}`);
                     }
                 } catch (err) {
-                    console.error('[AudioProcessing] Failed to apply:', err);
+                    log.error('Failed to apply:', err);
                 }
             } else if (!wantsApply && currentTrackId !== processedTrackIdRef.current) {
                 processedTrackIdRef.current = currentTrackId;
@@ -137,14 +140,14 @@ export function useAudioProcessing() {
         let chain: Promise<void> = Promise.resolve();
         const run = () => {
             chain = chain.then(() => (alive ? applyProcessing() : undefined)).catch(err => {
-                console.error('[AudioProcessing] run failed:', err);
+                log.error('run failed:', err);
             });
         };
         run();
 
         // Listen for new mic track publications or unmuting
         const handleTrackPublished = () => {
-            console.log('[AudioProcessing] localTrackPublished/unmuted detected');
+            log.debug('localTrackPublished/unmuted detected');
             setTimeout(run, 300);
         };
 

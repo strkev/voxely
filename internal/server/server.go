@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/strkev/voxely/internal/auth"
+	"github.com/strkev/voxely/internal/clienterrors"
 	"github.com/strkev/voxely/internal/config"
 	"github.com/strkev/voxely/internal/metrics"
 	"github.com/strkev/voxely/internal/push"
@@ -44,6 +45,9 @@ type Server struct {
 	inviteLimiter  *ratelimit.Limiter // invite code creation per user
 	chatLimiter    *ratelimit.Limiter // group chat messages per user
 	epochLimiter   *ratelimit.Limiter // new group chat epochs per user
+	clientErrLimit *ratelimit.Limiter // JavaScript error reports per IP
+
+	clientErrors *clienterrors.Store
 }
 
 // SetPush enables Web Push (calls, invites, friend requests).
@@ -68,6 +72,8 @@ func New(cfg *config.Config, st *store.Store, hub *realtime.Hub, web http.FileSy
 		inviteLimiter:  ratelimit.New(20, time.Hour, 20),
 		chatLimiter:    ratelimit.New(60, time.Minute, 20),
 		epochLimiter:   ratelimit.New(60, time.Hour, 10),
+		clientErrLimit: ratelimit.New(30, time.Hour, 10),
+		clientErrors:   clienterrors.New(),
 	}
 }
 
@@ -95,6 +101,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/invites", s.requireAuth(s.handleInvites))
 	mux.Handle("POST /api/invites", s.requireAuth(s.handleCreateInvite))
 	mux.Handle("DELETE /api/invites/{code}", s.requireAuth(s.handleRevokeInvite))
+	mux.Handle("POST /api/invites/{code}/hide", s.requireAuth(s.handleHideInvite))
 
 	// Web Push
 	mux.Handle("GET /api/push", s.requireAuth(s.handlePushStatus))
@@ -138,6 +145,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/admin/update", s.requireAdmin(s.handleAdminUpdateInfo))
 	mux.Handle("POST /api/admin/update/check", s.requireAdmin(s.handleAdminUpdateCheck))
 	mux.Handle("POST /api/admin/update", s.requireAdmin(s.handleAdminStartUpdate))
+	mux.Handle("GET /api/admin/client-errors", s.requireAdmin(s.handleAdminClientErrors))
+	mux.Handle("DELETE /api/admin/client-errors", s.requireAdmin(s.handleAdminClearClientErrors))
+
+	// JavaScript error reports (anonymous, see handlers_client_errors.go)
+	mux.HandleFunc("POST /api/client-errors", s.handleClientError)
 
 	// Realtime
 	mux.Handle("GET /ws", s.requireAuth(s.handleWS))

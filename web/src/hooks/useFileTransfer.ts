@@ -25,6 +25,9 @@ import {
     generateTransferId,
     MAX_MEMORY_FILES
 } from '@/lib/file-utils';
+import { logger } from '@/lib/log';
+
+const log = logger('file-transfer');
 
 export interface UseFileTransferOptions {
     onIncomingTransfer?: (transfer: FileTransferInfo) => void;
@@ -70,7 +73,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
         const timer = setTimeout(() => {
             const transfer = incomingRef.current.get(transferId);
             if (transfer) {
-                console.warn('[FileTransfer] Transfer timed out:', transferId);
+                log.warn('Transfer timed out:', transferId);
                 cleanupTransfer(transferId, 'Transfer timed out');
             }
         }, TRANSFER_TIMEOUT_MS);
@@ -110,7 +113,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                     URL.revokeObjectURL(existing.blobUrl);
                     createdUrlsRef.current.delete(existing.blobUrl);
                 } catch (e) {
-                    console.error('[FileTransfer] Failed to revoke evicted URL:', e);
+                    log.error('Failed to revoke evicted URL:', e);
                 }
                 next.set(oldestId, { ...existing, status: 'evicted', blobUrl: undefined });
             }
@@ -126,7 +129,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
         for (let i = 0; i < transfer.totalChunks; i++) {
             const chunk = transfer.receivedChunks.get(i);
             if (!chunk) {
-                console.error('[FileTransfer] Missing chunk', i);
+                log.error('Missing chunk', i);
                 updateTransfer(transferId, {
                     status: 'error',
                     error: `Missing chunk ${i}`,
@@ -152,7 +155,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 transfer.fileHash.every((b: number, i: number) => b === receivedHash[i]);
 
             if (!hashMatch) {
-                console.error('[FileTransfer] Integrity check failed — file hash mismatch');
+                log.error('Integrity check failed — file hash mismatch');
                 updateTransfer(transferId, {
                     status: 'error',
                     error: 'Integrity check failed',
@@ -164,7 +167,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
             // ── Security: Magic Number validation ──
             const dangerousType = hasDangerousMagicNumber(plainData);
             if (dangerousType) {
-                console.error('[FileTransfer] Magic Number check failed — detected:', dangerousType);
+                log.error('Magic Number check failed — detected:', dangerousType);
                 updateTransfer(transferId, {
                     status: 'error',
                     error: `Blocked: detected ${dangerousType}`,
@@ -191,7 +194,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
             });
             incomingRef.current.delete(transferId);
         }).catch(err => {
-            console.error('[FileTransfer] Finalization failed:', err);
+            log.error('Finalization failed:', err);
             updateTransfer(transferId, {
                 status: 'error',
                 error: 'File finalization failed',
@@ -214,7 +217,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 // ── Rate limiting: check concurrent transfer limits ──────
                 const currentCount = incomingRef.current.size;
                 if (currentCount >= MAX_INCOMING_TRANSFERS) {
-                    console.warn('[FileTransfer] Too many concurrent incoming transfers, rejecting:', transferId);
+                    log.warn('Too many concurrent incoming transfers, rejecting:', transferId);
                     return;
                 }
 
@@ -224,7 +227,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                     if (t.senderId === senderId) senderCount++;
                 }
                 if (senderCount >= MAX_INCOMING_PER_SENDER) {
-                    console.warn('[FileTransfer] Too many concurrent transfers from sender:', senderId);
+                    log.warn('Too many concurrent transfers from sender:', senderId);
                     return;
                 }
 
@@ -239,7 +242,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
 
                 // ── Security: block dangerous file types ─────────────────
                 if (isBlockedFileType(fileName)) {
-                    console.warn('[FileTransfer] Blocked dangerous file type:', fileName);
+                    log.warn('Blocked dangerous file type:', fileName);
                     const senderName = msg.from?.name ?? 'Unknown';
                     setTransfers(prev => {
                         const next = new Map(prev);
@@ -261,7 +264,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
 
                 // ── Security: validate file size ─────────────────────────
                 if (fileSize > MAX_FILE_SIZE || fileSize <= 0) {
-                    console.warn('[FileTransfer] Invalid file size:', fileSize);
+                    log.warn('Invalid file size:', fileSize);
                     return;
                 }
 
@@ -313,13 +316,13 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 const transfer = incomingRef.current.get(transferId);
 
                 if (!transfer) {
-                    console.warn('[FileTransfer] Received chunk for unknown transfer:', transferId);
+                    log.warn('Received chunk for unknown transfer:', transferId);
                     return;
                 }
 
                 // ── Security: validate chunk index ───────────────────────
                 if (chunkIndex >= transfer.totalChunks || chunkIndex < 0) {
-                    console.warn('[FileTransfer] Invalid chunk index:', chunkIndex);
+                    log.warn('Invalid chunk index:', chunkIndex);
                     return;
                 }
 
@@ -331,7 +334,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 // ── Security: cumulative byte limit ──
                 const maxBytes = transfer.fileSize * 1.05; // 5% overhead tolerance
                 if (transfer.receivedBytes + chunkData.length > maxBytes) {
-                    console.warn('[FileTransfer] Cumulative byte limit exceeded, terminating:', transferId);
+                    log.warn('Cumulative byte limit exceeded, terminating:', transferId);
                     cleanupTransfer(transferId, 'Data size limit exceeded');
                     return;
                 }
@@ -376,7 +379,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 try {
                 URL.revokeObjectURL(url);
                 } catch (e) {
-                console.error('[FileTransfer] Failed to revoke URL:', e);
+                log.error('Failed to revoke URL:', e);
                 }
             });
             urls.clear();
@@ -483,7 +486,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                     blobUrl: localBlobUrl,
                 });
             } catch (err) {
-                console.error('[FileTransfer] Send failed:', err);
+                log.error('Send failed:', err);
                 updateTransfer(transferId, {
                     status: 'error',
                     error: err instanceof Error ? err.message : 'Send failed',

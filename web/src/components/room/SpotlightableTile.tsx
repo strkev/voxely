@@ -23,6 +23,9 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useFriendsStore } from '@/store/useFriendsStore';
 import { getContrastColor } from '@/lib/colors';
+import { logger } from '@/lib/log';
+
+const log = logger('tile');
 
 interface SpotlightableTileProps {
     trackRef?: TrackReferenceOrPlaceholder;
@@ -107,7 +110,7 @@ export function SpotlightableTile({
         if (!containerRef.current) return;
         if (!document.fullscreenElement) {
             containerRef.current.requestFullscreen().catch(err => {
-                console.warn(`Error attempting to enable full-screen mode: ${err.message}`);
+                log.warn(`Error attempting to enable full-screen mode: ${err.message}`);
             });
         } else {
             document.exitFullscreen();

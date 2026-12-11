@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useFriendsStore } from '@/store/useFriendsStore';
-import { X, UserPlus, Inbox, Send, Loader2 } from '@/lib/icons';
+import { UserPlus, Inbox, Send, Loader2 } from '@/lib/icons';
 import { Mascot } from '@/components/voxy';
+import { Modal } from '@/components/ui/Modal';
 
 interface FriendRequestsModalProps {
     onClose: () => void;
@@ -60,156 +61,151 @@ export function FriendRequestsModal({ onClose }: FriendRequestsModalProps) {
     ];
 
     return (
-        <div className="fixed inset-0 z-(--z-modal) flex items-center justify-center bg-black/40 backdrop-blur-sm" onClick={onClose}>
-            <div
-                className="friend-modal"
-                onClick={e => e.stopPropagation()}
-                role="dialog"
-                aria-label="Friend Requests"
-            >
-                {/* Header */}
-                <div className="friend-modal__header">
-                    <h2 className="friend-modal__title">Friend Requests</h2>
-                    <button onClick={onClose} className="friend-modal__close" aria-label="Close">
-                        <X className="w-5 h-5" />
+        <Modal title="Friend Requests" onClose={onClose} className="max-w-[420px] overflow-hidden">
+            {/* Tabs */}
+            <div className="friend-modal__tabs">
+                {tabs.map(t => (
+                    <button
+                        key={t.key}
+                        onClick={() => { setTab(t.key); setFeedback(null); }}
+                        className={`friend-modal__tab ${tab === t.key ? 'friend-modal__tab--active' : ''}`}
+                    >
+                        {t.icon}
+                        <span>{t.label}</span>
+                        {t.count !== undefined && t.count > 0 && (
+                            <span className="friend-modal__tab-badge">{t.count}</span>
+                        )}
                     </button>
-                </div>
+                ))}
+            </div>
 
-                {/* Tabs */}
-                <div className="friend-modal__tabs">
-                    {tabs.map(t => (
-                        <button
-                            key={t.key}
-                            onClick={() => { setTab(t.key); setFeedback(null); }}
-                            className={`friend-modal__tab ${tab === t.key ? 'friend-modal__tab--active' : ''}`}
-                        >
-                            {t.icon}
-                            <span>{t.label}</span>
-                            {t.count !== undefined && t.count > 0 && (
-                                <span className="friend-modal__tab-badge">{t.count}</span>
-                            )}
-                        </button>
-                    ))}
+            {/* Feedback */}
+            {feedback && (
+                <div className={`friend-modal__feedback ${feedback.type === 'error' ? 'friend-modal__feedback--error' : 'friend-modal__feedback--success'}`}>
+                    {feedback.text}
                 </div>
+            )}
 
-                {/* Feedback */}
-                {feedback && (
-                    <div className={`friend-modal__feedback ${feedback.type === 'error' ? 'friend-modal__feedback--error' : 'friend-modal__feedback--success'}`}>
-                        {feedback.text}
-                    </div>
+            {/* Tab content */}
+            <div className="friend-modal__content">
+                {/* Send request */}
+                {tab === 'send' && (
+                    <form onSubmit={handleSend} className="friend-modal__send-form" autoComplete="off">
+                        <p className="friend-modal__hint">Enter your friend's exact Voxely name to send a request.</p>
+                        <div className="friend-modal__input-row">
+                            {/* Not a login field: no browser or password-manager suggestions
+                                (they offered the user's own name here). */}
+                            <input
+                                type="text"
+                                name="friend-search"
+                                placeholder="Friend's name"
+                                autoComplete="off"
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellcheck={false}
+                                data-1p-ignore=""
+                                data-lpignore="true"
+                                data-form-type="other"
+                                value={username}
+                                onChange={e => setUsername(e.currentTarget.value)}
+                                className="friend-modal__input"
+                                maxLength={50}
+                                required
+                                autoFocus
+                                aria-label="Friend's name"
+                            />
+                            <button
+                                type="submit"
+                                disabled={loading || !username.trim()}
+                                className="friend-modal__send-btn"
+                            >
+                                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
+                                Send
+                            </button>
+                        </div>
+                    </form>
                 )}
 
-                {/* Tab content */}
-                <div className="friend-modal__content">
-                    {/* Send request */}
-                    {tab === 'send' && (
-                        <form onSubmit={handleSend} className="friend-modal__send-form">
-                            <p className="friend-modal__hint">Enter the exact username to send a friend request.</p>
-                            <div className="friend-modal__input-row">
-                                <input
-                                    type="text"
-                                    placeholder="Username"
-                                    value={username}
-                                    onChange={e => setUsername(e.currentTarget.value)}
-                                    className="friend-modal__input"
-                                    maxLength={50}
-                                    required
-                                    autoFocus
-                                    aria-label="Username"
+                {/* Incoming requests */}
+                {tab === 'incoming' && (
+                    <div className="friend-modal__list">
+                        {incomingRequests.length === 0 ? (
+                            <div className="friend-modal__empty flex flex-col items-center">
+                                <Mascot
+                                    state="friends"
+                                    trigger="always"
+                                    message="No incoming requests."
+                                    className="scale-[0.5] -my-20"
                                 />
-                                <button
-                                    type="submit"
-                                    disabled={loading || !username.trim()}
-                                    className="friend-modal__send-btn"
-                                >
-                                    {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
-                                    Send
-                                </button>
+                                <p className="mt-4">No incoming requests</p>
                             </div>
-                        </form>
-                    )}
-
-                    {/* Incoming requests */}
-                    {tab === 'incoming' && (
-                        <div className="friend-modal__list">
-                            {incomingRequests.length === 0 ? (
-                                <div className="friend-modal__empty flex flex-col items-center">
-                                    <Mascot
-                                        state="friends"
-                                        trigger="always"
-                                        message="No incoming requests."
-                                        className="scale-[0.5] -my-20"
-                                    />
-                                    <p className="mt-4">No incoming requests</p>
-                                </div>
-                            ) : (
-                                incomingRequests.map(req => (
-                                    <div key={req.id} className="friend-modal__request-item">
-                                        <div className="friend-modal__request-avatar">
-                                            {req.sender.name.charAt(0).toUpperCase()}
-                                        </div>
-                                        <span className="friend-modal__request-name">{req.sender.name}</span>
-                                        <div className="friend-modal__request-actions">
-                                            <button
-                                                onClick={() => handleAccept(req.id)}
-                                                disabled={loading}
-                                                className="friend-modal__accept-btn"
-                                                aria-label={`Accept ${req.sender.name}`}
-                                                title="Accept"
-                                            >
-                                                Approve
-                                            </button>
-                                            <button
-                                                onClick={() => handleDecline(req.id)}
-                                                disabled={loading}
-                                                className="friend-modal__decline-btn"
-                                                aria-label={`Decline ${req.sender.name}`}
-                                                title="Decline"
-                                            >
-                                                Reject
-                                            </button>
-                                        </div>
+                        ) : (
+                            incomingRequests.map(req => (
+                                <div key={req.id} className="friend-modal__request-item">
+                                    <div className="friend-modal__request-avatar">
+                                        {req.sender.name.charAt(0).toUpperCase()}
                                     </div>
-                                ))
-                            )}
-                        </div>
-                    )}
-
-                    {/* Outgoing requests */}
-                    {tab === 'outgoing' && (
-                        <div className="friend-modal__list">
-                            {outgoingRequests.length === 0 ? (
-                                <div className="friend-modal__empty flex flex-col items-center">
-                                    <Mascot
-                                        state="happy"
-                                        trigger="hover"
-                                        message="No pending requests. Time to make some new connections!"
-                                        className="scale-[0.5] -my-20"
-                                    />
-                                    <p className="mt-4">No pending requests</p>
-                                </div>
-                            ) : (
-                                outgoingRequests.map(req => (
-                                    <div key={req.id} className="friend-modal__request-item">
-                                        <div className="friend-modal__request-avatar">
-                                            {req.receiver.name.charAt(0).toUpperCase()}
-                                        </div>
-                                        <span className="friend-modal__request-name">{req.receiver.name}</span>
+                                    <span className="friend-modal__request-name">{req.sender.name}</span>
+                                    <div className="friend-modal__request-actions">
+                                        <button
+                                            onClick={() => handleAccept(req.id)}
+                                            disabled={loading}
+                                            className="friend-modal__accept-btn"
+                                            aria-label={`Accept ${req.sender.name}`}
+                                            title="Accept"
+                                        >
+                                            Approve
+                                        </button>
                                         <button
                                             onClick={() => handleDecline(req.id)}
                                             disabled={loading}
-                                            className="friend-modal__cancel-btn"
-                                            aria-label={`Cancel request to ${req.receiver.name}`}
+                                            className="friend-modal__decline-btn"
+                                            aria-label={`Decline ${req.sender.name}`}
+                                            title="Decline"
                                         >
-                                            Cancel
+                                            Reject
                                         </button>
                                     </div>
-                                ))
-                            )}
-                        </div>
-                    )}
-                </div>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                )}
+
+                {/* Outgoing requests */}
+                {tab === 'outgoing' && (
+                    <div className="friend-modal__list">
+                        {outgoingRequests.length === 0 ? (
+                            <div className="friend-modal__empty flex flex-col items-center">
+                                <Mascot
+                                    state="happy"
+                                    trigger="hover"
+                                    message="No pending requests. Time to make some new connections!"
+                                    className="scale-[0.5] -my-20"
+                                />
+                                <p className="mt-4">No pending requests</p>
+                            </div>
+                        ) : (
+                            outgoingRequests.map(req => (
+                                <div key={req.id} className="friend-modal__request-item">
+                                    <div className="friend-modal__request-avatar">
+                                        {req.receiver.name.charAt(0).toUpperCase()}
+                                    </div>
+                                    <span className="friend-modal__request-name">{req.receiver.name}</span>
+                                    <button
+                                        onClick={() => handleDecline(req.id)}
+                                        disabled={loading}
+                                        className="friend-modal__cancel-btn"
+                                        aria-label={`Cancel request to ${req.receiver.name}`}
+                                    >
+                                        Cancel
+                                    </button>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                )}
             </div>
-        </div>
+        </Modal>
     );
 }

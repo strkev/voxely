@@ -73,3 +73,21 @@
   .vx-logo:hover .vx-logo-bars rect:nth-child(5),
   .logo-hover:hover .vx-logo-bars rect:nth-child(5) { animation-delay: 0.32s; }
 }
+
+/* ── Chat sidebar scrollbar ─────────────────────────────────────────────────── */
+.chat-messages::-webkit-scrollbar {
+  width: 4px;
+}
+
+.chat-messages::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-messages::-webkit-scrollbar-thumb {
+  background: var(--color-scrollbar);
+  border-radius: 4px;
+}
+
+.chat-messages::-webkit-scrollbar-thumb:hover {
+  background: var(--color-scrollbar-hover);
+}

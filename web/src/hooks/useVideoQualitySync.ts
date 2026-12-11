@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 import { useRoomContext } from '@/lib/livekit-react';
 import { RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
 import { useSettingsStore, VIDEO_PRESETS, SCREEN_SHARE_RESOLUTIONS } from '@/store/useSettingsStore';
+import { logger } from '@/lib/log';
+
+const log = logger('video-quality');
 
 /**
  * Applies frame rate and resolution to a running screen share without asking
@@ -22,7 +25,7 @@ async function applyScreenShareSettings(pub: LocalTrackPublication) {
     try {
         await track.mediaStreamTrack.applyConstraints(constraints);
     } catch (err) {
-        console.warn('[LiveQualitySync] screen share constraints not applied:', err);
+        log.warn('screen share constraints not applied:', err);
     }
     const sender = track.sender;
     if (!sender) return;
@@ -32,7 +35,7 @@ async function applyScreenShareSettings(pub: LocalTrackPublication) {
         params.encodings.forEach(e => { e.maxFramerate = fps; });
         await sender.setParameters(params);
     } catch (err) {
-        console.warn('[LiveQualitySync] screen share frame rate cap not applied:', err);
+        log.warn('screen share frame rate cap not applied:', err);
     }
 }
 
@@ -68,7 +71,7 @@ export function useVideoQualitySync() {
                 width: qPreset.width,
                 height: qPreset.height,
                 frameRate: qPreset.frameRate,
-            }).catch(err => console.warn('[LiveQualitySync] Failed to restart camera track:', err));
+            }).catch(err => log.warn('Failed to restart camera track:', err));
         }
     }, [room, videoQuality]);
 

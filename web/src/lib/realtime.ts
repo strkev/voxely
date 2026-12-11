@@ -8,6 +8,10 @@
  * emits a synthetic `connect` / `reconnect` / `disconnect` event.
  */
 
+import { logger } from '@/lib/log';
+
+const log = logger('realtime');
+
 type Handler = (data: any) => void; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 class RealtimeClient {
@@ -64,7 +68,7 @@ class RealtimeClient {
             try {
                 fn(data);
             } catch (err) {
-                console.error(`[realtime] handler for ${event} failed`, err);
+                log.error(`handler for ${event} failed`, err);
             }
         });
     }

@@ -36,9 +36,8 @@ export function useThemeBackground(theme: string) {
         const bodyBg = document.body.style.backgroundColor;
         const htmlBg = document.documentElement.style.backgroundColor;
 
-        // Use theme-aware background colors
-        const isDark = theme === 'dark' || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        const bgVal = isDark ? '#030712' : '#F7F7F7';
+        // The theme token: ThemeProvider sets .dark on <html>, so this follows light/dark.
+        const bgVal = 'var(--color-background)';
 
         document.body.style.setProperty('background-color', bgVal, 'important');
         document.documentElement.style.setProperty('background-color', bgVal, 'important');

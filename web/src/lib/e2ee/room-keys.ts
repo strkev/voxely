@@ -18,6 +18,9 @@
  */
 import { BaseKeyProvider, createKeyMaterialFromBuffer } from 'livekit-client';
 import { b64, importPublicKey, unb64, type Identity } from './identity';
+import { logger } from '@/lib/log';
+
+const log = logger('e2ee');
 
 const enc = new TextEncoder();
 export const KEYRING_SIZE = 16;
@@ -109,7 +112,7 @@ export class RoomKeyManager {
     // ── realtime event handlers (serialised) ────────────────────────────────
 
     private serial(fn: () => Promise<void> | void) {
-        this.queue = this.queue.then(fn).catch(err => console.error('[e2ee]', err));
+        this.queue = this.queue.then(fn).catch(err => log.error('key task failed', err));
         return this.queue;
     }
 
@@ -163,7 +166,7 @@ export class RoomKeyManager {
             if (!Number.isSafeInteger(gen) || gen < 0 || gen <= (this.lastGenFrom.get(from) ?? -1)) return;
             const raw = await this.unwrap(sender, gen, payload).catch(() => null);
             if (!raw) {
-                console.warn('[e2ee] could not unwrap key from', sender.name);
+                log.warn('could not unwrap key from', sender.name);
                 return;
             }
             this.lastGenFrom.set(from, gen);
@@ -306,7 +309,7 @@ export class RoomKeyManager {
             blob.set(ct, 12);
             this.send('e2ee:key', { to: connId, keyIndex: index, payload: b64(blob) });
         } catch (err) {
-            console.warn('[e2ee] failed to wrap key for', peer.name, err);
+            log.warn('failed to wrap key for', peer.name, err);
         }
     }
 

@@ -8,18 +8,23 @@ import { FriendsSidebar } from '@/components/FriendsSidebar';
 import { FriendRequestsModal } from '@/components/FriendRequestsModal';
 import { RoomInviteBanner } from '@/components/RoomInviteBanner';
 import { GroupsSection } from '@/components/groups/GroupsSection';
-import { getContrastColor } from '@/lib/colors';
+import { DEFAULT_AVATAR_COLOR, getContrastColor } from '@/lib/colors';
 import { Users, ShieldCheck, Clock, Video, DoorOpen, Info, Phone, UserPlus } from '@/lib/icons';
 import { Mascot } from '@/components/voxy';
 import { useTutorialStore } from '@/store/useTutorialStore';
 import { TutorialSpotlight } from '@/components/TutorialSpotlight';
 import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
+import { useUIStore } from '@/store/useUIStore';
+import { MobileFriendsButton } from '@/components/MobileFriendsButton';
 
 export default function DashboardPage() {
     const [mounted, setMounted] = useState(false);
     const [showFriendsModal, setShowFriendsModal] = useState(false);
-    const [mobileFriendsOpen, setMobileFriendsOpen] = useState(false);
+    const mobileFriendsOpen = useUIStore(s => s.friendsSidebarOpen);
+    const setMobileFriendsOpen = useUIStore(s => s.setFriendsSidebarOpen);
+    // The flag is shared with the room page: start closed here.
+    useEffect(() => setMobileFriendsOpen(false), [setMobileFriendsOpen]);
     const [creating, setCreating] = useState(false);
 
     const { user, isLoading } = useAuthStore();
@@ -94,19 +99,7 @@ export default function DashboardPage() {
             )}
 
             {/* Mobile Friends Toggle */}
-            <button
-                onClick={() => setMobileFriendsOpen(o => !o)}
-                className="fixed bottom-4 right-4 z-(--z-room-ui) sm:hidden flex items-center gap-1.5 bg-glass backdrop-blur-md border border-line rounded-full px-3.5 py-2.5 text-xs font-medium text-text-main shadow-lg hover:bg-surface transition-all"
-                aria-label="Toggle friends sidebar"
-            >
-                <Users className="w-4 h-4" />
-                Friends
-                {incomingRequests.length > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-primary text-xs font-bold text-white ring-2 ring-surface animate-pulse-soft">
-                        {incomingRequests.length > 9 ? '9+' : incomingRequests.length}
-                    </span>
-                )}
-            </button>
+            <MobileFriendsButton />
 
             <div className="flex-1 w-full max-w-5xl mx-auto p-4 sm:p-6 md:p-12 lg:p-16 overflow-y-auto">
                 <div className="flex items-center justify-between mb-8 sm:mb-12 animate-slide-up overflow-visible">
@@ -187,7 +180,7 @@ export default function DashboardPage() {
                                                 <div
                                                     key={f.id}
                                                     className="shrink-0 relative flex h-8 w-8 rounded-full items-center justify-center text-xs font-bold"
-                                                    style={{ backgroundColor: f.avatarColor || '#EB5D63', color: getContrastColor(f.avatarColor || '#EB5D63') }}
+                                                    style={{ backgroundColor: f.avatarColor || DEFAULT_AVATAR_COLOR, color: getContrastColor(f.avatarColor || DEFAULT_AVATAR_COLOR) }}
                                                     title={f.name}
                                                 >
                                                     {getInitials(f.name)}

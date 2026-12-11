@@ -141,3 +141,44 @@ func TestAdminActions(t *testing.T) {
 		t.Fatalf("delete twice: %d", code)
 	}
 }
+
+func TestClientErrorReports(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+
+	// Anyone may report (errors also happen on the login page) …
+	anon := e.client()
+	rep := map[string]string{"message": "x is undefined", "source": "window", "page": "/login", "browser": "Chrome 131 · macOS"}
+	if code, body := anon.do("POST", "/api/client-errors", rep); code != http.StatusNoContent {
+		t.Fatalf("report: %d %v", code, body)
+	}
+	anon.do("POST", "/api/client-errors", rep)
+	if code, _ := anon.do("POST", "/api/client-errors", map[string]string{"message": " "}); code != http.StatusBadRequest {
+		t.Fatalf("empty report: %d", code)
+	}
+	// … but only from our own origin.
+	if code, _ := anon.do("POST", "/api/client-errors", rep, "Origin", "https://evil.example"); code != http.StatusForbidden {
+		t.Fatalf("cross-origin report: %d", code)
+	}
+
+	// Only admins read and clear them.
+	alice := e.client()
+	aliceID := alice.register("alice")
+	if code, _ := alice.do("GET", "/api/admin/client-errors", nil); code != http.StatusForbidden {
+		t.Fatalf("non-admin read: %d", code)
+	}
+	if err := e.st.SetAdmin(ctx, aliceID, true); err != nil {
+		t.Fatal(err)
+	}
+	code, body := alice.do("GET", "/api/admin/client-errors", nil)
+	list, _ := body["errors"].([]any)
+	if code != http.StatusOK || len(list) != 1 || list[0].(map[string]any)["count"].(float64) != 2 {
+		t.Fatalf("list: %d %v", code, body)
+	}
+	if code, _ := alice.do("DELETE", "/api/admin/client-errors", nil); code != http.StatusNoContent {
+		t.Fatalf("clear: %d", code)
+	}
+	if _, body := alice.do("GET", "/api/admin/client-errors", nil); len(body["errors"].([]any)) != 0 {
+		t.Fatalf("after clear: %v", body)
+	}
+}

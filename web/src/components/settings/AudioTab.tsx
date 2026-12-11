@@ -7,6 +7,9 @@ import { SettingsToggle } from '@/components/ui/SettingsToggle';
 import {
     Mic, Volume2, Volume2 as Volume2Icon, AlertCircle, Loader2,
 } from '@/lib/icons';
+import { logger } from '@/lib/log';
+
+const log = logger('mic-test');
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -126,7 +129,7 @@ function MicTestSection({ gain, audioOutputDeviceId }: { gain: number; audioOutp
                     ? 'audio/mp4'
                     : 'audio/aac';
 
-            console.log(`[MicTest] Using mimeType: ${mimeType}`);
+            log.debug(`Using mimeType: ${mimeType}`);
 
             // Set up recording of the AMPLIFIED stream
             const mediaRecorder = new MediaRecorder(destination.stream, { mimeType });
@@ -159,7 +162,7 @@ function MicTestSection({ gain, audioOutputDeviceId }: { gain: number; audioOutp
 
             update();
         } catch (err) {
-            console.error('Failed to start mic test:', err);
+            log.error('Failed to start mic test:', err);
         }
     };
 
@@ -169,14 +172,14 @@ function MicTestSection({ gain, audioOutputDeviceId }: { gain: number; audioOutp
         // Apply sink ID if supported (Chrome, Edge, etc.)
         if ('setSinkId' in HTMLMediaElement.prototype && audioOutputDeviceId) {
             playAudioRef.current.setSinkId(audioOutputDeviceId).catch((err: unknown) => {
-                console.warn('[MicTest] Failed to set sink ID:', err);
+                log.warn('Failed to set sink ID:', err);
             });
         }
 
         setIsPlaying(true);
         playAudioRef.current.currentTime = 0;
         playAudioRef.current.play().catch(err => {
-            console.error('Playback failed:', err);
+            log.error('Playback failed:', err);
             setIsPlaying(false);
         });
     };

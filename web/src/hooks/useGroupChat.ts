@@ -7,6 +7,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
 import { ChatError, openGroupChat, type DecryptedChatMessage, type GroupChatKeys, type StoredChatMessage } from '@/lib/e2ee/group-chat';
+import { logger } from '@/lib/log';
+
+const log = logger('group-chat');
 
 const PAGE = 50;
 
@@ -73,7 +76,7 @@ export function useGroupChat(groupId: string | null, userId: string | undefined)
                 setStatus('ready');
             } catch (err) {
                 if (cancelled) return;
-                console.error('[group-chat] open', err);
+                log.error('open', err);
                 setError((err as Error).message);
                 setStatus('error');
             }
@@ -89,7 +92,7 @@ export function useGroupChat(groupId: string | null, userId: string | undefined)
         // New epoch or new members: fetch keys (also our key for a new epoch).
         const refresh = (d?: { groupId?: string }) => {
             if (d?.groupId && d.groupId !== groupId) return;
-            chatRef.current?.refresh().catch(err => console.warn('[group-chat] refresh', err));
+            chatRef.current?.refresh().catch(err => log.warn('refresh', err));
         };
         const offEpoch = realtime.on('chat:epoch', refresh);
         const offGroups = realtime.on('groups:changed', () => refresh());
@@ -102,7 +105,7 @@ export function useGroupChat(groupId: string | null, userId: string | undefined)
                 const page = await fetchPage(chat);
                 if (!cancelled) merge(page.messages);
             } catch (err) {
-                console.warn('[group-chat] catch up', err);
+                log.warn('catch up', err);
             }
         });
         return () => {
@@ -124,7 +127,7 @@ export function useGroupChat(groupId: string | null, userId: string | undefined)
             merge(page.messages);
             setHasMore(page.hasMore);
         } catch (err) {
-            console.warn('[group-chat] older', err);
+            log.warn('older', err);
         } finally {
             setLoadingOlder(false);
         }
@@ -140,7 +143,7 @@ export function useGroupChat(groupId: string | null, userId: string | undefined)
                 merge([{ ...(await chat.decrypt(stored)), history: false }]);
                 return null;
             } catch (err) {
-                console.error('[group-chat] send', err);
+                log.error('send', err);
                 return (err as Error).message;
             }
         },

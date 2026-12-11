@@ -1,6 +1,7 @@
 import React from 'react';
 import { useRouter } from '@/lib/router';
 import { AlertCircle } from '@/lib/icons';
+import { Button } from '@/components/ui/Button';
 
 const MESSAGES: Record<string, { title: string; text: string }> = {
     connection: { title: 'Connection Failed', text: 'Could not connect to the room. Please check your connection and try again.' },
@@ -23,8 +24,8 @@ export function ConnectionError({ onRetry, reason = 'connection' }: { onRetry: (
                 <h2 className="text-xl font-semibold text-text-main">{msg.title}</h2>
                 <p className="text-sm text-text-muted">{msg.text}</p>
                 <div className="flex gap-3 w-full mt-2">
-                    <button onClick={() => router.push('/dashboard')} className="flex-1 h-11 rounded-xl border border-line text-sm font-medium hover:bg-surface-2 transition-colors">Dashboard</button>
-                    <button onClick={onRetry} className="flex-1 h-11 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-hover transition-colors">Retry</button>
+                    <Button variant="secondary" size="md" className="flex-1" onClick={() => router.push('/dashboard')}>Dashboard</Button>
+                    <Button size="md" className="flex-1" onClick={onRetry}>Retry</Button>
                 </div>
             </div>
         </div>

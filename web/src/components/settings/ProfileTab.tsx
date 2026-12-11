@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { PRESET_COLORS, getContrastColor } from '@/lib/colors';
 import { Check, Pencil, Loader2, Palette } from '@/lib/icons';
+import { Button } from '@/components/ui/Button';
 
 export function ProfileTab() {
     const { user, updateProfile } = useAuthStore();
@@ -41,7 +42,8 @@ export function ProfileTab() {
 
     return (
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
-            <form onSubmit={handleProfileUpdate} className="space-y-8">
+            <form onSubmit={handleProfileUpdate} className="space-y-6">
+                <h4 className="text-xs font-bold text-text-muted uppercase tracking-widest px-1">Profile</h4>
                 {profileError && <div className="p-3 bg-danger-soft text-danger rounded-2xl text-xs text-center">{profileError}</div>}
                 {profileSuccess && <div className="p-3 bg-success-soft text-success rounded-2xl text-xs text-center flex items-center justify-center gap-2"><Check className="w-4 h-4" />{profileSuccess}</div>}
 
@@ -69,8 +71,6 @@ export function ProfileTab() {
                             </div>
                         </div>
                     </div>
-
-                    <div className="h-px bg-surface-2" />
 
                     <div className="space-y-4">
                         <label className="block text-xs font-bold text-text-muted uppercase tracking-widest px-1">Profile Color</label>
@@ -119,13 +119,9 @@ export function ProfileTab() {
                     </div>
                 </div>
 
-                <button
-                    type="submit"
-                    disabled={profileLoading}
-                    className="w-full h-12 rounded-2xl bg-primary text-white text-sm font-bold shadow-lg shadow-primary/20 hover:bg-primary-hover active:scale-[0.98] transition-all disabled:opacity-60 flex items-center justify-center gap-2"
-                >
-                    {profileLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Save Profile Changes'}
-                </button>
+                <Button type="submit" size="md" className="w-full" disabled={profileLoading}>
+                    {profileLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : 'Save Profile'}
+                </Button>
             </form>
         </div>
     );

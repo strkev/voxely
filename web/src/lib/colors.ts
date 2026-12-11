@@ -1,3 +1,7 @@
+/** Avatar colour of a user who never picked one: the brand red. */
+export const DEFAULT_AVATAR_COLOR = '#EB5D63';
+
+/** Avatar colours users can pick (stored per account, so not theme tokens). */
 export const PRESET_COLORS = [
     '#FF5A5F', // Coral red (existing avatars use it)
     '#00A699', // Teal

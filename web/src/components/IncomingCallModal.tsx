@@ -5,6 +5,7 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { motion, AnimatePresence } from '@/lib/motion';
 import { Phone, PhoneOff } from '@/lib/icons';
 import { playSound } from '@/lib/sounds';
+import { Modal } from '@/components/ui/Modal';
 
 export const IncomingCallModal: React.FC = () => {
     const { soundVolume, soundsEnabled } = useSettingsStore();
@@ -50,7 +51,13 @@ export const IncomingCallModal: React.FC = () => {
     if (!incomingCall && !showOutgoing) return null;
 
     return (
-        <div className="fixed inset-0 z-(--z-call) flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+        // Not dismissable: a call is answered, declined or cancelled with its buttons.
+        <Modal
+            layer="call"
+            label={incomingCall ? 'Incoming call' : 'Outgoing call'}
+            backdropClassName="bg-black/60"
+            className="modal-panel--bare items-center max-w-md"
+        >
             <AnimatePresence mode="wait">
                 {incomingCall && (
                     <motion.div
@@ -167,6 +174,6 @@ export const IncomingCallModal: React.FC = () => {
                     </motion.div>
                 )}
             </AnimatePresence>
-        </div>
+        </Modal>
     );
 };
