@@ -1,15 +1,18 @@
 /**
  * Utility functions for file transfer logic.
- * Includes security checks, crypto helpers, and binary protocol building.
+ * Security checks and hashing helpers (the transport is LiveKit byte streams).
  */
 
 // ── Constants ────────────────────────────────────────────────────────────────
 export const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
-export const CHUNK_SIZE = 60 * 1024; // 60 KB per chunk (safe for WebRTC)
 export const MAX_INCOMING_TRANSFERS = 4; // total concurrent incoming transfers
 export const MAX_INCOMING_PER_SENDER = 2; // concurrent incoming transfers per sender
-export const TRANSFER_TIMEOUT_MS = 60_000; // 60 seconds timeout for stale transfers
+export const TRANSFER_TIMEOUT_MS = 60_000; // abandon a stream after 60 s without data
 export const MAX_MEMORY_FILES = 10; // FIFO limit for active blob URLs
+/** LiveKit byte-stream topic for files (the stream header carries name, size, SHA-256). */
+export const FILE_STREAM_TOPIC = 'voxely-file';
+/** Bytes handed to the stream writer at a time (LiveKit splits further); sets the progress steps. */
+export const SEND_SLICE_SIZE = 256 * 1024;
 
 // ── Types ────────────────────────────────────────────────────────────────────
 export type FileTransferStatus = 'sending' | 'receiving' | 'complete' | 'error' | 'evicted';
@@ -25,19 +28,6 @@ export interface FileTransferInfo {
     senderName: string;
     timestamp: string;
     error?: string;
-}
-
-export interface IncomingTransfer {
-    fileName: string;
-    fileSize: number;
-    totalChunks: number;
-    receivedChunks: Map<number, Uint8Array>;
-    receivedBytes: number; // cumulative byte tracking for DoS protection
-    senderId: string;
-    senderName: string;
-    timestamp: string;
-    lastActivity: number; // for timeout detection
-    fileHash: Uint8Array; // SHA-256 hash for integrity verification
 }
 
 // ── Blocked file extensions ──────────────────────────────────────────────────
@@ -83,11 +73,6 @@ export function hasDangerousMagicNumber(data: Uint8Array): string | null {
     return null;
 }
 
-// ── Binary protocol message types ────────────────────────────────────────────
-export const MSG_FILE_START    = 0x01;
-export const MSG_FILE_CHUNK    = 0x02;
-export const MSG_FILE_COMPLETE = 0x03;
-
 // ── Security helpers ─────────────────────────────────────────────────────────
 
 /** Sanitize filename to prevent path traversal, XSS, and filesystem issues */
@@ -123,77 +108,13 @@ export async function computeHash(data: Uint8Array): Promise<Uint8Array> {
     return new Uint8Array(hash);
 }
 
+export function hashToBase64(hash: Uint8Array): string {
+    let bin = '';
+    for (const b of hash) bin += String.fromCharCode(b);
+    return btoa(bin);
+}
+
 // ── UUID helper ──────────────────────────────────────────────────────────────
 export function generateTransferId(): string {
     return crypto.randomUUID();
-}
-
-// ── Encoding helpers ─────────────────────────────────────────────────────────
-
-export function encodeUint32(value: number): Uint8Array {
-    const buf = new ArrayBuffer(4);
-    new DataView(buf).setUint32(0, value, false);
-    return new Uint8Array(buf);
-}
-
-export function decodeUint32(data: Uint8Array, offset: number): number {
-    return new DataView(data.buffer, data.byteOffset + offset, 4).getUint32(0, false);
-}
-
-export function encodeFloat64(value: number): Uint8Array {
-    const buf = new ArrayBuffer(8);
-    new DataView(buf).setFloat64(0, value, false);
-    return new Uint8Array(buf);
-}
-
-export function decodeFloat64(data: Uint8Array, offset: number): number {
-    return new DataView(data.buffer, data.byteOffset + offset, 8).getFloat64(0, false);
-}
-
-// ── Build protocol messages ──────────────────────────────────────────────────
-
-export function buildFileStartMessage(
-    transferId: string,
-    totalChunks: number,
-    fileSize: number,
-    fileName: string,
-    fileHash: Uint8Array,
-): Uint8Array {
-    const encoder = new TextEncoder();
-    const idBytes = encoder.encode(transferId);
-    const nameBytes = encoder.encode(fileName);
-    const msg = new Uint8Array(1 + 36 + 4 + 8 + 32 + nameBytes.length);
-    let offset = 0;
-    msg[offset++] = MSG_FILE_START;
-    msg.set(idBytes, offset); offset += 36;
-    msg.set(encodeUint32(totalChunks), offset); offset += 4;
-    msg.set(encodeFloat64(fileSize), offset); offset += 8;
-    msg.set(fileHash, offset); offset += 32;
-    msg.set(nameBytes, offset);
-    return msg;
-}
-
-export function buildFileChunkMessage(
-    transferId: string,
-    chunkIndex: number,
-    encryptedChunk: Uint8Array,
-): Uint8Array {
-    const encoder = new TextEncoder();
-    const idBytes = encoder.encode(transferId);
-    const msg = new Uint8Array(1 + 36 + 4 + encryptedChunk.length);
-    let offset = 0;
-    msg[offset++] = MSG_FILE_CHUNK;
-    msg.set(idBytes, offset); offset += 36;
-    msg.set(encodeUint32(chunkIndex), offset); offset += 4;
-    msg.set(encryptedChunk, offset);
-    return msg;
-}
-
-export function buildFileCompleteMessage(transferId: string): Uint8Array {
-    const encoder = new TextEncoder();
-    const idBytes = encoder.encode(transferId);
-    const msg = new Uint8Array(1 + 36);
-    msg[0] = MSG_FILE_COMPLETE;
-    msg.set(idBytes, 1);
-    return msg;
 }

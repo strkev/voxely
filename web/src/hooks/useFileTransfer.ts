@@ -1,29 +1,22 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
-import { useDataChannel } from '@/lib/livekit-react';
-import type { ReceivedDataMessage } from '@/lib/livekit-react';
+import { Encryption_Type, type ByteStreamReader } from 'livekit-client';
+import { useRoomContext } from '@/lib/livekit-react';
 
 import {
     MAX_FILE_SIZE,
-    CHUNK_SIZE,
     MAX_INCOMING_TRANSFERS,
     MAX_INCOMING_PER_SENDER,
     TRANSFER_TIMEOUT_MS,
+    MAX_MEMORY_FILES,
+    FILE_STREAM_TOPIC,
+    SEND_SLICE_SIZE,
     type FileTransferInfo,
-    type IncomingTransfer,
     hasDangerousMagicNumber,
-    MSG_FILE_START,
-    MSG_FILE_CHUNK,
-    MSG_FILE_COMPLETE,
     sanitizeFileName,
     isBlockedFileType,
     computeHash,
-    decodeUint32,
-    decodeFloat64,
-    buildFileStartMessage,
-    buildFileChunkMessage,
-    buildFileCompleteMessage,
+    hashToBase64,
     generateTransferId,
-    MAX_MEMORY_FILES
 } from '@/lib/file-utils';
 import { logger } from '@/lib/log';
 
@@ -33,458 +26,246 @@ export interface UseFileTransferOptions {
     onIncomingTransfer?: (transfer: FileTransferInfo) => void;
 }
 
+/** Thrown inside a receive loop to stop storing a stream (it is drained). */
+class Rejected extends Error {}
+
 // ── Hook ─────────────────────────────────────────────────────────────────────
 
+/**
+ * File transfer over LiveKit byte streams (topic FILE_STREAM_TOPIC). LiveKit
+ * splits, orders and reassembles the data; with the room's end-to-end
+ * encryption every packet – header with file name, chunks, trailer – is
+ * AES-GCM encrypted with the room key. Streams that arrive unencrypted are
+ * dropped. On top: size and type limits, a SHA-256 of the whole file (sent
+ * in the stream header) and a magic-number check before a file is offered.
+ */
 export function useFileTransfer(options?: UseFileTransferOptions) {
-    const { onIncomingTransfer } = options ?? {};
+    const room = useRoomContext();
+    const onIncomingRef = useRef(options?.onIncomingTransfer);
+    onIncomingRef.current = options?.onIncomingTransfer;
+
     const [transfers, setTransfers] = useState<Map<string, FileTransferInfo>>(new Map());
-    const incomingRef = useRef<Map<string, IncomingTransfer>>(new Map());
-    const timeoutTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+    const activeIncoming = useRef(new Map<string, string>()); // transferId → sender identity
     const completedQueueRef = useRef<string[]>([]);
+    const createdUrlsRef = useRef<Set<string>>(new Set());
+
+    const setTransfer = useCallback((info: FileTransferInfo) => {
+        setTransfers(prev => new Map(prev).set(info.transferId, info));
+    }, []);
 
     const updateTransfer = useCallback((id: string, update: Partial<FileTransferInfo>) => {
         setTransfers(prev => {
-            const next = new Map(prev);
-            const existing = next.get(id);
-            if (existing) {
-                next.set(id, { ...existing, ...update });
-            }
-            return next;
+            const existing = prev.get(id);
+            if (!existing) return prev;
+            return new Map(prev).set(id, { ...existing, ...update });
         });
     }, []);
 
-    // ── Cleanup a stale transfer ─────────────────────────────────────────────
-    const cleanupTransfer = useCallback((transferId: string, reason: string) => {
-        incomingRef.current.delete(transferId);
-        const timer = timeoutTimersRef.current.get(transferId);
-        if (timer) {
-            clearTimeout(timer);
-            timeoutTimersRef.current.delete(transferId);
-        }
-        updateTransfer(transferId, { status: 'error', error: reason });
-    }, [updateTransfer]);
-
-    // ── Start a timeout for an incoming transfer ─────────────────────────────
-    const startTransferTimeout = useCallback((transferId: string) => {
-        // Clear any existing timer
-        const existing = timeoutTimersRef.current.get(transferId);
-        if (existing) clearTimeout(existing);
-
-        const timer = setTimeout(() => {
-            const transfer = incomingRef.current.get(transferId);
-            if (transfer) {
-                log.warn('Transfer timed out:', transferId);
-                cleanupTransfer(transferId, 'Transfer timed out');
-            }
-        }, TRANSFER_TIMEOUT_MS);
-
-        timeoutTimersRef.current.set(transferId, timer);
-    }, [cleanupTransfer]);
-
-    // ── Reset timeout on activity ────────────────────────────────────────────
-    const resetTransferTimeout = useCallback((transferId: string) => {
-        const transfer = incomingRef.current.get(transferId);
-        if (transfer) {
-            transfer.lastActivity = Date.now();
-        }
-        startTransferTimeout(transferId);
-    }, [startTransferTimeout]);
-
-    // Tracking for cleanup
-    const createdUrlsRef = useRef<Set<string>>(new Set());
-
-    // Helper to add URLs for tracking
-    const trackUrl = useCallback((url: string) => {
-        createdUrlsRef.current.add(url);
-    }, []);
-
-    // ── Eviction Logic ───────────────────────────────────────────────────────
+    // ── Memory: keep at most MAX_MEMORY_FILES blob URLs (FIFO) ──────────────
     const evictOldestTransfer = useCallback(() => {
         if (completedQueueRef.current.length < MAX_MEMORY_FILES) return;
-
         const oldestId = completedQueueRef.current.shift();
         if (!oldestId) return;
-
         setTransfers(prev => {
-            const next = new Map(prev);
-            const existing = next.get(oldestId);
-            if (existing && existing.blobUrl) {
-                try {
-                    URL.revokeObjectURL(existing.blobUrl);
-                    createdUrlsRef.current.delete(existing.blobUrl);
-                } catch (e) {
-                    log.error('Failed to revoke evicted URL:', e);
-                }
-                next.set(oldestId, { ...existing, status: 'evicted', blobUrl: undefined });
+            const existing = prev.get(oldestId);
+            if (!existing?.blobUrl) return prev;
+            try {
+                URL.revokeObjectURL(existing.blobUrl);
+                createdUrlsRef.current.delete(existing.blobUrl);
+            } catch (e) {
+                log.error('Failed to revoke evicted URL:', e);
             }
-            return next;
+            return new Map(prev).set(oldestId, { ...existing, status: 'evicted', blobUrl: undefined });
         });
     }, []);
 
-    // ── Assemble a completed transfer ────────────────────────────
-    const assembleFiles = useCallback((transferId: string, transfer: IncomingTransfer) => {
+    /** Offers a verified file as a download (always as an opaque binary). */
+    const completeWithBlob = useCallback((transferId: string, data: Uint8Array) => {
+        const blobUrl = URL.createObjectURL(new Blob([data as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }));
+        createdUrlsRef.current.add(blobUrl);
+        evictOldestTransfer();
+        completedQueueRef.current.push(transferId);
+        updateTransfer(transferId, { status: 'complete', progress: 100, blobUrl });
+    }, [evictOldestTransfer, updateTransfer]);
 
-        // Reassemble chunks in order
-        const chunks: Uint8Array[] = [];
-        for (let i = 0; i < transfer.totalChunks; i++) {
-            const chunk = transfer.receivedChunks.get(i);
-            if (!chunk) {
-                log.error('Missing chunk', i);
-                updateTransfer(transferId, {
-                    status: 'error',
-                    error: `Missing chunk ${i}`,
-                });
-                incomingRef.current.delete(transferId);
-                return;
-            }
-            chunks.push(chunk);
-        }
+    // ── Receive ──────────────────────────────────────────────────────────────
+    useEffect(() => {
+        const receive = async (reader: ByteStreamReader, { identity }: { identity: string }) => {
+            const info = reader.info;
+            const transferId = info.id;
+            const participant = room.getParticipantByIdentity(identity);
+            const senderName = participant?.name || identity;
+            const fileName = sanitizeFileName(info.name ?? '');
+            const fileSize = info.size ?? 0;
+            const expectedHash = info.attributes?.sha256 ?? '';
+            const base: FileTransferInfo = {
+                transferId, fileName, fileSize, progress: 0, status: 'receiving',
+                senderId: identity, senderName, timestamp: new Date().toISOString(),
+            };
 
-        // Concatenate all chunks
-        const totalLength = chunks.reduce((sum: number, c: Uint8Array) => sum + c.length, 0);
-        const plainData = new Uint8Array(totalLength);
-        let offset = 0;
-        for (const chunk of chunks) {
-            plainData.set(chunk, offset);
-            offset += chunk.length;
-        }
+            // Idle timeout: a stalled stream is abandoned.
+            const abort = new AbortController();
+            let idle: ReturnType<typeof setTimeout> | undefined;
+            const touch = () => {
+                clearTimeout(idle);
+                idle = setTimeout(() => abort.abort(new Error('Transfer timed out')), TRANSFER_TIMEOUT_MS);
+            };
 
-        // ── Security: verify file integrity via SHA-256 ──
-        computeHash(plainData).then((receivedHash) => {
-            const hashMatch = transfer.fileHash.length === receivedHash.length &&
-                transfer.fileHash.every((b: number, i: number) => b === receivedHash[i]);
-
-            if (!hashMatch) {
-                log.error('Integrity check failed — file hash mismatch');
-                updateTransfer(transferId, {
-                    status: 'error',
-                    error: 'Integrity check failed',
-                });
-                incomingRef.current.delete(transferId);
-                return;
-            }
-
-            // ── Security: Magic Number validation ──
-            const dangerousType = hasDangerousMagicNumber(plainData);
-            if (dangerousType) {
-                log.error('Magic Number check failed — detected:', dangerousType);
-                updateTransfer(transferId, {
-                    status: 'error',
-                    error: `Blocked: detected ${dangerousType}`,
-                });
-                incomingRef.current.delete(transferId);
-                return;
-            }
-
-            // Force safe MIME type to prevent browser from executing content
-            const blob = new Blob([plainData.buffer as ArrayBuffer], {
-                type: 'application/octet-stream',
-            });
-            const blobUrl = URL.createObjectURL(blob);
-            trackUrl(blobUrl);
-
-            // Manage memory (FIFO)
-            evictOldestTransfer();
-            completedQueueRef.current.push(transferId);
-
-            updateTransfer(transferId, {
-                status: 'complete',
-                progress: 100,
-                blobUrl,
-            });
-            incomingRef.current.delete(transferId);
-        }).catch(err => {
-            log.error('Finalization failed:', err);
-            updateTransfer(transferId, {
-                status: 'error',
-                error: 'File finalization failed',
-            });
-            incomingRef.current.delete(transferId);
-        });
-    }, [updateTransfer, trackUrl, evictOldestTransfer]);
-
-    // ── Handle incoming data channel messages ────────────────────────────────
-    const handleMessage = useCallback((msg: ReceivedDataMessage) => {
-        const data = msg.payload;
-        if (data.length < 1) return;
-
-        const msgType = data[0];
-        const decoder = new TextDecoder();
-        const transferId = decoder.decode(data.slice(1, 37));
-
-        switch (msgType) {
-            case MSG_FILE_START: {
-                // ── Rate limiting: check concurrent transfer limits ──────
-                const currentCount = incomingRef.current.size;
-                if (currentCount >= MAX_INCOMING_TRANSFERS) {
-                    log.warn('Too many concurrent incoming transfers, rejecting:', transferId);
-                    return;
-                }
-
-                const senderId = msg.from?.identity ?? 'unknown';
-                let senderCount = 0;
-                for (const t of incomingRef.current.values()) {
-                    if (t.senderId === senderId) senderCount++;
-                }
-                if (senderCount >= MAX_INCOMING_PER_SENDER) {
-                    log.warn('Too many concurrent transfers from sender:', senderId);
-                    return;
-                }
-
-                // New layout: type(1) + id(36) + chunks(4) + size(8) + hash(32) + name(var)
-                const totalChunks = decodeUint32(data, 37);
-                const fileSize = decodeFloat64(data, 41);
-                const fileHash = data.slice(49, 81);
-                const rawFileName = decoder.decode(data.slice(81));
-
-                // ── Security: sanitize filename ──────────────────────────
-                const fileName = sanitizeFileName(rawFileName);
-
-                // ── Security: block dangerous file types ─────────────────
-                if (isBlockedFileType(fileName)) {
-                    log.warn('Blocked dangerous file type:', fileName);
-                    const senderName = msg.from?.name ?? 'Unknown';
-                    setTransfers(prev => {
-                        const next = new Map(prev);
-                        next.set(transferId, {
-                            transferId,
-                            fileName,
-                            fileSize,
-                            progress: 0,
-                            status: 'error',
-                            senderId,
-                            senderName,
-                            timestamp: new Date().toISOString(),
-                            error: 'Blocked: dangerous file type',
-                        });
-                        return next;
-                    });
-                    return;
-                }
-
-                // ── Security: validate file size ─────────────────────────
-                if (fileSize > MAX_FILE_SIZE || fileSize <= 0) {
-                    log.warn('Invalid file size:', fileSize);
-                    return;
-                }
-
-                const senderName = msg.from?.name ?? 'Unknown';
-                const timestamp = new Date().toISOString();
-
-                incomingRef.current.set(transferId, {
-                    fileName,
-                    fileSize,
-                    totalChunks,
-                    receivedChunks: new Map(),
-                    receivedBytes: 0,
-                    senderId,
-                    senderName,
-                    timestamp,
-                    lastActivity: Date.now(),
-                    fileHash,
-                });
-
-                const transferInfo: FileTransferInfo = {
-                    transferId,
-                    fileName,
-                    fileSize,
-                    progress: 0,
-                    status: 'receiving',
-                    senderId,
-                    senderName,
-                    timestamp,
-                };
-
-                // Start timeout for this transfer
-                startTransferTimeout(transferId);
-
-                setTransfers(prev => {
-                    const next = new Map(prev);
-                    next.set(transferId, transferInfo);
-                    return next;
-                });
-
-                if (onIncomingTransfer) {
-                    onIncomingTransfer(transferInfo);
-                }
-                break;
+            // Checks before accepting anything.
+            let reject: string | null = null;
+            let visible = true; // show the rejection in the chat?
+            const fromSender = [...activeIncoming.current.values()].filter(s => s === identity).length;
+            if (info.encryptionType !== Encryption_Type.GCM) {
+                reject = 'Blocked: not end-to-end encrypted';
+                log.warn('unencrypted file stream rejected from', identity);
+            } else if (!participant) {
+                reject = 'Unknown sender';
+                visible = false;
+            } else if (activeIncoming.current.size >= MAX_INCOMING_TRANSFERS || fromSender >= MAX_INCOMING_PER_SENDER) {
+                log.warn('too many concurrent transfers, rejecting', transferId);
+                visible = false;
+                reject = 'Too many transfers';
+            } else if (isBlockedFileType(fileName)) {
+                reject = 'Blocked: dangerous file type';
+            } else if (!(fileSize > 0 && fileSize <= MAX_FILE_SIZE)) {
+                reject = 'Invalid file size';
+                visible = fileSize > MAX_FILE_SIZE;
+            } else if (!/^[A-Za-z0-9+/]{43}=$/.test(expectedHash)) {
+                reject = 'Missing integrity check';
             }
 
-            case MSG_FILE_CHUNK: {
-                const chunkIndex = decodeUint32(data, 37);
-                const chunkData = data.slice(41);
-                const transfer = incomingRef.current.get(transferId);
-
-                if (!transfer) {
-                    log.warn('Received chunk for unknown transfer:', transferId);
-                    return;
-                }
-
-                // ── Security: validate chunk index ───────────────────────
-                if (chunkIndex >= transfer.totalChunks || chunkIndex < 0) {
-                    log.warn('Invalid chunk index:', chunkIndex);
-                    return;
-                }
-
-                // ── Security: chunk replay protection ────────────────────
-                if (transfer.receivedChunks.has(chunkIndex)) {
-                    return;
-                }
-
-                // ── Security: cumulative byte limit ──
-                const maxBytes = transfer.fileSize * 1.05; // 5% overhead tolerance
-                if (transfer.receivedBytes + chunkData.length > maxBytes) {
-                    log.warn('Cumulative byte limit exceeded, terminating:', transferId);
-                    cleanupTransfer(transferId, 'Data size limit exceeded');
-                    return;
-                }
-
-                transfer.receivedChunks.set(chunkIndex, chunkData);
-                transfer.receivedBytes += chunkData.length;
-                const progress = Math.round(
-                    (transfer.receivedChunks.size / transfer.totalChunks) * 100,
-                );
-                updateTransfer(transferId, { progress });
-
-                // Reset timeout on activity
-                resetTransferTimeout(transferId);
-                break;
+            const chunks: Uint8Array[] = [];
+            let received = 0;
+            let storing = reject === null;
+            if (reject === null) {
+                activeIncoming.current.set(transferId, identity);
+                setTransfer(base);
+                onIncomingRef.current?.(base);
+            } else if (visible) {
+                setTransfer({ ...base, status: 'error', error: reject });
             }
 
-            case MSG_FILE_COMPLETE: {
-                const transfer = incomingRef.current.get(transferId);
-                if (!transfer) return;
-
-                // Clear timeout timer
-                const timer = timeoutTimersRef.current.get(transferId);
-                if (timer) {
-                    clearTimeout(timer);
-                    timeoutTimersRef.current.delete(transferId);
+            try {
+                touch();
+                // Always read to the end: an unread stream would keep its data buffered.
+                for await (const chunk of reader.withAbortSignal(abort.signal)) {
+                    touch();
+                    if (!storing) continue;
+                    received += chunk.byteLength;
+                    if (received > fileSize) {
+                        storing = false;
+                        chunks.length = 0;
+                        throw new Rejected('Data size limit exceeded');
+                    }
+                    chunks.push(chunk);
+                    updateTransfer(transferId, { progress: Math.min(99, Math.floor((received / fileSize) * 100)) });
                 }
+                if (reject !== null) return;
+                if (received !== fileSize) throw new Rejected('Transfer incomplete');
 
-                assembleFiles(transferId, transfer);
-                break;
+                const data = new Uint8Array(received);
+                let offset = 0;
+                for (const c of chunks) {
+                    data.set(c, offset);
+                    offset += c.byteLength;
+                }
+                chunks.length = 0;
+                if (hashToBase64(await computeHash(data)) !== expectedHash) {
+                    log.error('Integrity check failed — file hash mismatch');
+                    throw new Rejected('Integrity check failed');
+                }
+                const dangerousType = hasDangerousMagicNumber(data);
+                if (dangerousType) {
+                    log.error('Magic Number check failed — detected:', dangerousType);
+                    throw new Rejected(`Blocked: detected ${dangerousType}`);
+                }
+                completeWithBlob(transferId, data);
+            } catch (err) {
+                chunks.length = 0;
+                if (reject === null) {
+                    const message = err instanceof Rejected || abort.signal.aborted
+                        ? (err as Error).message
+                        : 'Transfer failed';
+                    if (!(err instanceof Rejected)) log.warn('receive failed', transferId, err);
+                    updateTransfer(transferId, { status: 'error', error: message });
+                }
+                // Keep draining a stream we stopped storing, so LiveKit does not buffer it.
+                if (err instanceof Rejected && !abort.signal.aborted) {
+                    try {
+                        for await (const _ of reader.withAbortSignal(abort.signal)) touch();
+                    } catch {
+                        /* stream ended or timed out */
+                    }
+                }
+            } finally {
+                clearTimeout(idle);
+                activeIncoming.current.delete(transferId);
             }
-        }
-    }, [updateTransfer, startTransferTimeout, resetTransferTimeout, cleanupTransfer, assembleFiles, onIncomingTransfer]);
+        };
 
-    const { send } = useDataChannel('file-transfer', handleMessage);
+        const handler = (reader: ByteStreamReader, from: { identity: string }) => void receive(reader, from);
+        room.registerByteStreamHandler(FILE_STREAM_TOPIC, handler);
+        return () => room.unregisterByteStreamHandler(FILE_STREAM_TOPIC);
+    }, [room, setTransfer, updateTransfer, completeWithBlob]);
 
-    // Cleanup URLs + timeout timers on unmount
+    // Revoke blob URLs on unmount.
     useEffect(() => {
         const urls = createdUrlsRef.current;
-        const timers = timeoutTimersRef.current;
         return () => {
             urls.forEach(url => {
                 try {
-                URL.revokeObjectURL(url);
+                    URL.revokeObjectURL(url);
                 } catch (e) {
-                log.error('Failed to revoke URL:', e);
+                    log.error('Failed to revoke URL:', e);
                 }
             });
             urls.clear();
-
-            // Clear all timeout timers
-            timers.forEach(timer => clearTimeout(timer));
-            timers.clear();
         };
     }, []);
 
-    // ── Send a file ──────────────────────────────────────────────────────────
+    // ── Send ─────────────────────────────────────────────────────────────────
     const sendFile = useCallback(
         async (file: File, senderName: string, senderId: string) => {
             if (file.size > MAX_FILE_SIZE) {
                 throw new Error(`File too large. Maximum is ${MAX_FILE_SIZE / (1024 * 1024)} MB.`);
             }
-
-            // ── Security: block dangerous file types on send side too ────
             if (isBlockedFileType(file.name)) {
                 throw new Error('This file type is not allowed for security reasons.');
             }
-
-            const transferId = generateTransferId();
-
-            // Read file as ArrayBuffer
-            const arrayBuffer = await file.arrayBuffer();
-            const fileData = new Uint8Array(arrayBuffer);
-
-            // ── Security: Magic Number check before sending ──
+            // Data streams are only encrypted with E2EE set up (useSecureRoom
+            // enables it before connecting); never send a file in the clear.
+            if (!room.hasE2EESetup) {
+                throw new Error('End-to-end encryption is not ready');
+            }
+            const fileData = new Uint8Array(await file.arrayBuffer());
             const dangerousType = hasDangerousMagicNumber(fileData);
             if (dangerousType) {
                 throw new Error(`Blocked: file detected as ${dangerousType}`);
             }
-
-            // Compute SHA-256 hash for integrity verification
-            const fileHash = await computeHash(fileData);
-
-            // Split into chunks
-            const totalChunks = Math.ceil(fileData.length / CHUNK_SIZE);
-
-            // Sanitize filename for transmission
+            const sha256 = hashToBase64(await computeHash(fileData));
             const safeFileName = sanitizeFileName(file.name);
-
-            // Register in local state
-            const timestamp = new Date().toISOString();
-            setTransfers(prev => {
-                const next = new Map(prev);
-                next.set(transferId, {
-                    transferId,
-                    fileName: safeFileName,
-                    fileSize: file.size,
-                    progress: 0,
-                    status: 'sending',
-                    senderId,
-                    senderName,
-                    timestamp,
-                });
-                return next;
+            const transferId = generateTransferId();
+            setTransfer({
+                transferId, fileName: safeFileName, fileSize: file.size, progress: 0, status: 'sending',
+                senderId, senderName, timestamp: new Date().toISOString(),
             });
 
             try {
-                // 1. Send start message
-                const startMsg = buildFileStartMessage(
-                    transferId, totalChunks, file.size, safeFileName, fileHash,
-                );
-                await send(startMsg, { reliable: true });
-
-                // 2. Send chunks with small delay to not overwhelm
-                for (let i = 0; i < totalChunks; i++) {
-                    const start = i * CHUNK_SIZE;
-                    const end = Math.min(start + CHUNK_SIZE, fileData.length);
-                    const chunk = fileData.slice(start, end);
-
-                    const chunkMsg = buildFileChunkMessage(transferId, i, chunk);
-                    await send(chunkMsg, { reliable: true });
-
-                    const progress = Math.round(((i + 1) / totalChunks) * 100);
-                    updateTransfer(transferId, { progress });
-
-                    // Small yield to prevent blocking
-                    if (i % 10 === 0) {
-                        await new Promise(r => setTimeout(r, 5));
-                    }
+                const writer = await room.localParticipant.streamBytes({
+                    streamId: transferId,
+                    topic: FILE_STREAM_TOPIC,
+                    name: safeFileName,
+                    mimeType: 'application/octet-stream',
+                    totalSize: fileData.byteLength,
+                    attributes: { sha256 },
+                });
+                for (let offset = 0; offset < fileData.byteLength; offset += SEND_SLICE_SIZE) {
+                    await writer.write(fileData.subarray(offset, offset + SEND_SLICE_SIZE));
+                    const sent = Math.min(offset + SEND_SLICE_SIZE, fileData.byteLength);
+                    updateTransfer(transferId, { progress: Math.min(99, Math.floor((sent / fileData.byteLength) * 100)) });
                 }
-
-                // 4. Send complete message
-                const completeMsg = buildFileCompleteMessage(transferId);
-                await send(completeMsg, { reliable: true });
-
-                // Also create a local blob URL for the sender (safe MIME type)
-                const localBlob = new Blob([fileData.buffer as ArrayBuffer], {
-                    type: 'application/octet-stream',
-                });
-                const localBlobUrl = URL.createObjectURL(localBlob);
-                trackUrl(localBlobUrl);
-
-                // Manage memory (FIFO)
-                evictOldestTransfer();
-                completedQueueRef.current.push(transferId);
-
-                updateTransfer(transferId, {
-                    status: 'complete',
-                    progress: 100,
-                    blobUrl: localBlobUrl,
-                });
+                await writer.close();
+                completeWithBlob(transferId, fileData);
             } catch (err) {
                 log.error('Send failed:', err);
                 updateTransfer(transferId, {
@@ -493,7 +274,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 });
             }
         },
-        [send, updateTransfer, trackUrl, evictOldestTransfer],
+        [room, setTransfer, updateTransfer, completeWithBlob],
     );
 
     return {

@@ -19,6 +19,8 @@ export interface SecureRoomState {
     roomName: string;
     error: RoomError | null;
     retry: () => void;
+    /** Rejoins the room over the realtime hub: a new key exchange, media stays connected. */
+    rejoin: () => void;
 }
 
 /** Versioned path of the vendored LiveKit E2EE worker (set by web/build.sh). */
@@ -44,6 +46,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
     const [room, setRoom] = useState<Room | undefined>(undefined);
     const build = useRef(buildRoom);
     build.current = buildRoom;
+    const joinRef = useRef<(() => void) | null>(null);
 
     useEffect(() => {
         if (!enabled) return;
@@ -103,6 +106,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
             });
             const join = () => realtime.emit('room:join', { roomId, publicKey: identity.publicKeyB64 });
             on('reconnect', join);
+            joinRef.current = join;
             join();
 
             await km.whenReady();
@@ -125,6 +129,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
 
         return () => {
             cancelled = true;
+            joinRef.current = null;
             offs.forEach(off => off());
             realtime.emit('room:leave', {});
             km?.dispose();
@@ -137,5 +142,6 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
     }, [roomId, enabled, attempt]);
 
     const retry = useMemo(() => () => setAttempt(a => a + 1), []);
-    return { room, keyManager, livekitToken, serverUrl, roomName, error, retry };
+    const rejoin = useMemo(() => () => joinRef.current?.(), []);
+    return { room, keyManager, livekitToken, serverUrl, roomName, error, retry, rejoin };
 }

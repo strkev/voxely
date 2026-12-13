@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/strkev/voxely/internal/livekit"
 	"github.com/strkev/voxely/internal/store"
 	"github.com/strkev/voxely/internal/validate"
 )
@@ -345,7 +344,7 @@ func (s *Server) handleGroupLayout(w http.ResponseWriter, r *http.Request, u sto
 // from the LiveKit room. The end-to-end key is rotated by the remaining
 // members anyway; this also stops the encrypted media from reaching them.
 func (s *Server) endMediaSession(roomID, identity string) {
-	rs := livekit.RoomService{BaseURL: s.cfg.LiveKitInternalURL, APIKey: s.cfg.LiveKitAPIKey, APISecret: s.cfg.LiveKitAPISecret}
+	rs := s.roomService()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()

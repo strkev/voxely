@@ -120,6 +120,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/rooms", s.requireAuth(s.handleCreateRoom))
 	mux.Handle("GET /api/rooms/{id}", s.requireAuth(s.handleGetRoom))
 	mux.Handle("POST /api/livekit/token", s.requireAuth(s.handleLiveKitToken))
+	mux.HandleFunc("POST "+WebhookPath, s.handleLiveKitWebhook)
 
 	// Groups (named rooms with fixed members)
 	mux.Handle("GET /api/groups", s.requireAuth(s.handleGroups))
@@ -241,12 +242,14 @@ func (s *Server) clientIP(r *http.Request) string {
 	return host
 }
 
-// HealthHandler serves only /healthz (for the loopback listener in production,
-// which must not expose the application over plain HTTP).
+// HealthHandler serves only /healthz and the LiveKit webhook (for the
+// loopback listener in production, which must not expose the application
+// over plain HTTP).
 func (s *Server) HealthHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.handleHealth)
-	return mux
+	mux.HandleFunc("POST "+WebhookPath, s.handleLiveKitWebhook)
+	return recoverer(mux)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

@@ -28,6 +28,7 @@ import (
 	"github.com/strkev/voxely/internal/admin"
 	"github.com/strkev/voxely/internal/config"
 	"github.com/strkev/voxely/internal/db"
+	"github.com/strkev/voxely/internal/livekit"
 	"github.com/strkev/voxely/internal/metrics"
 	"github.com/strkev/voxely/internal/push"
 	"github.com/strkev/voxely/internal/realtime"
@@ -155,6 +156,9 @@ func serve(ctx context.Context) error {
 		}
 	}
 	hub := realtime.NewHub(st, originHosts)
+	// With LiveKit webhooks enabled, media sessions without room membership
+	// are ended (see internal/realtime/media.go).
+	hub.SetMediaControl(livekit.RoomService{BaseURL: cfg.LiveKitInternalURL, APIKey: cfg.LiveKitAPIKey, APISecret: cfg.LiveKitAPISecret})
 	go hub.RunJanitor(ctx)
 
 	srv := server.New(cfg, st, hub, webFS)

@@ -60,6 +60,11 @@ type Hub struct {
 	friendGen    uint64                 // bumped on every invalidation (see friendIDs)
 	pendingCalls map[string]pendingCall // "caller|callee" → ringing call
 
+	// Media sessions reported by LiveKit webhooks: room → identity → sid.
+	media      map[string]map[string]string
+	mediaCtl   MediaControl  // nil = never end media sessions
+	mediaGrace time.Duration // see defaultMediaGrace
+
 	notifier    Notifier // Web Push; nil when disabled
 	originHosts []string
 
@@ -95,6 +100,8 @@ func NewHub(st *store.Store, originHosts []string) *Hub {
 		rooms:        make(map[string]*liveRoom),
 		friendCache:  make(map[string][]string),
 		pendingCalls: make(map[string]pendingCall),
+		media:        make(map[string]map[string]string),
+		mediaGrace:   defaultMediaGrace,
 		originHosts:  originHosts,
 		groupPushAt:  make(map[string]time.Time),
 		chatPushAt:   make(map[string]time.Time),
@@ -329,6 +336,10 @@ func (h *Hub) CloseUser(userID string, keepSession []byte) {
 func (h *Hub) UserInRoom(userID, roomID string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	return h.userInRoomLocked(userID, roomID)
+}
+
+func (h *Hub) userInRoomLocked(userID, roomID string) bool {
 	lr := h.rooms[roomID]
 	if lr == nil {
 		return false
@@ -547,6 +558,7 @@ type Snapshot struct {
 	InRooms      int `json:"inRooms"`
 	RingingCalls int `json:"ringingCalls"`
 	ActiveToday  int `json:"activeToday"`
+	InMedia      int `json:"inMedia"` // connected to LiveKit (needs webhooks)
 
 	Day    string          `json:"-"`
 	Online map[string]bool `json:"-"`
@@ -576,6 +588,9 @@ func (h *Hub) Snapshot() Snapshot {
 		}
 	}
 	s.InRooms = len(inRoom)
+	for _, ps := range h.media {
+		s.InMedia += len(ps)
+	}
 	if h.activeDay == s.Day {
 		s.ActiveToday = len(h.activeUsers)
 	}
