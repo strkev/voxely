@@ -200,11 +200,57 @@ export function ChatSidebar({
     const atBottomRef = useRef(isAtBottom);
     atBottomRef.current = isAtBottom;
     const lastKey = `${messages.length}:${messages[messages.length - 1]?.id ?? ''}:${typingUsers.length}`;
+    // Something just sent here always comes into view, wherever the chat was.
+    const lastOwn = messages[messages.length - 1]?.userId === currentUserId;
+    // The new message may still grow while the scroll runs (a card renders,
+    // its responses load): follow the end for a moment, until the user scrolls.
     useEffect(() => {
-        if (isOpen && atBottomRef.current && !jumping.current) {
-            bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-        }
-    }, [lastKey, isOpen]);
+        const el = messagesContainerRef.current;
+        if (!el || !isOpen || jumping.current) return;
+        if (!atBottomRef.current && !lastOwn) return;
+        let target = -1;
+        let raf = 0;
+        const until = performance.now() + 2000;
+        const stop = () => cancelAnimationFrame(raf);
+        const follow = () => {
+            const end = el.scrollHeight - el.clientHeight;
+            if (end !== target) {
+                target = end;
+                el.scrollTo({ top: end, behavior: 'smooth' });
+            }
+            if (performance.now() < until) raf = requestAnimationFrame(follow);
+        };
+        follow();
+        el.addEventListener('wheel', stop, { passive: true });
+        el.addEventListener('touchstart', stop, { passive: true });
+        return () => {
+            stop();
+            el.removeEventListener('wheel', stop);
+            el.removeEventListener('touchstart', stop);
+        };
+    }, [lastKey, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Wheel and touch stay in the panel: the page behind (the dashboard)
+    // must not scroll when the chat is too short to scroll or at its end.
+    useEffect(() => {
+        const panel = panelRef.current;
+        if (!panel || !isOpen) return;
+        const onWheel = (e: WheelEvent) => {
+            let node = e.target as HTMLElement | null;
+            while (node && node !== panel) {
+                const { overflowY } = getComputedStyle(node);
+                if ((overflowY === 'auto' || overflowY === 'scroll') && node.scrollHeight > node.clientHeight + 1) {
+                    const up = e.deltaY < 0;
+                    const canScroll = up ? node.scrollTop > 0 : node.scrollTop + node.clientHeight < node.scrollHeight - 1;
+                    if (canScroll) return; // this element scrolls: fine
+                }
+                node = node.parentElement;
+            }
+            e.preventDefault();
+        };
+        panel.addEventListener('wheel', onWheel, { passive: false });
+        return () => panel.removeEventListener('wheel', onWheel);
+    }, [isOpen, mounted]);
 
     // Mark as read when panel opens
     useEffect(() => {
@@ -388,7 +434,7 @@ export function ChatSidebar({
                         ref={panelRef}
                         className={`
                             fixed top-(--header-height) right-0 bottom-0 z-(--z-panel)
-                            flex flex-col
+                            flex flex-col overscroll-contain
                             bg-background border-l border-line-subtle
                             ${isOpen ? 'flex' : 'hidden'}
                         `}
@@ -475,7 +521,8 @@ export function ChatSidebar({
                         <div
                             ref={messagesContainerRef}
                             onScroll={handleScroll}
-                            className="flex-1 overflow-y-auto px-3 py-4 space-y-3 scroll-smooth relative"
+                            data-chat-scroll
+                            className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 space-y-3 scroll-smooth relative"
                         >
                             {!connected && unavailableText ? (
                                 <div className="h-full flex flex-col items-center justify-center text-center text-text-muted px-4">
