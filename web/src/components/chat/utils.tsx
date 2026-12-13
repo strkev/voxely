@@ -1,7 +1,7 @@
 import React from 'react';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
 import type { DecryptedChatMessage } from '@/lib/e2ee/group-chat';
-import { CARD_LABEL, cleanChoice, type CardResponses, type ChatCard, type ChatPoll } from '@/lib/chat-message';
+import { CARD_LABEL, cleanChoice, mentionSpans, type CardResponses, type ChatCard, type ChatMention, type ChatPoll } from '@/lib/chat-message';
 
 /** A poll with its votes counted, as the poll card shows it. */
 export interface PollView {
@@ -66,6 +66,7 @@ export function fromGroupMessage(m: DecryptedChatMessage & { history?: boolean }
             ? pollView(m.poll, cards?.responses[m.id], cards?.myId ?? '', cards?.nameOf ?? (() => 'Someone'))
             : undefined,
         card: m.card && !m.deleted && !undecryptable ? { card: m.card, responses: cards?.responses[m.id] ?? {} } : undefined,
+        mentions: m.deleted || undecryptable ? undefined : m.mentions,
     };
 }
 
@@ -93,6 +94,62 @@ export function parseLinks(text: string): React.ReactNode[] {
         }
         return part;
     });
+}
+
+/**
+ * Message text with links, "@Name" mentions (bold; the reader's own name
+ * marked) and the current search term highlighted.
+ */
+export function renderText(
+    text: string,
+    opts: { mentions?: ChatMention[]; myId?: string; own?: boolean; query?: string },
+): React.ReactNode[] {
+    const { mentions, myId, own, query } = opts;
+    const names = mentions?.map(m => m.name) ?? [];
+    const mine = new Set(mentions?.filter(m => m.id === myId).map(m => m.name.toLowerCase()));
+    const q = query?.trim().toLowerCase() ?? '';
+    const out: React.ReactNode[] = [];
+    let key = 0;
+    // Search hits inside a plain piece of text.
+    const marked = (piece: string): React.ReactNode[] => {
+        if (!q) return [piece];
+        const parts: React.ReactNode[] = [];
+        const lower = piece.toLowerCase();
+        let at = 0;
+        for (let i = lower.indexOf(q); i !== -1; i = lower.indexOf(q, i + q.length)) {
+            if (i > at) parts.push(piece.slice(at, i));
+            parts.push(<mark key={`q${key++}`} className="rounded-sm bg-warning/70 text-inherit px-0.5 -mx-0.5">{piece.slice(i, i + q.length)}</mark>);
+            at = i + q.length;
+        }
+        if (at < piece.length) parts.push(piece.slice(at));
+        return parts;
+    };
+    for (const part of text.split(URL_RE)) {
+        if (!part) continue;
+        if (URL_RE.test(part)) {
+            URL_RE.lastIndex = 0;
+            out.push(
+                <a key={`l${key++}`} href={part} target="_blank" rel="noopener noreferrer"
+                    className="underline underline-offset-2 hover:opacity-80 break-all" onClick={e => e.stopPropagation()}>
+                    {marked(part)}
+                </a>,
+            );
+            continue;
+        }
+        let at = 0;
+        for (const span of mentionSpans(part, names)) {
+            if (span.start > at) out.push(...marked(part.slice(at, span.start)));
+            const me = mine.has(span.name.toLowerCase());
+            out.push(
+                <span key={`m${key++}`} className={`font-semibold ${me ? (own ? 'bg-white/25' : 'bg-primary/20 text-primary') + ' rounded px-0.5 -mx-0.5' : own ? '' : 'text-primary'}`}>
+                    {marked(part.slice(span.start, span.end))}
+                </span>,
+            );
+            at = span.end;
+        }
+        if (at < part.length) out.push(...marked(part.slice(at)));
+    }
+    return out;
 }
 
 // ── Timestamp formatter ───────────────────────────────────────────────────────

@@ -18,6 +18,7 @@ import LoginPage from '@/pages/login';
 import RegisterPage from '@/pages/register';
 import { logger } from '@/lib/log';
 import { installErrorReporting } from '@/lib/error-report';
+import { hideSplash } from '@/lib/splash';
 import { CallHost, ROOM_RE } from '@/components/call/CallHost';
 
 const log = logger('app');
@@ -57,6 +58,7 @@ class ErrorBoundary extends Component<{ children: ComponentChildren }, { error: 
         return { error };
     }
     componentDidCatch(error: Error) {
+        hideSplash(); // the error must be visible
         log.error('render error', error);
     }
     render() {
@@ -73,6 +75,14 @@ const Spinner = () => (
     </div>
 );
 
+/** Mounted with the first page (its code loaded): the loading screen goes. */
+function SplashDone() {
+    useEffect(() => {
+        requestAnimationFrame(hideSplash);
+    }, []);
+    return null;
+}
+
 function App() {
     return (
         <AuthProvider>
@@ -84,6 +94,7 @@ function App() {
                 <main className="flex-1 flex flex-col">
                     <ErrorBoundary>
                         <Suspense fallback={<Spinner />}>
+                            <SplashDone />
                             <Routes />
                         </Suspense>
                     </ErrorBoundary>
@@ -98,6 +109,8 @@ function App() {
 
 installErrorReporting();
 render(<App />, document.getElementById('app')!);
+// Never longer than this, whatever happens while loading.
+setTimeout(hideSplash, 10_000);
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => {

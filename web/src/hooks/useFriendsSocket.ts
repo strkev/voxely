@@ -5,7 +5,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useRouter } from '@/lib/router';
 import { toast } from '@/lib/toast';
 import { useUIStore } from '@/store/useUIStore';
-import { showReminderToast } from '@/lib/chat-reminder-toast';
+import { showMentionToast, showReminderToast } from '@/lib/chat-reminder-toast';
 import { useGroupsStore } from '@/store/useGroupsStore';
 
 /**
@@ -113,13 +113,21 @@ export function useFriendsSocket(userId: string | null) {
             if (message?.senderId && message.senderId === useAuthStore.getState().user?.id) return;
             groups.addUnread(groupId);
         });
+        // Mentioned with @ in a group chat that is not open here.
+        on('chat:mention', (d: { groupId: string; groupName: string; senderName: string }) => {
+            if (typeof d?.groupId !== 'string' || typeof d.groupName !== 'string' || typeof d.senderName !== 'string') return;
+            if (useGroupsStore.getState().viewingChat === d.groupId) return;
+            showMentionToast(d);
+        });
         // A reminder of an event or countdown went off.
         on('chat:reminder', (d: { groupId: string; groupName: string; messageId: string; kind: string }) => {
             if (typeof d?.groupId === 'string' && typeof d.messageId === 'string') showReminderToast(d);
         });
         // Read on another device of ours.
-        on('chat:read', ({ groupId }: { groupId: string }) => {
-            if (typeof groupId === 'string') useGroupsStore.getState().clearUnread(groupId);
+        on('chat:read', ({ groupId, seq }: { groupId: string; seq?: number }) => {
+            if (typeof groupId !== 'string') return;
+            useGroupsStore.getState().clearUnread(groupId);
+            if (typeof seq === 'number') useGroupsStore.getState().setReadSeq(groupId, seq);
         });
         on('group:presence', ({ roomId, participants }: { roomId: string; participants: string[] }) => {
             if (typeof roomId !== 'string' || !Array.isArray(participants)) return;

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -129,6 +130,9 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 		ID         string `json:"id"`
 		Epoch      int    `json:"epoch"`
 		Ciphertext []byte `json:"ciphertext"`
+		// Members named with @ in the (encrypted) text: they get a push even
+		// with the group muted. The server learns who, not what.
+		Mentions []string `json:"mentions"`
 	}
 	// Base64 makes the ciphertext a third larger.
 	if !readJSONLimit(w, r, &req, store.MaxChatCiphertext*4/3+1024) {
@@ -145,6 +149,11 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 	// 12-byte IV + 16-byte tag at least.
 	if !validate.UUID(req.ID) || req.Epoch < 1 || len(req.Ciphertext) < 28 || len(req.Ciphertext) > store.MaxChatCiphertext {
 		writeError(w, http.StatusBadRequest, "Invalid message")
+		return
+	}
+	mentioned, ok := chatMentions(g, u.ID, req.Mentions)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "Invalid mentions")
 		return
 	}
 	m, err := s.store.PostChatMessage(r.Context(), g.ID, u.ID, req.ID, req.Epoch, req.Ciphertext)
@@ -170,8 +179,9 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 	if notify, err := s.store.GroupMemberIDs(r.Context(), g.ID, true); err != nil {
 		slog.Error("chat push members", "err", err)
 	} else {
-		s.hub.ChatMessagePush(notify, g.ID, g.Name, u.ID, u.Name)
+		s.hub.ChatMessagePush(without(notify, mentioned), g.ID, g.Name, u.ID, u.Name)
 	}
+	s.hub.ChatMentionPush(mentioned, g.ID, g.Name, u.Name)
 	writeJSON(w, http.StatusCreated, map[string]any{"message": m})
 }
 
@@ -435,4 +445,44 @@ func (s *Server) handleChatRead(w http.ResponseWriter, r *http.Request, u store.
 	}
 	s.hub.EmitToUser(u.ID, "chat:read", map[string]any{"groupId": g.ID, "seq": req.Seq})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// chatMentions checks the members a message mentions: other members of the
+// group, each once. Unknown ids are refused (not silently dropped), so a
+// client bug shows up.
+func chatMentions(g store.Group, senderID string, ids []string) ([]string, bool) {
+	if len(ids) > store.MaxChatMentions {
+		return nil, false
+	}
+	member := make(map[string]bool, len(g.Members))
+	for _, m := range g.Members {
+		member[m.ID] = true
+	}
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !member[id] {
+			return nil, false
+		}
+		if id == senderID || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+	}
+	return out, true
+}
+
+// without returns ids minus those in drop.
+func without(ids, drop []string) []string {
+	if len(drop) == 0 {
+		return ids
+	}
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if !slices.Contains(drop, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }

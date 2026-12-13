@@ -45,7 +45,7 @@ import { api } from '@/lib/api';
 import { getAccountKeys, type AccountKeys } from './account';
 import { b64, unb64 } from './identity';
 import { logger } from '@/lib/log';
-import { cleanCard, cleanPoll, cleanReply, type CardResponse, type ChatCard, type ChatPoll, type ChatReply } from '@/lib/chat-message';
+import { cleanCard, cleanMentions, cleanPoll, cleanReply, mentionSpans, type CardResponse, type ChatCard, type ChatMention, type ChatPoll, type ChatReply } from '@/lib/chat-message';
 
 
 const log = logger('group-chat');
@@ -103,6 +103,7 @@ export interface DecryptedChatMessage {
     reply?: ChatReply;
     poll?: ChatPoll;
     card?: ChatCard;
+    mentions?: ChatMention[];
     editedAt?: string;
     deleted: boolean;
 }
@@ -112,6 +113,8 @@ export interface ChatExtras {
     reply?: ChatReply;
     poll?: ChatPoll;
     card?: ChatCard;
+    /** Members named with @ (they are notified, also with the group muted). */
+    mentions?: ChatMention[];
 }
 
 /** A response to a poll or card as stored by the server (null ciphertext: taken back). */
@@ -297,18 +300,22 @@ export class GroupChatKeys {
                 key,
                 blob.slice(12),
             );
-            const body = JSON.parse(dec.decode(pt)) as { v?: number; text?: unknown; reply?: unknown; poll?: unknown; card?: unknown };
+            const body = JSON.parse(dec.decode(pt)) as { v?: number; text?: unknown; reply?: unknown; poll?: unknown; card?: unknown; mentions?: unknown };
             if (body.v !== 1 || typeof body.text !== 'string') return { ...base, text: null };
-            return { ...base, text: body.text, reply: cleanReply(body.reply), poll: cleanPoll(body.poll), card: cleanCard(body.card) };
+            return {
+                ...base, text: body.text, reply: cleanReply(body.reply), poll: cleanPoll(body.poll), card: cleanCard(body.card),
+                mentions: cleanMentions(body.mentions),
+            };
         } catch {
             return { ...base, text: null };
         }
     }
 
     private async seal(key: CryptoKey, epoch: number, id: string, edited: boolean, text: string, extras: ChatExtras = {}): Promise<string> {
-        const { reply, poll, card } = extras;
+        const { reply, poll, card, mentions } = extras;
         return this.encrypt(key, messageAad(this.groupId, epoch, this.me.userId, id, edited), {
             v: 1, text, ...(reply ? { reply } : {}), ...(poll ? { poll } : {}), ...(card ? { card } : {}),
+            ...(mentions?.length ? { mentions } : {}),
         });
     }
 
@@ -327,7 +334,7 @@ export class GroupChatKeys {
             const id = crypto.randomUUID();
             const ciphertext = await this.seal(key, epoch, id, false, text, extras);
             const r = await api<{ message: StoredChatMessage }>(`/api/groups/${this.groupId}/chat/messages`, {
-                body: { id, epoch, ciphertext },
+                body: { id, epoch, ciphertext, ...(extras.mentions?.length ? { mentions: extras.mentions.map(m => m.id) } : {}) },
             });
             if (r.ok) return r.data.message;
             const code = (r.data as { code?: string }).code;
@@ -349,7 +356,9 @@ export class GroupChatKeys {
         if (!key || !this.current || m.epoch !== this.epoch) {
             throw new ChatError('The group members changed, so this message can no longer be edited', 'epoch_stale');
         }
-        const ciphertext = await this.seal(key, m.epoch, m.id, true, text, { reply: m.reply, poll: m.poll, card: m.card });
+        // Mentions still in the new text stay (an edit notifies nobody).
+        const mentions = m.mentions?.filter(x => mentionSpans(text, [x.name]).length > 0);
+        const ciphertext = await this.seal(key, m.epoch, m.id, true, text, { reply: m.reply, poll: m.poll, card: m.card, mentions });
         const r = await api<{ message: StoredChatMessage }>(`/api/groups/${this.groupId}/chat/messages/${m.id}`, {
             method: 'PATCH',
             body: { ciphertext },

@@ -43,6 +43,7 @@ export function GroupChatPanel() {
     const chat = useGroupChat(group ? group.id : null, user?.id, !!group);
 
     const nameOf = useCallback((id: string) => group?.members.find(m => m.id === id)?.name ?? 'Former member', [group]);
+    const mentionables = useMemo(() => (group?.members ?? []).map(m => ({ id: m.id, name: m.name })), [group?.members]);
     const messages = useMemo<ChatMessage[]>(
         () => chat.messages.map(m => fromGroupMessage(m, { responses: chat.responses, myId: user?.id ?? '', nameOf })),
         [chat.messages, chat.responses, user?.id, nameOf],
@@ -96,9 +97,13 @@ export function GroupChatPanel() {
             remind={setReminder}
             onJoinRoom={joinRoom}
             memberNames={group.participants.map(nameOf)}
+            mentionables={mentionables}
             fileUnavailable="Only in a call – join it to send files"
             cardKinds={['event', 'checklist', 'random', 'countdown']}
             ensureLoaded={chat.loadUntil}
+            loadOlderPage={chat.loadOlderPage}
+            unreadFrom={chat.unreadFrom ?? null}
+            unreadPending={chat.unreadFrom === undefined}
             connected={chat.status === 'ready'}
             isOpen
             onToggle={close}

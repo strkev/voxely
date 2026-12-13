@@ -24,6 +24,8 @@ export interface Group {
     participants: string[];
     /** Unread chat messages from others (server caps it at 100). */
     unread: number;
+    /** Chat read up to this message (seq): "New messages" goes below it. */
+    lastReadSeq: number;
     /** Pinned to the top of the dashboard (at most MAX_PINNED). */
     pinned: boolean;
     /** The user's own order on the dashboard; null = not arranged yet. */
@@ -59,6 +61,8 @@ interface GroupsState {
     clearUnread: (id: string) => void;
     /** Marks the chat read up to seq on the server (and the badge here). */
     markRead: (id: string, seq: number) => void;
+    /** Read up to seq (here or on another device). */
+    setReadSeq: (id: string, seq: number) => void;
     /** Saves the dashboard order (front to back) and pins; optimistic. */
     saveLayout: (order: string[], pinned: string[]) => Promise<string | null>;
 }
@@ -116,9 +120,13 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     viewingChat: null,
     setViewingChat: (id) => set({ viewingChat: id }),
     addUnread: (id) => set(s => ({ groups: s.groups.map(g => (g.id === id ? { ...g, unread: Math.min(100, g.unread + 1) } : g)) })),
+    setReadSeq: (id, seq) => set(s => ({
+        groups: s.groups.map(g => (g.id === id && seq > (g.lastReadSeq ?? 0) ? { ...g, lastReadSeq: seq } : g)),
+    })),
     clearUnread: (id) => set(s => ({ groups: s.groups.map(g => (g.id === id && g.unread ? { ...g, unread: 0 } : g)) })),
     markRead: (id, seq) => {
         get().clearUnread(id);
+        get().setReadSeq(id, seq);
         void api(`/api/groups/${id}/chat/read`, { method: 'PUT', body: { seq } });
     },
     saveLayout: async (order, pinned) => {

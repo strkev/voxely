@@ -18,12 +18,14 @@ type fakeNotifier struct {
 	mu      sync.Mutex
 	devices int
 	got     []push.Message
+	to      []string
 }
 
-func (f *fakeNotifier) Notify(_ string, m push.Message) int {
+func (f *fakeNotifier) Notify(userID string, m push.Message) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.got = append(f.got, m)
+	f.to = append(f.to, userID)
 	return f.devices
 }
 
@@ -35,6 +37,17 @@ func (f *fakeNotifier) types() string {
 		t = append(t, m.Type)
 	}
 	return strings.Join(t, ",")
+}
+
+// sent lists "type>user" of everything pushed so far.
+func (f *fakeNotifier) sent() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, len(f.got))
+	for i, m := range f.got {
+		out[i] = m.Type + ">" + f.to[i]
+	}
+	return out
 }
 
 func (c *client) login(name string) {

@@ -243,6 +243,21 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
         };
     }, [active, groupId]);
 
+    // "New messages": the read position when the chat comes on screen (before
+    // it is marked read), and the first message from others after it. Decided
+    // once per opening; older pages load first if it is not loaded yet.
+    // undefined: not decided yet.
+    const [unreadFrom, setUnreadFrom] = useState<string | null | undefined>(undefined);
+    const readAtOpen = useRef<number | null>(null);
+    const unreadPages = useRef(0);
+    useEffect(() => {
+        setUnreadFrom(undefined);
+        unreadPages.current = 0;
+        readAtOpen.current = active && groupId
+            ? (useGroupsStore.getState().groups.find(g => g.id === groupId)?.lastReadSeq ?? null)
+            : null;
+    }, [active, groupId]);
+
     const lastMarkedRef = useRef(0);
     useEffect(() => {
         lastMarkedRef.current = 0;
@@ -269,6 +284,22 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
             setLoadingOlder(false);
         }
     }, [fetchPage, merge, messages, hasMore, loadingOlder]);
+
+    useEffect(() => {
+        if (!active || status !== 'ready' || unreadFrom !== undefined || loadingOlder) return;
+        const read = readAtOpen.current;
+        if (read === null) {
+            setUnreadFrom(null);
+            return;
+        }
+        // Not everything after the read position loaded yet: an older page first.
+        if ((messages[0]?.seq ?? Infinity) > read + 1 && hasMore && unreadPages.current < 5) {
+            unreadPages.current++;
+            void loadOlder();
+            return;
+        }
+        setUnreadFrom(messages.find(m => m.seq > read && m.senderId !== userId && !m.deleted)?.id ?? null);
+    }, [active, status, unreadFrom, loadingOlder, messages, hasMore, loadOlder, userId]);
 
     /** Encrypts and sends; resolves to an error message or null. */
     const send = useCallback(
@@ -416,5 +447,17 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
         [fetchPage, merge],
     );
 
-    return { status, error, messages, pins, responses, respond, reminders, remind, hasMore, loadingOlder, loadOlder, loadUntil, send, edit, remove, pin };
+    /** Loads one older page (search); resolves to whether still older ones exist. */
+    const loadOlderPage = useCallback(async (): Promise<boolean> => {
+        const chat = chatRef.current;
+        if (!chat || !hasMoreRef.current) return false;
+        const seqs = messagesRef.current.map(m => m.seq);
+        const page = await fetchPage(chat, seqs.length ? Math.min(...seqs) : undefined);
+        merge(page.messages);
+        setHasMore(page.hasMore);
+        hasMoreRef.current = page.hasMore;
+        return page.hasMore && page.messages.length > 0;
+    }, [fetchPage, merge]);
+
+    return { unreadFrom, status, error, messages, pins, responses, respond, reminders, remind, hasMore, loadingOlder, loadOlder, loadOlderPage, loadUntil, send, edit, remove, pin };
 }

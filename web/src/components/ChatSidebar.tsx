@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert, Pin } from '@/lib/icons';
+import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert, Pin, Search } from '@/lib/icons';
+import { ChatSearchBar, searchableText } from '@/components/chat/ChatSearch';
 import type { FileTransferInfo } from '@/lib/file-utils';
 import { ChatMessage, TypingUser } from '@/components/room/RoomTopbar';
 import { Mascot } from '@/components/voxy';
@@ -12,7 +13,7 @@ import { FileBubble } from '@/components/chat/FileBubble';
 import { TypingIndicatorBubble } from '@/components/chat/TypingIndicator';
 import { ChatInput, type Compose } from '@/components/chat/ChatInput';
 import { MessageMenu } from '@/components/chat/MessageMenu';
-import { CHAT_EDIT_WINDOW_MS, REPLY_EXCERPT, newPoll, type CardKind, type ChatCard, type ChatReply } from '@/lib/chat-message';
+import { CHAT_EDIT_WINDOW_MS, REPLY_EXCERPT, findMentions, newPoll, type CardKind, type ChatCard, type ChatMention, type ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 import { CardComposer, type CardDraft } from '@/components/chat/cards/CardComposer';
 import { CardActionsProvider, type CardActions } from '@/components/chat/cards/context';
@@ -48,10 +49,18 @@ interface ChatSidebarProps {
     cardKinds?: CardKind[];
     /** Names for "Who?" draws. */
     memberNames?: string[];
+    /** Who can be mentioned with @ (the user may be in the list; left out). */
+    mentionables?: ChatMention[];
     /** No file sending here: why (shown greyed out in the + menu). */
     fileUnavailable?: string;
     /** Makes sure a message is loaded (older pages), to jump to it. */
     ensureLoaded?: (id: string) => Promise<boolean>;
+    /** Loads one older page (search); resolves to whether still older ones exist. */
+    loadOlderPage?: () => Promise<boolean>;
+    /** First unread message when the chat was opened: "New messages" goes above it. */
+    unreadFrom?: string | null;
+    /** Still finding out where unread messages start (no scroll to the bottom yet). */
+    unreadPending?: boolean;
     sendTyping?: (isTyping: boolean) => void;
     connected: boolean;
     isOpen: boolean;
@@ -83,6 +92,8 @@ interface ChatSidebarProps {
     encryptionWarning?: boolean;
 }
 
+const NO_MENTIONABLES: ChatMention[] = [];
+
 // ── ChatSidebar ───────────────────────────────────────────────────────────────
 export function ChatSidebar({
     currentUserId,
@@ -100,8 +111,12 @@ export function ChatSidebar({
     onJoinRoom,
     cardKinds = [],
     memberNames = [],
+    mentionables: allMentionables = NO_MENTIONABLES,
     fileUnavailable,
     ensureLoaded,
+    loadOlderPage,
+    unreadFrom = null,
+    unreadPending = false,
     sendTyping,
     connected,
     isOpen,
@@ -126,6 +141,7 @@ export function ChatSidebar({
     encryptionWarning = false,
 }: ChatSidebarProps) {
     const [mounted, setMounted] = useState(false);
+    const mentionables = React.useMemo(() => allMentionables.filter(m => m.id !== currentUserId), [allMentionables, currentUserId]);
 
     useEffect(() => {
         const t = setTimeout(() => setMounted(true), 0);
@@ -204,9 +220,12 @@ export function ChatSidebar({
     const lastOwn = messages[messages.length - 1]?.userId === currentUserId;
     // The new message may still grow while the scroll runs (a card renders,
     // its responses load): follow the end for a moment, until the user scrolls.
+    // Opening with unread messages: start at "New messages", not at the end.
+    const unreadShown = useRef<string | null>(null);
+    const unreadFirst = !!unreadFrom && unreadShown.current !== unreadFrom;
     useEffect(() => {
         const el = messagesContainerRef.current;
-        if (!el || !isOpen || jumping.current) return;
+        if (!el || !isOpen || jumping.current || unreadPending || unreadFirst) return;
         if (!atBottomRef.current && !lastOwn) return;
         let target = -1;
         let raf = 0;
@@ -228,7 +247,32 @@ export function ChatSidebar({
             el.removeEventListener('wheel', stop);
             el.removeEventListener('touchstart', stop);
         };
-    }, [lastKey, isOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [lastKey, isOpen, unreadPending]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
+        if (!isOpen) {
+            unreadShown.current = null;
+            return;
+        }
+        if (!unreadFrom || unreadShown.current === unreadFrom) return;
+        unreadShown.current = unreadFrom;
+        jumping.current = true;
+        let raf = requestAnimationFrame(() => {
+            raf = requestAnimationFrame(() => {
+                const el = messagesContainerRef.current;
+                const line = document.getElementById('chat-unread-line');
+                if (el && line) {
+                    el.scrollTo({ top: Math.max(0, line.offsetTop - 8), behavior: 'instant' });
+                    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 40);
+                }
+                jumping.current = false;
+            });
+        });
+        return () => {
+            cancelAnimationFrame(raf);
+            jumping.current = false;
+        };
+    }, [unreadFrom, isOpen]);
 
     // Wheel and touch stay in the panel: the page behind (the dashboard)
     // must not scroll when the chat is too short to scroll or at its end.
@@ -321,9 +365,10 @@ export function ChatSidebar({
         const reply: ChatReply | undefined = compose?.mode === 'reply'
             ? { id: compose.msg.id, senderId: compose.msg.userId, name: compose.msg.name, text: previewText(compose.msg).slice(0, REPLY_EXCERPT) }
             : undefined;
-        sendMessage(text, reply ? { reply } : undefined);
+        const mentions = findMentions(text, mentionables, currentUserId);
+        sendMessage(text, reply || mentions.length ? { ...(reply ? { reply } : {}), ...(mentions.length ? { mentions } : {}) } : undefined);
         setCompose(null);
-    }, [compose, editMessage, sendMessage]);
+    }, [compose, editMessage, sendMessage, mentionables, currentUserId]);
 
     // Creating a poll or card (from the + menu or a /command); null: closed.
     const [pollDraft, setPollDraft] = useState<string | undefined>(undefined);
@@ -379,6 +424,79 @@ export function ChatSidebar({
             jumping.current = false;
         }
     }, [ensureLoaded]);
+
+    // ── Search (in the decrypted messages; older pages load on demand) ──────
+    const [searchOpen, setSearchOpen] = useState(false);
+    const [query, setQuery] = useState('');
+    const [hitId, setHitId] = useState<string | null>(null);
+    const [searchStatus, setSearchStatus] = useState<'idle' | 'searching' | 'none-older'>('idle');
+    const needle = searchOpen ? query.trim().toLowerCase() : '';
+    const hitsOf = useCallback((list: ChatMessage[]) => needle.length < 2
+        ? []
+        : list.filter(m => searchableText(m).toLowerCase().includes(needle)).map(m => m.id).reverse(), [needle]);
+    const hits = React.useMemo(() => hitsOf(mergedMessages), [hitsOf, mergedMessages]);
+    const hitIndex = hitId ? hits.indexOf(hitId) : -1;
+    const listRef = useRef(mergedMessages);
+    listRef.current = mergedMessages;
+    // A new term: show the newest hit (after a short pause in typing).
+    useEffect(() => {
+        setSearchStatus('idle');
+        setHitId(null);
+        if (needle.length < 2) return;
+        const t = setTimeout(() => {
+            const first = hitsOf(listRef.current)[0];
+            if (first) {
+                setHitId(first);
+                void jumpTo(first);
+            }
+        }, 250);
+        return () => clearTimeout(t);
+    }, [needle]); // eslint-disable-line react-hooks/exhaustive-deps
+    const showHit = useCallback((id: string) => {
+        setHitId(id);
+        void jumpTo(id);
+    }, [jumpTo]);
+    const olderHit = useCallback(async () => {
+        if (needle.length < 2 || searchStatus === 'searching') return;
+        if (hitIndex + 1 < hits.length) {
+            showHit(hits[hitIndex + 1]);
+            return;
+        }
+        if (!loadOlderPage || !hasOlder) {
+            setSearchStatus('none-older');
+            return;
+        }
+        // Load older pages until another hit turns up (or the history ends).
+        setSearchStatus('searching');
+        const known = hits.length;
+        try {
+            for (let i = 0; i < 20; i++) {
+                const more = await loadOlderPage();
+                await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                const now = hitsOf(listRef.current);
+                if (now.length > known) {
+                    setSearchStatus('idle');
+                    showHit(now[known]);
+                    return;
+                }
+                if (!more) break;
+            }
+            setSearchStatus('none-older');
+        } catch {
+            setSearchStatus('idle');
+            toast.error('Older messages could not be loaded', { id: 'chat-search' });
+        }
+    }, [needle, searchStatus, hitIndex, hits, loadOlderPage, hasOlder, hitsOf, showHit]);
+    const newerHit = useCallback(() => {
+        if (hitIndex > 0) {
+            setSearchStatus('idle');
+            showHit(hits[hitIndex - 1]);
+        }
+    }, [hitIndex, hits, showHit]);
+    const closeSearch = useCallback(() => {
+        setSearchOpen(false);
+        setQuery('');
+    }, []);
 
     // Pins: the bar shows one at a time; a click jumps there and moves on to the next.
     const pinnedIds = React.useMemo(() => new Set(pinned.map(p => p.id)), [pinned]);
@@ -476,6 +594,18 @@ export function ChatSidebar({
                                     </span>
                                 )}
                             </div>
+                            <div className="flex items-center gap-1">
+                            {connected && (
+                                <button
+                                    onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+                                    aria-label="Search in chat"
+                                    aria-pressed={searchOpen}
+                                    title="Search in chat"
+                                    className={`p-1 rounded-lg transition-colors hover:bg-tint ${searchOpen ? 'text-primary' : 'text-text-muted hover:text-text-main'}`}
+                                >
+                                    <Search className="w-4 h-4" />
+                                </button>
+                            )}
                             <button
                                 onClick={onToggle}
                                 aria-label="Close chat"
@@ -483,7 +613,22 @@ export function ChatSidebar({
                             >
                                 <ChevronRight className="w-4 h-4" />
                             </button>
+                            </div>
                         </div>
+
+                        {connected && searchOpen && (
+                            <ChatSearchBar
+                                query={query}
+                                onQuery={setQuery}
+                                position={hitIndex + 1}
+                                count={hits.length}
+                                more={persistent && hasOlder && !!loadOlderPage}
+                                status={searchStatus}
+                                onOlder={() => void olderHit()}
+                                onNewer={newerHit}
+                                onClose={closeSearch}
+                            />
+                        )}
 
                         {/* Pinned messages */}
                         {connected && shownPin && shownPinMsg && (
@@ -579,7 +724,15 @@ export function ChatSidebar({
                                     </p>
                                 ))}
                                 {mergedMessages.map(msg => (
-                                    msg.fileTransfer ? (
+                                    <React.Fragment key={msg.id}>
+                                    {msg.id === unreadFrom && (
+                                        <div id="chat-unread-line" role="separator" aria-label="New messages" className="flex items-center gap-3 px-1 py-1">
+                                            <span className="flex-1 h-px bg-primary/40" />
+                                            <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">New messages</span>
+                                            <span className="flex-1 h-px bg-primary/40" />
+                                        </div>
+                                    )}
+                                    {msg.fileTransfer ? (
                                         <FileBubble
                                             key={msg.id}
                                             transfer={{
@@ -600,6 +753,7 @@ export function ChatSidebar({
                                     ) : (
                                         <MessageBubble
                                             key={msg.id}
+                                            query={needle.length >= 2 ? needle : undefined}
                                             msg={msg}
                                             isOwn={msg.userId === currentUserId}
                                             currentUserId={currentUserId}
@@ -611,7 +765,8 @@ export function ChatSidebar({
                                             onVote={connected && respond ? vote : undefined}
                                             highlighted={highlightId === msg.id}
                                         />
-                                    )
+                                    )}
+                                    </React.Fragment>
                                 ))}
                                 </>
                             )}
@@ -682,6 +837,7 @@ export function ChatSidebar({
                             onCreateCard={createCard}
                             cardKinds={cardKinds}
                             fileUnavailable={fileUnavailable}
+                            mentionables={mentionables}
                             onCancelCompose={() => setCompose(null)}
                             currentUserId={currentUserId}
                             onSendFile={onSendFile}
