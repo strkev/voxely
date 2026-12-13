@@ -253,3 +253,57 @@ export async function randomOutcome(card: Extract<ChatCard, { kind: 'random' }>,
     const value = card.mode === 'coin' ? (index ? 'Tails' : 'Heads') : card.mode === 'dice' ? String(card.min! + index) : card.names![index];
     return { state: 'done', value, index, mixed: mixed.map(([id]) => id), verified, at: reveal.at };
 }
+
+// ── Mentions ──────────────────────────────────────────────────────────────────
+// "@Name" in the text; the message also lists who (id + name as written), so
+// it can be highlighted and the server can notify them (group chat: it learns
+// the ids, never the text). Names may contain spaces, so they are found by
+// comparing with the members' names, longest first.
+
+export const MAX_MENTIONS = 20;
+
+export interface ChatMention {
+    id: string;
+    name: string;
+}
+
+export function cleanMentions(v: unknown): ChatMention[] | undefined {
+    if (!Array.isArray(v)) return undefined;
+    const out: ChatMention[] = [];
+    for (const m of v.slice(0, MAX_MENTIONS)) {
+        if (!m || typeof m !== 'object') continue;
+        const { id, name } = m as Record<string, unknown>;
+        if (typeof id !== 'string' || id.length > 64 || typeof name !== 'string' || !name || name.length > 64) continue;
+        out.push({ id, name });
+    }
+    return out.length ? out : undefined;
+}
+
+const isNameChar = (c: string | undefined) => !!c && /[\p{L}\p{N}_.-]/u.test(c);
+
+/** Where "@name" stands in text: [start, end) of each, for the given names. */
+export function mentionSpans(text: string, names: string[]): { start: number; end: number; name: string }[] {
+    if (!names.length || !text.includes('@')) return [];
+    const sorted = [...new Set(names)].sort((a, b) => b.length - a.length);
+    const lower = text.toLowerCase();
+    const spans: { start: number; end: number; name: string }[] = [];
+    for (let i = lower.indexOf('@'); i !== -1; i = lower.indexOf('@', i + 1)) {
+        if (isNameChar(text[i - 1])) continue; // e.g. an e-mail address
+        const name = sorted.find(n => lower.startsWith(n.toLowerCase(), i + 1) && !isNameChar(text[i + 1 + n.length]));
+        if (!name) continue;
+        spans.push({ start: i, end: i + 1 + name.length, name });
+        i += name.length;
+    }
+    return spans;
+}
+
+/** The members mentioned in text (each once, not the sender). */
+export function findMentions(text: string, members: ChatMention[], myId?: string): ChatMention[] {
+    const byName = new Map(members.filter(m => m.id !== myId).map(m => [m.name.toLowerCase(), m]));
+    const out = new Map<string, ChatMention>();
+    for (const s of mentionSpans(text, [...byName.values()].map(m => m.name))) {
+        const m = byName.get(s.name.toLowerCase());
+        if (m) out.set(m.id, m);
+    }
+    return [...out.values()].slice(0, MAX_MENTIONS);
+}

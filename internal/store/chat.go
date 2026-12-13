@@ -38,6 +38,8 @@ const (
 	// MaxResponseCards is how many cards one responses request may ask for.
 	MaxResponseCards = 100
 	// MaxReminderAhead is how far ahead a reminder may be set.
+	// MaxChatMentions is how many members one message can mention.
+	MaxChatMentions  = 20
 	MaxReminderAhead = 366 * 24 * time.Hour
 )
 

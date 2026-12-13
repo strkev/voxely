@@ -12,7 +12,7 @@ import { GroupSettings } from '@/components/groups/GroupModals';
 import { RightPanel } from '@/components/room/RightPanel';
 import { CameraEffectsPanel } from '@/components/room/CameraEffectsPanel';
 import { useGroupsStore } from '@/store/useGroupsStore';
-import type { ChatReply } from '@/lib/chat-message';
+import type { ChatMention, ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 import type { CardView, PollView } from '@/components/chat/utils';
 import { fromGroupMessage, pollView, previewText } from '@/components/chat/utils';
@@ -44,6 +44,8 @@ export interface ChatMessage {
     poll?: PollView;
     /** The message is a card (its text is the title). */
     card?: CardView;
+    /** Members named with @ in the text. */
+    mentions?: ChatMention[];
 }
 
 export interface TypingUser {
@@ -135,6 +137,16 @@ export function RoomTopbar({
         return participants.find(p => p.identity === id)?.name || 'Someone who left';
     }, [isGroup, group, participants]);
 
+    // @: group members (they get a push), or who is in the room.
+    const participantKey = participants.map(p => `${p.identity}:${p.name}`).join(',');
+    const mentionables = React.useMemo(
+        () => isGroup
+            ? (group?.members ?? []).map(m => ({ id: m.id, name: m.name }))
+            : participants.filter(p => p.name).map(p => ({ id: p.identity, name: p.name as string })),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [isGroup, group?.members, participantKey],
+    );
+
     const messages = React.useMemo<ChatMessage[]>(() => {
         const myId = user?.id ?? '';
         if (isGroup) {
@@ -151,6 +163,7 @@ export function RoomTopbar({
             deleted: m.deleted,
             poll: m.poll && !m.deleted ? pollView(m.poll, roomResponses[m.id], myId, nameOf) : undefined,
             card: m.card && !m.deleted ? { card: m.card, responses: roomResponses[m.id] ?? {} } : undefined,
+            mentions: m.deleted ? undefined : m.mentions,
         }));
     }, [isGroup, groupChat.messages, groupChat.responses, chatMessages, roomResponses, user?.id, nameOf]);
 
@@ -325,8 +338,12 @@ export function RoomTopbar({
                 reminders={isGroup ? groupChat.reminders : undefined}
                 remind={isGroup ? remind : undefined}
                 memberNames={participants.map(p => p.name || nameOf(p.identity))}
+                mentionables={mentionables}
                 cardKinds={isGroup ? ['event', 'checklist', 'random', 'countdown'] : ['checklist', 'random', 'countdown']}
                 ensureLoaded={isGroup ? groupChat.loadUntil : undefined}
+                loadOlderPage={isGroup ? groupChat.loadOlderPage : undefined}
+                unreadFrom={isGroup ? (groupChat.unreadFrom ?? null) : null}
+                unreadPending={isGroup && chatOpen && groupChat.unreadFrom === undefined}
                 sendTyping={() => {}} // Disabled
                 connected={chatConnected}
                 isOpen={chatOpen}

@@ -43,8 +43,10 @@ type Group struct {
 	MyRole string `json:"myRole"`
 	Notify bool   `json:"notify"`
 	// Unread chat messages from others (in epochs the user can read), capped at MaxUnread.
-	Unread int  `json:"unread"`
-	Pinned bool `json:"pinned"`
+	Unread int `json:"unread"`
+	// Read up to this chat message (seq): the "New messages" line goes below it.
+	LastReadSeq int64 `json:"lastReadSeq"`
+	Pinned      bool  `json:"pinned"`
 	// The user's own order on the dashboard; nil = not arranged yet.
 	Position *int `json:"position"`
 }
@@ -110,7 +112,7 @@ func (s *Store) groupMembers(ctx context.Context, q pgx.Tx, roomID string) ([]Gr
 // GroupsForUser lists the groups a user belongs to, with all members.
 func (s *Store) GroupsForUser(ctx context.Context, userID string) ([]Group, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT r.id, r.name, r.created_at, m.role, m.notify, `+unreadSQL+`, m.pinned, m.position
+		SELECT r.id, r.name, r.created_at, m.role, m.notify, `+unreadSQL+`, m.last_read_seq, m.pinned, m.position
 		FROM room_members m JOIN rooms r ON r.id = m.room_id
 		WHERE m.user_id = $1 AND r.kind = 'group'
 		ORDER BY m.pinned DESC, m.position NULLS LAST, lower(r.name), r.created_at`, userID)
@@ -119,7 +121,7 @@ func (s *Store) GroupsForUser(ctx context.Context, userID string) ([]Group, erro
 	}
 	groups, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Group, error) {
 		var g Group
-		err := row.Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.Pinned, &g.Position)
+		err := row.Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.LastReadSeq, &g.Pinned, &g.Position)
 		return g, err
 	})
 	if err != nil {
@@ -138,10 +140,10 @@ func (s *Store) GroupsForUser(ctx context.Context, userID string) ([]Group, erro
 func (s *Store) GroupForUser(ctx context.Context, roomID, userID string) (Group, error) {
 	var g Group
 	err := s.db.QueryRow(ctx, `
-		SELECT r.id, r.name, r.created_at, m.role, m.notify, `+unreadSQL+`, m.pinned, m.position
+		SELECT r.id, r.name, r.created_at, m.role, m.notify, `+unreadSQL+`, m.last_read_seq, m.pinned, m.position
 		FROM room_members m JOIN rooms r ON r.id = m.room_id
 		WHERE r.id = $1 AND m.user_id = $2 AND r.kind = 'group'`, roomID, userID).
-		Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.Pinned, &g.Position)
+		Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.LastReadSeq, &g.Pinned, &g.Position)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return g, ErrNotFound
 	}

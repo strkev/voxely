@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -688,5 +689,78 @@ func TestGroupChatReminders(t *testing.T) {
 	}
 	if code := remind(bob, "event", time.Now().Add(time.Hour)); code != http.StatusConflict {
 		t.Fatalf("reminder on a deleted card: %d", code)
+	}
+}
+
+func TestGroupChatMentions(t *testing.T) {
+	e := setup(t)
+	fake := &fakeNotifier{devices: 1}
+	e.hub.SetNotifier(fake)
+	alice, bob, carol, dave := e.client(), e.client(), e.client(), e.client()
+	aliceID := alice.registerWithKeys("alice")
+	bobID := bob.registerWithKeys("bob")
+	carolID := carol.registerWithKeys("carol")
+	daveID := dave.registerWithKeys("dave")
+	befriend(t, alice, bob, "bob")
+	befriend(t, alice, carol, "carol")
+
+	_, body := alice.do("POST", "/api/groups", map[string]any{"name": "Mentions", "memberIds": []string{bobID, carolID}})
+	gid := body["group"].(map[string]any)["id"].(string)
+	base := "/api/groups/" + gid
+	if code, _ := alice.do("POST", base+"/chat/epochs", map[string]any{"epoch": 1, "keys": epochKeys(aliceID, bobID, carolID)}); code != http.StatusNoContent {
+		t.Fatalf("epoch 1: %d", code)
+	}
+	// Bob and Carol muted the group; nobody is connected.
+	for _, c := range []*client{bob, carol} {
+		if code, _ := c.do("PUT", base+"/notify", map[string]bool{"notify": false}); code != http.StatusNoContent {
+			t.Fatalf("mute: %d", code)
+		}
+	}
+	fake.mu.Lock()
+	fake.got, fake.to = nil, nil // friend requests from the setup
+	fake.mu.Unlock()
+	post := func(mentions any) int {
+		code, _ := alice.do("POST", base+"/chat/messages", map[string]any{
+			"id": newUUID(), "epoch": 1, "ciphertext": randB64(80), "mentions": mentions,
+		})
+		return code
+	}
+
+	// ── checked: members only, not too many ─────────────────────────────
+	if code := post([]string{daveID}); code != http.StatusBadRequest {
+		t.Fatalf("mentioning a non-member: %d", code)
+	}
+	if code := post([]string{"not-an-id"}); code != http.StatusBadRequest {
+		t.Fatalf("mentioning garbage: %d", code)
+	}
+	many := make([]string, 21)
+	for i := range many {
+		many[i] = bobID
+	}
+	if code := post(many); code != http.StatusBadRequest {
+		t.Fatalf("too many mentions: %d", code)
+	}
+	if len(fake.sent()) != 0 {
+		t.Fatalf("refused messages pushed: %v", fake.sent())
+	}
+
+	// ── muted, but mentioned: Bob gets a push (once), Carol does not ─────
+	if code := post([]string{bobID, bobID, aliceID}); code != http.StatusCreated {
+		t.Fatalf("message with mentions: %d", code)
+	}
+	if got := strings.Join(fake.sent(), ","); got != "group-mention>"+bobID {
+		t.Fatalf("pushed: %s", got)
+	}
+	if m := fake.got[0]; m.Body != "alice mentioned you" || m.Title != "Mentions" {
+		t.Fatalf("mention push: %+v", m)
+	}
+
+	// ── the read position comes with the group (for "New messages") ──────
+	code, body := bob.do("GET", "/api/groups", nil)
+	if code != http.StatusOK {
+		t.Fatalf("groups: %d %v", code, body)
+	}
+	if g := body["groups"].([]any)[0].(map[string]any); g["lastReadSeq"] != float64(0) || g["unread"] != float64(1) {
+		t.Fatalf("bob's read state: %v %v", g["lastReadSeq"], g["unread"])
 	}
 }

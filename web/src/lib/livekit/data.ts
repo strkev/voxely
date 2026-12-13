@@ -7,7 +7,7 @@ import {
     type RemoteParticipant,
 } from 'livekit-client';
 import { useKeyManager, useRoomContext } from './context';
-import { CHAT_EDIT_WINDOW_MS, cleanCard, cleanPoll, cleanReply, type CardResponses, type ChatCard, type ChatPoll, type ChatReply } from '@/lib/chat-message';
+import { CHAT_EDIT_WINDOW_MS, cleanCard, cleanMentions, cleanPoll, cleanReply, type CardResponses, type ChatCard, type ChatMention, type ChatPoll, type ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 
 // ── Encrypted data channel ───────────────────────────────────────────────────
@@ -64,6 +64,7 @@ export interface ReceivedChatMessage {
     reply?: ChatReply;
     poll?: ChatPoll;
     card?: ChatCard;
+    mentions?: ChatMention[];
     edited?: boolean;
     deleted?: boolean;
 }
@@ -149,7 +150,7 @@ const chatLogs = new WeakMap<Room, ChatLog>();
  * `poll` (its text is the question), a card one with `card` (text: its title).
  * Older clients ignore changes: an edit repeats a known id, a delete has no text.
  */
-type ChatWire = { op?: unknown; id?: unknown; message?: unknown; timestamp?: unknown; reply?: unknown; poll?: unknown; card?: unknown; data?: unknown };
+type ChatWire = { op?: unknown; id?: unknown; message?: unknown; timestamp?: unknown; reply?: unknown; poll?: unknown; card?: unknown; mentions?: unknown; data?: unknown };
 
 export function useChat() {
     const room = useRoomContext();
@@ -194,6 +195,7 @@ export function useChat() {
                         reply: cleanReply(obj.reply),
                         poll: cleanPoll(obj.poll),
                         card: cleanCard(obj.card),
+                        mentions: cleanMentions(obj.mentions),
                     });
                 } catch {
                     /* ignore malformed */
@@ -204,9 +206,12 @@ export function useChat() {
     );
 
     const send = useCallback(
-        async (text: string, { reply, poll, card }: ChatExtras = {}) => {
+        async (text: string, { reply, poll, card, mentions }: ChatExtras = {}) => {
             const message = text.slice(0, MAX_CHAT_LENGTH);
-            const entry = { id: crypto.randomUUID(), message, timestamp: Date.now(), ...(reply ? { reply } : {}), ...(poll ? { poll } : {}), ...(card ? { card } : {}) };
+            const entry = {
+                id: crypto.randomUUID(), message, timestamp: Date.now(), ...(reply ? { reply } : {}), ...(poll ? { poll } : {}), ...(card ? { card } : {}),
+                ...(mentions?.length ? { mentions } : {}),
+            };
             await sendRaw(encd.encode(JSON.stringify(entry)), { reliable: true });
             chatLog.push({ ...entry, from: room.localParticipant });
             return entry;

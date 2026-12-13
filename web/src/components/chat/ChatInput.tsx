@@ -1,6 +1,6 @@
 import React, { useRef, useState, useCallback, KeyboardEvent, ClipboardEvent } from 'react';
 import { Send, Paperclip, Check, Pencil, Plus, Reply, X, ChartColumn, CalendarDays, ListChecks, Dices, Timer } from '@/lib/icons';
-import type { CardKind } from '@/lib/chat-message';
+import type { CardKind, ChatMention } from '@/lib/chat-message';
 import type { RandomMode } from './cards/CardComposer';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
 import { previewText } from './utils';
@@ -29,6 +29,18 @@ interface ChatInputProps {
     cardKinds?: CardKind[];
     /** No file sending here: why (shown greyed out in the + menu). */
     fileUnavailable?: string;
+    /** Who can be mentioned with @ (not the user). */
+    mentionables?: ChatMention[];
+}
+
+/** "@na" right before the caret: what is typed after the @, and where the @ is. */
+function mentionAt(text: string, caret: number): { at: number; query: string } | null {
+    const before = text.slice(0, caret);
+    const at = before.lastIndexOf('@');
+    if (at === -1 || /[\p{L}\p{N}_.-]/u.test(before[at - 1] ?? '')) return null;
+    const query = before.slice(at + 1);
+    if (query.length > 32 || /[\n@]/.test(query) || query.startsWith(' ')) return null;
+    return { at, query };
 }
 
 type Icon = React.ComponentType<{ className?: string }>;
@@ -69,6 +81,7 @@ export function ChatInput({
     onCreateCard,
     cardKinds = [],
     fileUnavailable,
+    mentionables = [],
 }: ChatInputProps) {
     const available = (kind: 'poll' | CardKind) => !!onCreateCard && (kind === 'poll' || cardKinds.includes(kind));
     const [selected, setSelected] = useState(0);
@@ -98,7 +111,35 @@ export function ChatInput({
     const suggestions = typed === null
         ? []
         : COMMANDS.filter(c => available(c.kind) && c.name.startsWith(typed) && (typed !== '' || !c.alias));
-    const pick = Math.min(selected, Math.max(0, suggestions.length - 1));
+    // "@" suggests members, narrowed while typing (names may have spaces).
+    const [caret, setCaret] = useState(0);
+    const [mentionOff, setMentionOff] = useState<number | null>(null);
+    const mention = typed === null && mentionables.length ? mentionAt(draft, caret) : null;
+    const people = mention && mention.at !== mentionOff
+        ? mentionables
+            .filter(m => m.name.toLowerCase().startsWith(mention.query.toLowerCase()))
+            .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+            .slice(0, 6)
+        : [];
+    const listLength = suggestions.length || people.length;
+    const pick = Math.min(selected, Math.max(0, listLength - 1));
+    const insertMention = (m: ChatMention) => {
+        if (!mention) return;
+        const after = draft.slice(caret).replace(/^\S*/, '');
+        const head = `${draft.slice(0, mention.at)}@${m.name} `;
+        const next = (head + after.replace(/^ /, '')).slice(0, 500);
+        setDraft(next);
+        setSelected(0);
+        const pos = Math.min(head.length, next.length);
+        setCaret(pos);
+        requestAnimationFrame(() => {
+            const el = textareaRef.current;
+            if (!el) return;
+            el.focus();
+            el.setSelectionRange(pos, pos);
+            resizeTextarea(el);
+        });
+    };
     const runCommand = (c: (typeof COMMANDS)[number], title?: string) => {
         resetBox();
         onCreateCard?.(c.kind, { title: title?.trim() || undefined, mode: c.mode });
@@ -156,10 +197,20 @@ export function ChatInput({
             onCancelCompose?.();
             return;
         }
-        if (suggestions.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        if (listLength && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
             e.preventDefault();
-            const n = suggestions.length;
-            setSelected((pick + (e.key === 'ArrowDown' ? 1 : n - 1)) % n);
+            setSelected((pick + (e.key === 'ArrowDown' ? 1 : listLength - 1)) % listLength);
+            return;
+        }
+        if (people.length && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) {
+            e.preventDefault();
+            insertMention(people[pick]);
+            return;
+        }
+        if (people.length && e.key === 'Escape' && mention) {
+            e.preventDefault();
+            e.stopPropagation();
+            setMentionOff(mention.at);
             return;
         }
         if (suggestions.length && (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))) {
@@ -212,6 +263,8 @@ export function ChatInput({
         
         setDraft(val);
         setSelected(0);
+        setCaret(e.currentTarget.selectionStart ?? val.length);
+        if (!val.includes('@')) setMentionOff(null);
         resizeTextarea(e.currentTarget);
 
         if (sendTyping) {
@@ -325,6 +378,32 @@ export function ChatInput({
                     })}
                 </div>
             )}
+            {/* Members to mention */}
+            {people.length > 0 && mention && (
+                <div className="absolute bottom-full left-3 right-3 mb-2 rounded-2xl overflow-hidden bg-surface border border-line-subtle shadow-xl z-20" role="listbox" aria-label="Mention someone">
+                    {people.map((m, i) => (
+                        <button
+                            key={m.id}
+                            type="button"
+                            role="option"
+                            aria-selected={i === pick}
+                            onMouseDown={e => e.preventDefault()}
+                            onMouseEnter={() => setSelected(i)}
+                            onClick={() => insertMention(m)}
+                            className={`w-full flex items-center gap-3 px-4 py-2 text-left transition-colors ${i === pick ? 'bg-tint-strong' : ''}`}
+                        >
+                            <span className="w-6 h-6 rounded-full bg-primary/15 text-primary text-xs font-bold flex items-center justify-center shrink-0 uppercase">
+                                {m.name.slice(0, 1)}
+                            </span>
+                            <span className="text-sm font-bold truncate">
+                                <span className="text-text-main">@{m.name.slice(0, mention.query.length)}</span>
+                                <span className="text-text-muted">{m.name.slice(mention.query.length)}</span>
+                            </span>
+                            {i === pick && <span className="ml-auto text-[11px] text-text-muted shrink-0">Enter</span>}
+                        </button>
+                    ))}
+                </div>
+            )}
             {/* Replying to / editing */}
             {compose && (
                 <div className="flex items-center gap-2 mb-2 pl-3 pr-1 py-1.5 rounded-xl bg-tint">
@@ -416,6 +495,7 @@ export function ChatInput({
                     value={draft}
                     onChange={handleTextareaChange}
                     onKeyDown={handleKeyDown}
+                    onSelect={e => setCaret(e.currentTarget.selectionStart ?? 0)}
                     onPaste={handlePaste}
                     placeholder={connected ? 'Send a message…' : 'Connecting…'}
                     disabled={!connected}

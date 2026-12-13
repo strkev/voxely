@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
 import { ChevronDown, CircleSlash, Pin } from '@/lib/icons';
-import { parseLinks, formatTime, previewText } from './utils';
+import { renderText, formatTime, previewText } from './utils';
 import { PollCard } from './PollCard';
 import { ChatCardView } from './cards/ChatCardView';
 import { useKeepInView } from './cards/keepInView';
@@ -19,10 +19,12 @@ interface BubbleBodyProps {
     pinned?: boolean;
     /** Polls: a new choice of this user (empty: take the vote back). */
     onVote?: (pollId: string, options: string[]) => void;
+    /** Search term to mark in the text. */
+    query?: string;
 }
 
 /** The coloured bubble: quote, text, and "edited · time" at the bottom right. */
-export function BubbleBody({ msg, isOwn, currentUserId, quoted, onJumpTo, pinned, onVote }: BubbleBodyProps) {
+export function BubbleBody({ msg, isOwn, currentUserId, quoted, onJumpTo, pinned, onVote, query }: BubbleBodyProps) {
     // The quote: the loaded original if there is one, else the sender's snapshot.
     const reply = msg.reply;
     const quoteName = quoted ? quoted.name : reply?.name;
@@ -63,7 +65,7 @@ export function BubbleBody({ msg, isOwn, currentUserId, quoted, onJumpTo, pinned
             ) : msg.card ? (
                 <ChatCardView msg={msg} own={isOwn} />
             ) : (
-                parseLinks(msg.text)
+                renderText(msg.text, { mentions: msg.mentions, myId: currentUserId, own: isOwn, query })
             )}
 
             {/* Time, and whether it was edited or is pinned (WhatsApp style, bottom right) */}
@@ -104,6 +106,7 @@ interface MessageBubbleProps extends BubbleBodyProps {
 
 export function MessageBubble({ onOpenMenu, menuOpen, highlighted, ...body }: MessageBubbleProps) {
     const { msg, isOwn } = body;
+    const mentionsMe = !isOwn && !msg.deleted && !!msg.mentions?.some(m => m.id === body.currentUserId);
     const bubbleRef = useRef<HTMLDivElement>(null);
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const start = useRef<{ x: number; y: number } | null>(null);
@@ -172,6 +175,7 @@ export function MessageBubble({ onOpenMenu, menuOpen, highlighted, ...body }: Me
                         ${!msg.deleted && !isOwn ? 'hover:shadow-md' : ''}
                         ${menuOpen ? 'invisible' : ''}
                         ${highlighted ? 'animate-chat-flash' : ''}
+                        ${mentionsMe ? 'ring-2 ring-primary/50' : ''}
                     `}
                 >
                     <BubbleBody {...body} />

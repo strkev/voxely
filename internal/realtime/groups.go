@@ -239,6 +239,22 @@ func (h *Hub) ChatMessagePush(recipients []string, roomID, roomName, senderID, s
 	}
 }
 
+// ChatMentionPush notifies members named with @ in a message, also when they
+// muted the group: live in the app, else by push. Not throttled: a mention
+// is meant for one person, and sending is rate limited.
+func (h *Hub) ChatMentionPush(recipients []string, roomID, roomName, senderName string) {
+	h.emitToUsers(recipients, "chat:mention", map[string]any{"groupId": roomID, "groupName": roomName, "senderName": senderName})
+	if h.notifier == nil {
+		return
+	}
+	for _, uid := range recipients {
+		h.NotifyIfOffline(uid, push.Message{
+			Type: "group-mention", Title: roomName, Body: senderName + " mentioned you",
+			Tag: "mention-" + roomID, URL: "/dashboard?chat=" + roomID, TTL: 24 * time.Hour,
+		})
+	}
+}
+
 // ChatEpoch tells members that a new chat epoch exists, so open chats fetch
 // their key for it.
 func (h *Hub) ChatEpoch(memberIDs []string, roomID string, epoch int) {
