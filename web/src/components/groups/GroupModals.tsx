@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Modal as SharedModal, ModalBody } from '@/components/ui/Modal';
 import { useGroupsStore, type Group, type GroupMember } from '@/store/useGroupsStore';
 import { useFriendsStore } from '@/store/useFriendsStore';
@@ -6,7 +7,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { DEFAULT_AVATAR_COLOR, getContrastColor } from '@/lib/colors';
 import { toast } from '@/lib/toast';
 import { getPushState } from '@/lib/push';
-import { X, Crown, ShieldCheck, Bell, BellOff, Trash2, LogOut, Plus, Check, Pencil } from '@/lib/icons';
+import { X, Crown, ShieldCheck, ShieldOff, Bell, BellOff, Trash2, LogOut, Plus, Check, Pencil, UserMinus, UserPlus } from '@/lib/icons';
 import { Button, buttonClasses } from '@/components/ui/Button';
 
 // ── Shared bits ──────────────────────────────────────────────────────────────
@@ -134,6 +135,88 @@ function RoleBadge({ role }: { role: GroupMember['role'] }) {
     );
 }
 
+/** "Manage" menu of one member: admin rights and removing from the group. */
+function MemberMenu({ name, busy, isAdmin, onToggleAdmin, onRemove }: {
+    name: string;
+    busy: boolean;
+    isAdmin: boolean;
+    onToggleAdmin?: () => void;
+    onRemove?: () => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const [confirmRemove, setConfirmRemove] = useState(false);
+    const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number }>({ right: 0 });
+    const ref = useRef<HTMLDivElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+    const btn = useRef<HTMLButtonElement>(null);
+
+    useEffect(() => {
+        if (!open) return;
+        const dismiss = () => { setOpen(false); setConfirmRemove(false); };
+        const onDown = (e: MouseEvent) => {
+            const t = e.target as Node;
+            if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) dismiss();
+        };
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); dismiss(); } };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey, true);
+        window.addEventListener('scroll', dismiss, true);
+        window.addEventListener('resize', dismiss);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey, true);
+            window.removeEventListener('scroll', dismiss, true);
+            window.removeEventListener('resize', dismiss);
+        };
+    }, [open]);
+
+    // The panel scrolls (would clip an absolute menu) and the dashboard's
+    // dialog is transformed (would offset a fixed one) – so the menu is
+    // rendered into <body>, fixed next to the button, above dialogs.
+    const toggle = () => {
+        const r = btn.current?.getBoundingClientRect();
+        if (r) {
+            const right = window.innerWidth - r.right;
+            setPos(window.innerHeight - r.bottom < 160 ? { bottom: window.innerHeight - r.top + 4, right } : { top: r.bottom + 4, right });
+        }
+        setConfirmRemove(false);
+        setOpen(!open);
+    };
+    const pick = (fn?: () => void) => { setOpen(false); setConfirmRemove(false); fn?.(); };
+
+    const item = 'w-full text-left px-4 py-2.5 text-sm flex items-center gap-2.5 hover:bg-surface-2 transition-colors';
+    return (
+        <div ref={ref} className="relative shrink-0">
+            <button ref={btn} onClick={toggle} disabled={busy} aria-haspopup="menu" aria-expanded={open} aria-label={`Manage ${name}`}
+                className="h-8 px-3 rounded-lg text-xs font-semibold border border-line text-text-main bg-surface hover:bg-surface-3 transition-colors disabled:opacity-50">
+                Manage
+            </button>
+            {open && createPortal(
+                <div ref={menuRef} role="menu" data-popover-open className="fixed w-56 z-(--z-modal-nested) bg-surface border border-line-subtle rounded-xl shadow-xl overflow-hidden py-1" style={pos}>
+                    {onToggleAdmin && (
+                        <button role="menuitem" className={`${item} text-text-main`} onClick={() => pick(onToggleAdmin)}>
+                            {isAdmin
+                                ? <><ShieldOff className="w-4 h-4 text-text-muted" /> Remove admin rights</>
+                                : <><ShieldCheck className="w-4 h-4 text-text-muted" /> Make admin</>}
+                        </button>
+                    )}
+                    {onToggleAdmin && onRemove && <div className="my-1 h-px bg-surface-3" />}
+                    {onRemove && (confirmRemove ? (
+                        <button role="menuitem" className={`${item} text-danger`} onClick={() => pick(onRemove)}>
+                            <UserMinus className="w-4 h-4" /> Click again to remove
+                        </button>
+                    ) : (
+                        <button role="menuitem" className={`${item} text-danger`} onClick={() => setConfirmRemove(true)}>
+                            <UserMinus className="w-4 h-4" /> Remove from group
+                        </button>
+                    ))}
+                </div>,
+                document.body,
+            )}
+        </div>
+    );
+}
+
 export function GroupSettingsModal({ groupId, onClose }: { groupId: string; onClose: () => void }) {
     const name = useGroupsStore(s => s.groups.find(g => g.id === groupId)?.name);
     return (
@@ -192,102 +275,109 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
     const canRemove = (m: GroupMember) =>
         m.id !== me.id && (isOwner || (group.myRole === 'admin' && m.role === 'member'));
 
+    const heading = 'text-xs font-bold uppercase tracking-wider text-text-muted mb-2 px-1';
+    const iconBtn = 'w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-text-muted transition-colors hover:bg-tint hover:text-text-main disabled:opacity-40';
+    const rowBtn = 'w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium cursor-pointer';
+
     return (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-6">
             {/* Name */}
             {canManage && (
-                editingName ? (
-                    <form
-                        className="flex gap-2"
-                        onSubmit={async e => {
-                            e.preventDefault();
-                            if (await run(() => renameGroup(group.id, name.trim()))) setEditingName(false);
-                        }}
-                    >
-                        <RenameInput value={name} onChange={setName} />
-                        <button type="submit" className={primaryBtn} disabled={!name.trim() || busy} aria-label="Save name"><Check className="w-4 h-4" /></button>
-                    </form>
-                ) : (
-                    <button onClick={() => { setName(group.name); setEditingName(true); }} className="self-start inline-flex items-center gap-1.5 text-sm text-text-muted hover:text-text-main">
-                        <Pencil className="w-3.5 h-3.5" /> Rename group
-                    </button>
-                )
+                <section>
+                    <h3 className={heading}>Name</h3>
+                    {editingName ? (
+                        <form
+                            className="flex gap-2"
+                            onSubmit={async e => {
+                                e.preventDefault();
+                                if (await run(() => renameGroup(group.id, name.trim()))) setEditingName(false);
+                            }}
+                        >
+                            <RenameInput value={name} onChange={setName} />
+                            <button type="submit" className={primaryBtn} disabled={!name.trim() || busy} aria-label="Save name"><Check className="w-4 h-4" /></button>
+                            <button type="button" className={iconBtn + ' h-auto self-stretch'} onClick={() => setEditingName(false)} aria-label="Cancel"><X className="w-4 h-4" /></button>
+                        </form>
+                    ) : (
+                        <div className="flex items-center gap-2 pl-3 pr-1 py-1 rounded-xl bg-surface-2 border border-line-subtle">
+                            <span className="flex-1 min-w-0 text-sm font-medium text-text-main truncate">{group.name}</span>
+                            <button onClick={() => { setName(group.name); setEditingName(true); }} className={iconBtn} title="Rename group" aria-label="Rename group">
+                                <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+                    )}
+                </section>
             )}
 
             {/* Notifications: only once push is on for this device (Settings → Notifications) */}
             {pushOn && <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-surface-2 border border-line-subtle cursor-pointer">
-                <span className="flex items-center gap-3">
-                    {group.notify ? <Bell className="w-4 h-4 text-primary" /> : <BellOff className="w-4 h-4 text-text-muted" />}
-                    <span className="flex flex-col">
+                <span className="flex items-center gap-3 min-w-0">
+                    {group.notify ? <Bell className="w-4 h-4 shrink-0 text-primary" /> : <BellOff className="w-4 h-4 shrink-0 text-text-muted" />}
+                    <span className="flex flex-col min-w-0">
                         <span className="text-sm font-medium text-text-main">Notify me</span>
                         <span className="text-xs text-text-muted">When someone writes or enters the voice room</span>
                     </span>
                 </span>
-                <input type="checkbox" className="accent-[var(--color-primary)] w-4 h-4" checked={group.notify}
+                <input type="checkbox" className="accent-[var(--color-primary)] w-4 h-4 shrink-0" checked={group.notify}
                     onChange={e => run(() => setNotify(group.id, e.currentTarget.checked))} />
             </label>}
 
             {/* Members */}
-            <div>
-                <p className="text-sm font-medium text-text-main mb-2">Members · {group.members.length}</p>
-                <ul className="flex flex-col gap-1">
-                    {group.members.map(m => (
-                        <li key={m.id} className="flex items-center gap-3 px-2 py-1.5 rounded-xl hover:bg-tint">
-                            <Avatar name={m.name} color={m.avatarColor} size={30} />
-                            <span className="flex-1 min-w-0 flex items-center gap-2">
-                                <span className="text-sm text-text-main truncate">{m.name}{m.id === me.id ? ' (you)' : ''}</span>
-                                <RoleBadge role={m.role} />
-                            </span>
-                            {isOwner && m.role !== 'owner' && (
-                                <button
-                                    disabled={busy}
-                                    onClick={() => run(() => setRole(group.id, m.id, m.role === 'admin' ? 'member' : 'admin'),
-                                        m.role === 'admin' ? `${m.name} is now a member` : `${m.name} is now an admin`)}
-                                    className="h-8 px-2.5 rounded-lg text-xs font-semibold border border-line text-text-main hover:bg-surface-2"
-                                >
-                                    {m.role === 'admin' ? 'Make member' : 'Make admin'}
-                                </button>
-                            )}
-                            {canRemove(m) && (
-                                <button
-                                    disabled={busy}
-                                    aria-label={`Remove ${m.name}`}
-                                    title={`Remove ${m.name}`}
-                                    onClick={() => run(() => removeMember(group.id, m.id), `${m.name} was removed`)}
-                                    className="h-8 w-8 rounded-lg flex items-center justify-center text-danger hover:bg-danger-soft"
-                                >
-                                    <X className="w-4 h-4" />
-                                </button>
-                            )}
-                        </li>
-                    ))}
+            <section>
+                <h3 className={heading}>Members · {group.members.length}</h3>
+                <ul className="flex flex-col gap-2">
+                    {group.members.map(m => {
+                        const canToggleAdmin = isOwner && m.role !== 'owner';
+                        return (
+                            <li key={m.id} className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-surface-2 border border-line-subtle">
+                                <Avatar name={m.name} color={m.avatarColor} size={32} />
+                                {/* Name and role tag side by side; the tag goes below on phones
+                                    and whenever the name needs the room (long names). */}
+                                <span className="flex-1 min-w-0 flex flex-col items-start gap-1 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2">
+                                    <span className="max-w-full text-sm font-medium text-text-main truncate" title={m.name}>{m.name}{m.id === me.id ? ' (you)' : ''}</span>
+                                    <span className="shrink-0 empty:hidden"><RoleBadge role={m.role} /></span>
+                                </span>
+                                {(canToggleAdmin || canRemove(m)) && (
+                                    <MemberMenu
+                                        name={m.name}
+                                        busy={busy}
+                                        isAdmin={m.role === 'admin'}
+                                        onToggleAdmin={canToggleAdmin ? () => run(() => setRole(group.id, m.id, m.role === 'admin' ? 'member' : 'admin'),
+                                            m.role === 'admin' ? `${m.name} is now a member` : `${m.name} is now an admin`) : undefined}
+                                        onRemove={canRemove(m) ? () => run(() => removeMember(group.id, m.id), `${m.name} was removed`) : undefined}
+                                    />
+                                )}
+                            </li>
+                        );
+                    })}
                 </ul>
-            </div>
+            </section>
 
             {/* Add friends */}
             {canManage && addable.length > 0 && (
-                <div>
-                    <p className="text-sm font-medium text-text-main mb-2">Add friends</p>
-                    <ul className="flex flex-col gap-1 max-h-48 overflow-y-auto">
+                <section>
+                    <h3 className={heading}>Add friends</h3>
+                    <ul className="flex flex-col gap-2 max-h-56 overflow-y-auto">
                         {addable.map(f => (
-                            <li key={f.id} className="flex items-center gap-3 px-2 py-1.5 rounded-xl hover:bg-tint">
-                                <Avatar name={f.name} color={f.avatarColor} size={30} />
-                                <span className="flex-1 text-sm text-text-main truncate">{f.name}</span>
+                            <li key={f.id} className="flex items-center gap-3 px-3 py-2 rounded-xl bg-surface-2 border border-line-subtle">
+                                <Avatar name={f.name} color={f.avatarColor} size={32} />
+                                <span className="flex-1 min-w-0 text-sm font-medium text-text-main truncate">{f.name}</span>
                                 <button
                                     disabled={busy}
                                     onClick={() => run(() => addMember(group.id, f.id), `${f.name} added`)}
-                                    className="h-8 px-2.5 rounded-lg text-xs font-semibold text-primary border border-primary/30 hover:bg-primary/10 inline-flex items-center gap-1"
+                                    className={`${iconBtn} hover:!bg-primary/10 hover:!text-primary`}
+                                    title={`Add ${f.name}`}
+                                    aria-label={`Add ${f.name}`}
                                 >
-                                    <Plus className="w-3.5 h-3.5" /> Add
+                                    <UserPlus className="w-4 h-4" />
                                 </button>
                             </li>
                         ))}
                     </ul>
-                </div>
+                </section>
             )}
 
             {/* Leave / delete */}
-            <div className="flex flex-col gap-2 pt-2 border-t border-line-subtle">
+            <section className="pt-4 border-t border-line-subtle">
                 {confirm ? (
                     <div className="p-3 rounded-xl bg-danger-soft border border-danger-line flex flex-col gap-3">
                         <p className="text-sm text-text-main">
@@ -297,12 +387,12 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
                                     ? 'Leave this group? Ownership passes to an admin (or the longest member). If you are the last one, the group is deleted.'
                                     : 'Leave this group? You can only come back if an admin adds you again.'}
                         </p>
-                        <div className="flex gap-2">
-                            <Button variant="secondary" size="md" className="flex-1" onClick={() => setConfirm(null)}>Cancel</Button>
+                        <div className="flex flex-wrap gap-2">
+                            <Button variant="secondary" size="md" className="flex-1 min-w-[7rem]" onClick={() => setConfirm(null)}>Cancel</Button>
                             <Button
                                 variant="danger"
                                 size="md"
-                                className="flex-1"
+                                className="flex-1 min-w-[7rem]"
                                 disabled={busy}
                                 onClick={async () => {
                                     const ok = confirm === 'delete'
@@ -311,23 +401,23 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
                                     if (ok) onClose();
                                 }}
                             >
-                                {confirm === 'delete' ? 'Delete group' : 'Leave group'}
+                                {confirm === 'delete' ? 'Delete' : 'Leave'}
                             </Button>
                         </div>
                     </div>
                 ) : (
-                    <div className="flex gap-2">
-                        <Button variant="secondary" size="md" className="flex-1" onClick={() => setConfirm('leave')}>
-                            <LogOut className="w-4 h-4" /> Leave group
-                        </Button>
+                    <div className="flex flex-col gap-0.5">
+                        <button onClick={() => setConfirm('leave')} className={`${rowBtn} text-text-main`}>
+                            <LogOut className="w-4 h-4 text-text-muted" /> Leave group
+                        </button>
                         {isOwner && (
-                            <Button variant="danger-outline" size="md" className="flex-1" onClick={() => setConfirm('delete')}>
+                            <button onClick={() => setConfirm('delete')} className={`${rowBtn} text-danger`}>
                                 <Trash2 className="w-4 h-4" /> Delete group
-                            </Button>
+                            </button>
                         )}
                     </div>
                 )}
-            </div>
+            </section>
         </div>
     );
 }

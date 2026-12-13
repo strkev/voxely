@@ -1,6 +1,12 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { X, Volume2, VolumeX } from '@/lib/icons';
+import { X, Volume2, VolumeX, RotateCcw } from '@/lib/icons';
 import { Modal } from '@/components/ui/Modal';
+
+/** Per-person volume in percent: 100 is normal, above that is amplified. */
+export const VOLUME_DEFAULT = 100;
+export const VOLUME_MAX = 200;
+
+const clampVolume = (v: number) => Math.max(0, Math.min(VOLUME_MAX, Math.round(v)));
 
 interface VolumeModalProps {
     isOpen: boolean;
@@ -10,6 +16,7 @@ interface VolumeModalProps {
     participantName: string;
 }
 
+/** Phones (and narrow windows): a big vertical slider in a dialog. */
 export function VolumeModal({
     isOpen,
     onClose,
@@ -23,19 +30,22 @@ export function VolumeModal({
     const currentVolume = localDragVolume !== null ? localDragVolume : volume;
 
     const lastUpdateRef = useRef<number>(0);
+    // The last dragged value, so releasing always applies it (updates are throttled).
+    const localDragVolumeRef = useRef<number | null>(null);
+    localDragVolumeRef.current = localDragVolume;
 
     const handleUpdateVolume = useCallback((clientY: number) => {
         if (!sliderRef.current) return;
         const rect = sliderRef.current.getBoundingClientRect();
-        const height = rect.height;
-        const y = clientY - rect.top;
-        let percentage = 100 - (y / height) * 100;
-        percentage = Math.max(0, Math.min(100, Math.round(percentage)));
-        setLocalDragVolume(percentage);
-        
+        let v = (1 - (clientY - rect.top) / rect.height) * VOLUME_MAX;
+        // Snap to 100 % so the normal level is easy to hit.
+        if (Math.abs(v - VOLUME_DEFAULT) < 4) v = VOLUME_DEFAULT;
+        v = clampVolume(v);
+        setLocalDragVolume(v);
+
         const now = Date.now();
         if (now - lastUpdateRef.current > 32) {
-            onVolumeChange(percentage);
+            onVolumeChange(v);
             lastUpdateRef.current = now;
         }
     }, [onVolumeChange]);
@@ -57,6 +67,7 @@ export function VolumeModal({
         const handleTouchMove = (e: TouchEvent) => handleUpdateVolume(e.touches[0].clientY);
         const handleEnd = () => {
             setIsDragging(false);
+            if (localDragVolumeRef.current !== null) onVolumeChange(localDragVolumeRef.current);
             setLocalDragVolume(null);
         };
 
@@ -71,17 +82,20 @@ export function VolumeModal({
             window.removeEventListener('touchmove', handleTouchMove);
             window.removeEventListener('touchend', handleEnd);
         };
-    }, [isDragging, handleUpdateVolume]);
+    }, [isDragging, handleUpdateVolume, onVolumeChange]);
 
     const onSliderKey = (e: React.KeyboardEvent) => {
         const step = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 5 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -5
-            : e.key === 'PageUp' ? 20 : e.key === 'PageDown' ? -20 : e.key === 'Home' ? -100 : e.key === 'End' ? 100 : 0;
+            : e.key === 'PageUp' ? 20 : e.key === 'PageDown' ? -20 : e.key === 'Home' ? -VOLUME_MAX : e.key === 'End' ? VOLUME_MAX : 0;
         if (!step) return;
         e.preventDefault();
-        onVolumeChange(Math.max(0, Math.min(100, volume + step)));
+        onVolumeChange(clampVolume(volume + step));
     };
 
     if (!isOpen) return null;
+
+    const fill = (currentVolume / VOLUME_MAX) * 100;
+    const normalAt = (VOLUME_DEFAULT / VOLUME_MAX) * 100;
 
     return (
         <Modal
@@ -91,7 +105,7 @@ export function VolumeModal({
         >
             {/* Header Info */}
             <div className="text-center space-y-2 pointer-events-none">
-                <h2 className="text-4xl font-bold text-white tracking-tight">
+                <h2 className="text-4xl font-bold text-white tracking-tight tabular-nums">
                     {currentVolume} <span className="text-white/40 font-light">%</span>
                 </h2>
                 <p className="text-white/60 text-sm font-medium uppercase tracking-wider">
@@ -106,8 +120,9 @@ export function VolumeModal({
                 aria-label={`Volume of ${participantName}`}
                 aria-orientation="vertical"
                 aria-valuemin={0}
-                aria-valuemax={100}
+                aria-valuemax={VOLUME_MAX}
                 aria-valuenow={currentVolume}
+                aria-valuetext={`${currentVolume} %`}
                 onKeyDown={onSliderKey}
                 onMouseDown={handleMouseDown}
                 onTouchStart={handleTouchStart}
@@ -116,27 +131,137 @@ export function VolumeModal({
                 {/* The Fill Background */}
                 <div
                     className="absolute bottom-0 left-0 right-0 bg-primary"
-                    style={{ height: `${currentVolume}%` }}
+                    style={{ height: `${fill}%` }}
                 />
+
+                {/* 100 % mark: above it the voice is amplified */}
+                <div className="absolute right-0 h-0.5 w-3 rounded-l-full bg-white/50 pointer-events-none" style={{ bottom: `${normalAt}%` }}>
+                    <span className="absolute right-4 -top-[7px] text-[10px] font-semibold text-white/70">100</span>
+                </div>
 
                 {/* Glass Effect Overlay */}
                 <div className="absolute inset-0 bg-gradient-to-b from-white/10 to-transparent pointer-events-none" />
 
                 {/* Icons inside slider */}
                 <div className="absolute inset-0 flex flex-col items-center justify-between p-8 pointer-events-none">
-                    <Volume2 className={`w-8 h-8 transition-colors duration-300 ${currentVolume > 50 ? 'text-white' : 'text-white/40'}`} />
+                    <Volume2 className={`w-8 h-8 transition-colors duration-300 ${currentVolume > VOLUME_DEFAULT ? 'text-white' : 'text-white/40'}`} />
                     <VolumeX className={`w-8 h-8 transition-colors duration-300 ${currentVolume === 0 ? 'text-white' : 'text-white/40'}`} />
                 </div>
             </div>
 
-            {/* Close Button */}
-            <button
-                onClick={onClose}
-                aria-label="Close"
-                className="p-4 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-lg border border-white/10"
-            >
-                <X className="w-6 h-6" />
-            </button>
+            <div className="flex items-center gap-3">
+                {currentVolume !== VOLUME_DEFAULT && (
+                    <button
+                        onClick={() => onVolumeChange(VOLUME_DEFAULT)}
+                        aria-label="Reset to 100 %"
+                        title="Reset to 100 %"
+                        className="p-4 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-lg border border-white/10"
+                    >
+                        <RotateCcw className="w-6 h-6" />
+                    </button>
+                )}
+                {/* Close Button */}
+                <button
+                    onClick={onClose}
+                    aria-label="Close"
+                    className="p-4 rounded-full bg-white/10 hover:bg-white/20 text-white transition-all duration-200 hover:scale-110 active:scale-95 shadow-lg border border-white/10"
+                >
+                    <X className="w-6 h-6" />
+                </button>
+            </div>
         </Modal>
+    );
+}
+
+/**
+ * Desktop: a small panel inside the person's tile, at the volume button.
+ * Closes on Escape or a click outside.
+ */
+export function VolumePopover({
+    onClose,
+    volume,
+    muted,
+    onVolumeChange,
+    onToggleMute,
+    participantName,
+}: {
+    onClose: () => void;
+    volume: number;
+    muted: boolean;
+    onVolumeChange: (volume: number) => void;
+    onToggleMute: () => void;
+    participantName: string;
+}) {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const onDown = (e: MouseEvent) => {
+            if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+        };
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } };
+        document.addEventListener('mousedown', onDown);
+        document.addEventListener('keydown', onKey, true);
+        return () => {
+            document.removeEventListener('mousedown', onDown);
+            document.removeEventListener('keydown', onKey, true);
+        };
+    }, [onClose]);
+
+    const silent = muted || volume === 0;
+    const normalAt = (VOLUME_DEFAULT / VOLUME_MAX) * 100;
+
+    return (
+        <div
+            ref={ref}
+            role="dialog"
+            aria-label={`Volume of ${participantName}`}
+            onClick={e => e.stopPropagation()}
+            className="absolute top-2 left-2 z-40 w-[min(16rem,calc(100%-1rem))] p-3 rounded-xl bg-raised border border-line shadow-xl animate-in"
+        >
+            <div className="flex items-center justify-between gap-2 mb-2">
+                <span className="text-xs font-semibold text-text-main truncate">{participantName}</span>
+                <span className={`text-xs font-semibold tabular-nums shrink-0 ${volume > VOLUME_DEFAULT ? 'text-primary' : 'text-text-muted'}`}>
+                    {silent ? 'Muted' : `${volume} %`}
+                </span>
+            </div>
+            <div className="flex items-center gap-2">
+                <button
+                    onClick={onToggleMute}
+                    title={silent ? 'Unmute for me' : 'Mute for me'}
+                    aria-label={silent ? `Unmute ${participantName} for me` : `Mute ${participantName} for me`}
+                    className={`w-8 h-8 shrink-0 rounded-lg flex items-center justify-center transition-colors hover:bg-tint ${silent ? 'text-danger' : 'text-text-main'}`}
+                >
+                    {silent ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+                <div className="relative flex-1 flex items-center">
+                    <input
+                        type="range"
+                        min={0}
+                        max={VOLUME_MAX}
+                        step={5}
+                        value={volume}
+                        aria-label={`Volume of ${participantName}`}
+                        aria-valuetext={`${volume} %`}
+                        onInput={e => onVolumeChange(clampVolume(Number(e.currentTarget.value)))}
+                        className="w-full accent-[var(--color-primary)] cursor-pointer"
+                    />
+                    {/* 100 % mark */}
+                    <span
+                        className="absolute top-full mt-0.5 -translate-x-1/2 text-[10px] text-text-faint pointer-events-none"
+                        style={{ left: `${normalAt}%` }}
+                    >
+                        100
+                    </span>
+                </div>
+                <button
+                    onClick={() => onVolumeChange(VOLUME_DEFAULT)}
+                    disabled={volume === VOLUME_DEFAULT && !muted}
+                    title="Reset to 100 %"
+                    aria-label="Reset to 100 %"
+                    className="w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-text-muted transition-colors hover:bg-tint hover:text-text-main disabled:opacity-30 disabled:pointer-events-none"
+                >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+            </div>
+        </div>
     );
 }

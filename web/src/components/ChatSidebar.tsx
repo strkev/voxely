@@ -44,6 +44,10 @@ interface ChatSidebarProps {
     onLoadOlder?: () => void;
     /** Off where something else opens the panel (dashboard group chat). */
     showToggle?: boolean;
+    /** Room: the shield in the header opens the encryption details (safety numbers). */
+    onShowEncryption?: () => void;
+    /** A safety number changed: the shield turns amber. */
+    encryptionWarning?: boolean;
 }
 
 // ── ChatSidebar ───────────────────────────────────────────────────────────────
@@ -72,6 +76,8 @@ export function ChatSidebar({
     loadingOlder = false,
     onLoadOlder,
     showToggle = true,
+    onShowEncryption,
+    encryptionWarning = false,
 }: ChatSidebarProps) {
     const [mounted, setMounted] = useState(false);
 
@@ -248,8 +254,17 @@ export function ChatSidebar({
                             <div className="flex items-center gap-2">
                                 <MessageSquare className="w-4 h-4 text-primary" />
                                 <span className={`font-semibold text-sm text-text-main`}>{title}</span>
-                                {/* Connection indicator */}
-                                {connected ? (
+                                {/* Connection indicator; in a room it opens the encryption details */}
+                                {onShowEncryption ? (
+                                    <button
+                                        onClick={onShowEncryption}
+                                        title={encryptionWarning ? 'A safety number changed – check it' : connected ? 'End-to-end encrypted – show safety numbers' : 'Encryption starting – show details'}
+                                        aria-label={encryptionWarning ? 'Encryption details: a safety number changed' : 'Encryption details'}
+                                        className={`p-1 -m-1 rounded-lg flex items-center justify-center transition-colors hover:bg-tint ${encryptionWarning ? 'text-warning' : connected ? 'text-success' : 'text-danger'}`}
+                                    >
+                                        {encryptionWarning || !connected ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
+                                    </button>
+                                ) : connected ? (
                                     <span title={persistent ? 'End-to-end encrypted, kept until the group is deleted' : 'e2e encryption active'} className="flex items-center justify-center">
                                         <ShieldCheck className="w-4 h-4 text-success hover:opacity-80 transition-colors" />
                                     </span>

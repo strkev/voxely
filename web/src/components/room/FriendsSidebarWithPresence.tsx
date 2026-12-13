@@ -17,7 +17,8 @@ export function FriendsSidebarWithPresence({
     isRoomOpen: boolean;
     onInvite: (friendId: string) => void;
     onOpenRequests: () => void;
-    onClose: () => void;
+    /** Phones: closes the overlay. Without it the sidebar collapses instead (desktop). */
+    onClose?: () => void;
     onToggleOpen?: (isOpen: boolean) => void;
     onCall: (friendId: string) => void;
     callDisabledReason?: (friendId: string) => string | undefined;

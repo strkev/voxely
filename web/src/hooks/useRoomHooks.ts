@@ -30,9 +30,9 @@ export function useRightPanelLayout(width: number) {
     return { full, width: full ? windowWidth : width };
 }
 
-export function useThemeBackground(theme: string) {
+export function useThemeBackground(theme: string, enabled = true) {
     useEffect(() => {
-        if (typeof document === 'undefined') return;
+        if (typeof document === 'undefined' || !enabled) return;
         const bodyBg = document.body.style.backgroundColor;
         const htmlBg = document.documentElement.style.backgroundColor;
 
@@ -45,7 +45,7 @@ export function useThemeBackground(theme: string) {
             document.body.style.backgroundColor = bodyBg;
             document.documentElement.style.backgroundColor = htmlBg;
         };
-    }, [theme]);
+    }, [theme, enabled]);
 }
 
 export function usePreventTabClose(isActive: boolean) {
@@ -57,4 +57,22 @@ export function usePreventTabClose(isActive: boolean) {
         window.addEventListener('beforeunload', handleBeforeUnload);
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
     }, [isActive]);
+}
+
+const TOUCH_QUERY = '(hover: none) and (pointer: coarse)';
+
+/**
+ * Phone-style controls: on touch screens (no hover) and in narrow windows.
+ * Controls are then always visible, bigger and fewer.
+ */
+export function useCompactUI(): boolean {
+    const width = useWindowWidth();
+    const [touch, setTouch] = useState(() => typeof window !== 'undefined' && window.matchMedia(TOUCH_QUERY).matches);
+    useEffect(() => {
+        const mq = window.matchMedia(TOUCH_QUERY);
+        const on = () => setTouch(mq.matches);
+        mq.addEventListener('change', on);
+        return () => mq.removeEventListener('change', on);
+    }, []);
+    return touch || width < 640;
 }

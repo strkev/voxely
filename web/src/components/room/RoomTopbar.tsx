@@ -1,6 +1,7 @@
+import { CallTimer } from '@/components/call/CallTimer';
 import React, { useCallback, useEffect } from 'react';
-import { Users, Unlock, Lock, LogOut, ImageIcon, ShieldCheck, ShieldAlert } from '@/lib/icons';
-import { EncryptionSidebar, useE2EEReady, useKeyWarnings } from '@/components/room/EncryptionSidebar';
+import { Users, Unlock, Lock, LogOut, ImageIcon, Settings } from '@/lib/icons';
+import { EncryptionSidebar, useKeyWarnings } from '@/components/room/EncryptionSidebar';
 import { useLocalParticipant, useChat, useConnectionState } from '@/lib/livekit-react';
 import { ConnectionState } from 'livekit-client';
 import { ChatSidebar } from '@/components/ChatSidebar';
@@ -97,7 +98,6 @@ export function RoomTopbar({
         if (unread > 0) setUnread(0);
     }, [unread, setUnread]);
 
-    const e2eeReady = useE2EEReady();
     const showE2EE = useUIStore(s => s.e2eeOpen);
     const setShowE2EE = useUIStore(s => s.setE2eeOpen);
     const group = useGroupsStore(s => (roomKind === 'group' ? s.groups.find(g => g.id === roomId) : undefined));
@@ -105,6 +105,7 @@ export function RoomTopbar({
     const setShowGroupSettings = useUIStore(s => s.setGroupSettingsOpen);
     const closeGroupSettings = useCallback(() => setShowGroupSettings(false), [setShowGroupSettings]);
     const keyWarnings = useKeyWarnings();
+    const e2eeFromChat = React.useRef(false);
 
     // End-to-end encrypted chat over the LiveKit data channel (gone when the call ends)
     const { send, chatMessages } = useChat();
@@ -184,12 +185,12 @@ export function RoomTopbar({
 
     return (
         <>
-            <div className="absolute top-4 left-0 right-0 z-(--z-room-ui) flex items-center px-3 sm:px-4 gap-2 sm:gap-3 overflow-visible py-2 -my-2 flex-wrap sm:flex-nowrap">
-            {/* Friends toggle button */}
+            <div className="absolute top-4 left-0 right-0 z-(--z-room-ui) flex flex-nowrap items-center px-3 sm:px-4 gap-1.5 sm:gap-3 overflow-visible py-2 -my-2">
+            {/* Friends toggle (phones only; on larger screens the sidebar sits at the left) */}
             <button
                 onClick={() => setFriendsSidebarOpen(o => !o)}
                 aria-label="Friends"
-                className="shrink-0 flex items-center bg-glass hover:bg-surface backdrop-blur-md border border-glass-line hover:border-primary/40 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium text-text-main hover:text-primary transition-all duration-150 shadow-sm"
+                className="sm:hidden shrink-0 flex items-center bg-glass hover:bg-surface backdrop-blur-md border border-glass-line hover:border-primary/40 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium text-text-main hover:text-primary transition-all duration-150 shadow-sm"
             >
                 <div className="relative flex items-center justify-center">
                     <Users className="w-4 h-4" />
@@ -206,7 +207,7 @@ export function RoomTopbar({
             {roomKind !== 'group' && <button
                 onClick={() => handleToggleOpenRoom(!isRoomOpen)}
                 title={isRoomOpen ? 'Room is open to friends (click to close)' : 'Room is closed (click to open)'}
-                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none ${isRoomOpen ? 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/20 hover:border-primary/40' : 'bg-glass hover:bg-surface text-text-muted hover:text-primary border-glass-line hover:border-primary/40'}`}
+                className={`hidden sm:flex shrink-0 items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none ${isRoomOpen ? 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/20 hover:border-primary/40' : 'bg-glass hover:bg-surface text-text-muted hover:text-primary border-glass-line hover:border-primary/40'}`}
             >
                 {isRoomOpen ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             </button>}
@@ -216,32 +217,31 @@ export function RoomTopbar({
                 <button
                     onClick={() => setShowGroupSettings(o => !o)}
                     aria-expanded={showGroupSettings}
-                    className={`min-w-0 flex items-center gap-2 h-[42px] px-3.5 rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border text-text-main hover:bg-surface hover:border-primary/40 transition-colors ${showGroupSettings ? 'bg-primary/10 border-primary/40' : 'bg-glass border-glass-line'}`}
+                    className={`min-w-0 flex items-center justify-center gap-2 h-[42px] ${isCompact ? 'w-[42px] shrink-0' : 'px-3.5'} rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border text-text-main hover:bg-surface hover:border-primary/40 transition-colors ${showGroupSettings ? 'bg-primary/10 border-primary/40' : 'bg-glass border-glass-line'}`}
                     title={`${group?.name || roomName}: members and settings`}
                     aria-label={`Group ${group?.name || roomName}: members and settings`}
                 >
-                    <Users className="w-4 h-4 shrink-0 text-primary" />
-                    <span className="truncate max-w-[10rem] sm:max-w-[16rem]">{group?.name || roomName}</span>
+                    <Settings className="w-4 h-4 shrink-0 text-primary" />
+                    {/* Narrow screens: icon only, like the other top bar buttons */}
+                    {!isCompact && <span className="truncate max-w-[10rem] sm:max-w-[16rem]">{group?.name || roomName}</span>}
                 </button>
             )}
-            {/* End-to-end encryption status + safety numbers (right of the group name) */}
-            <button
-                onClick={() => setShowE2EE(!showE2EE)}
-                title={keyWarnings.length > 0
-                    ? 'A safety number changed – check it'
-                    : e2eeReady ? 'End-to-end encrypted – verify safety numbers' : 'Establishing end-to-end encryption…'}
-                aria-label={keyWarnings.length > 0 ? 'Encryption details: a safety number changed' : 'Encryption details'}
-                aria-expanded={showE2EE}
-                className={`shrink-0 flex items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none bg-glass hover:bg-surface border-glass-line hover:border-primary/40 ${keyWarnings.length > 0 ? 'text-warning' : e2eeReady ? 'text-success' : 'text-text-muted animate-pulse'}`}
-            >
-                {keyWarnings.length > 0 ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
-            </button>
-            <EncryptionSidebar isOpen={showE2EE} onClose={() => setShowE2EE(false)} />
+            {/* Encryption details (safety numbers): opened from the chat's shield */}
+            <EncryptionSidebar
+                isOpen={showE2EE}
+                onClose={() => {
+                    setShowE2EE(false);
+                    // Opened from the chat's shield: closing goes back to the chat.
+                    if (e2eeFromChat.current) setChatOpen(true);
+                    e2eeFromChat.current = false;
+                }}
+            />
+            <CallTimer compact={isCompact} />
 
             {showGroupSettings && group && (
                 <RightPanel
                     label={`${group.name}: members and settings`}
-                    icon={<Users className="w-4 h-4 shrink-0 text-primary" />}
+                    icon={<Settings className="w-4 h-4 shrink-0 text-primary" />}
                     title={group.name}
                     closeLabel="Close group settings"
                     onClose={closeGroupSettings}
@@ -281,6 +281,8 @@ export function RoomTopbar({
                 hasOlder={isGroup && groupChat.hasMore}
                 loadingOlder={groupChat.loadingOlder}
                 onLoadOlder={groupChat.loadOlder}
+                onShowEncryption={() => { e2eeFromChat.current = true; setShowE2EE(true); }}
+                encryptionWarning={keyWarnings.length > 0}
             />
 
             <button
