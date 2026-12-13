@@ -26,6 +26,19 @@ const (
 	ChatWrappedKeyLen = 12 + 32 + 16
 	ChatSignatureLen  = 64 // ECDSA P-256, IEEE P1363 (r ‖ s) as WebCrypto makes it
 	ChatPageMax       = 100
+	// ChatEditWindow is how long after sending a message can be edited.
+	// Deleting has no limit.
+	ChatEditWindow = 30 * time.Minute
+	// MaxChatPins is how many messages a group can have pinned; pinning
+	// another one unpins the oldest.
+	MaxChatPins = 3
+	// MaxChatResponse is the largest encrypted card response (a checklist
+	// with items a member added is the biggest).
+	MaxChatResponse = 8 << 10
+	// MaxResponseCards is how many cards one responses request may ask for.
+	MaxResponseCards = 100
+	// MaxReminderAhead is how far ahead a reminder may be set.
+	MaxReminderAhead = 366 * 24 * time.Hour
 )
 
 var (
@@ -35,6 +48,12 @@ var (
 	ErrMembersChanged = errors.New("group members changed")
 	// ErrNoAccountKeys: the account has no key pair yet (legacy login).
 	ErrNoAccountKeys = errors.New("no account keys")
+	// ErrNotSender: only the sender may edit or delete a message.
+	ErrNotSender = errors.New("not the sender")
+	// ErrEditWindow: the message is too old to be edited.
+	ErrEditWindow = errors.New("edit window over")
+	// ErrMessageDeleted: a deleted message cannot be edited.
+	ErrMessageDeleted = errors.New("message deleted")
 )
 
 // ChatMember is a member's public account keys (nil for legacy accounts).
@@ -62,14 +81,21 @@ type NewEpochKey struct {
 }
 
 type ChatMessage struct {
-	ID         string    `json:"id"`
-	Seq        int64     `json:"seq"`
-	Epoch      int       `json:"epoch"`
-	SenderID   string    `json:"senderId"`
-	SenderName string    `json:"senderName"` // "" when the account was deleted
-	CreatedAt  time.Time `json:"createdAt"`
-	Ciphertext []byte    `json:"ciphertext"`
+	ID         string     `json:"id"`
+	Seq        int64      `json:"seq"`
+	Epoch      int        `json:"epoch"`
+	SenderID   string     `json:"senderId"`
+	SenderName string     `json:"senderName"` // "" when the account was deleted
+	CreatedAt  time.Time  `json:"createdAt"`
+	Ciphertext []byte     `json:"ciphertext"` // nil once deleted
+	EditedAt   *time.Time `json:"editedAt,omitempty"`
+	DeletedAt  *time.Time `json:"deletedAt,omitempty"`
+	PinnedAt   *time.Time `json:"pinnedAt,omitempty"`
 }
+
+// chatMessageColumns matches ChatMessage field by field (m = chat_messages,
+// u = users LEFT JOINed on the sender).
+const chatMessageColumns = `m.id::text, m.seq, m.epoch, m.sender_id::text, COALESCE(u.name, ''), m.created_at, m.ciphertext, m.edited_at, m.deleted_at, m.pinned_at`
 
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
@@ -247,7 +273,7 @@ func (s *Store) ChatMessages(ctx context.Context, roomID, userID string, before 
 		limit = ChatPageMax
 	}
 	rows, err := s.db.Query(ctx, `
-		SELECT m.id::text, m.seq, m.epoch, m.sender_id::text, COALESCE(u.name, ''), m.created_at, m.ciphertext
+		SELECT `+chatMessageColumns+`
 		FROM chat_messages m
 		JOIN chat_epoch_keys k ON k.room_id = m.room_id AND k.epoch = m.epoch AND k.user_id = $2
 		LEFT JOIN users u ON u.id = m.sender_id
@@ -258,4 +284,315 @@ func (s *Store) ChatMessages(ctx context.Context, roomID, userID string, before 
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[ChatMessage])
+}
+
+// EditChatMessage replaces the ciphertext of the sender's own message. Only
+// within ChatEditWindow, and only while the message's epoch is still the
+// current one: after a membership change the edit would be readable with a
+// key that removed members still hold.
+func (s *Store) EditChatMessage(ctx context.Context, roomID, senderID, id string, ciphertext []byte) (ChatMessage, error) {
+	var m ChatMessage
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// Shared lock: no epoch is created while this edit is checked.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id = $1 FOR SHARE`, roomID); err != nil {
+			return err
+		}
+		var (
+			sender  string
+			epoch   int
+			expired bool
+			deleted bool
+		)
+		// The database clock decides, the same one that set created_at.
+		err := tx.QueryRow(ctx, `
+			SELECT sender_id::text, epoch, created_at < now() - make_interval(secs => $3), deleted_at IS NOT NULL
+			FROM chat_messages WHERE room_id = $1 AND id = $2 FOR UPDATE`, roomID, id, ChatEditWindow.Seconds()).Scan(&sender, &epoch, &expired, &deleted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		switch {
+		case sender != senderID:
+			return ErrNotSender
+		case deleted:
+			return ErrMessageDeleted
+		case expired:
+			return ErrEditWindow
+		}
+		latest, current, err := chatState(ctx, tx, roomID)
+		if err != nil {
+			return err
+		}
+		if !current || epoch != latest {
+			return ErrEpochStale
+		}
+		if _, err := tx.Exec(ctx, `UPDATE chat_messages SET ciphertext = $3, edited_at = now() WHERE room_id = $1 AND id = $2`,
+			roomID, id, ciphertext); err != nil {
+			return err
+		}
+		m, err = chatMessage(ctx, tx, roomID, id)
+		return err
+	})
+	return m, err
+}
+
+// DeleteChatMessage removes the text of the sender's own message for good
+// and leaves a tombstone. Deleting twice is not an error.
+// wasPinned tells the caller to announce the changed pins.
+func (s *Store) DeleteChatMessage(ctx context.Context, roomID, senderID, id string) (m ChatMessage, wasPinned bool, err error) {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var sender string
+		err := tx.QueryRow(ctx, `SELECT sender_id::text, pinned_at IS NOT NULL FROM chat_messages WHERE room_id = $1 AND id = $2 FOR UPDATE`,
+			roomID, id).Scan(&sender, &wasPinned)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if sender != senderID {
+			return ErrNotSender
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE chat_messages SET ciphertext = NULL, edited_at = NULL, deleted_at = now(), pinned_at = NULL, pinned_by = NULL
+			WHERE room_id = $1 AND id = $2 AND deleted_at IS NULL`, roomID, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM chat_card_responses WHERE room_id = $1 AND message_id = $2`, roomID, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM chat_reminders WHERE room_id = $1 AND message_id = $2`, roomID, id); err != nil {
+			return err
+		}
+		m, err = chatMessage(ctx, tx, roomID, id)
+		return err
+	})
+	return m, wasPinned, err
+}
+
+// PinChatMessage pins (or unpins) a message for the whole group. Any member
+// may, but only a message they can read (an epoch whose key they hold) and
+// that is not deleted. Beyond MaxChatPins the oldest pins are dropped.
+func (s *Store) PinChatMessage(ctx context.Context, roomID, userID, id string, pin bool) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// Serialises pins per group, so the limit holds.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id = $1 FOR UPDATE`, roomID); err != nil {
+			return err
+		}
+		var deleted bool
+		err := tx.QueryRow(ctx, `
+			SELECT m.deleted_at IS NOT NULL FROM chat_messages m
+			JOIN chat_epoch_keys k ON k.room_id = m.room_id AND k.epoch = m.epoch AND k.user_id = $3
+			WHERE m.room_id = $1 AND m.id = $2`, roomID, id, userID).Scan(&deleted)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if !pin {
+			_, err := tx.Exec(ctx, `UPDATE chat_messages SET pinned_at = NULL, pinned_by = NULL WHERE room_id = $1 AND id = $2`, roomID, id)
+			return err
+		}
+		if deleted {
+			return ErrMessageDeleted
+		}
+		if _, err := tx.Exec(ctx, `UPDATE chat_messages SET pinned_at = now(), pinned_by = $3 WHERE room_id = $1 AND id = $2`,
+			roomID, id, userID); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			UPDATE chat_messages SET pinned_at = NULL, pinned_by = NULL
+			WHERE room_id = $1 AND pinned_at IS NOT NULL AND id NOT IN (
+				SELECT id FROM chat_messages WHERE room_id = $1 AND pinned_at IS NOT NULL
+				ORDER BY pinned_at DESC, seq DESC LIMIT $2)`, roomID, MaxChatPins)
+		return err
+	})
+}
+
+// ChatResponse is one member's encrypted response to a card (a vote, an
+// RSVP, ticked items, a random seed). Nil ciphertext: taken back.
+type ChatResponse struct {
+	MessageID  string    `json:"messageId"`
+	UserID     string    `json:"userId"`
+	Epoch      int       `json:"epoch"`
+	Ciphertext []byte    `json:"ciphertext"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// RespondToCard stores (or with nil ciphertext, takes back) userID's
+// response to a card. It is encrypted in the current epoch, so members
+// removed since the card was sent cannot read it; the member must be able to
+// read the card itself. The server cannot tell a card from another message:
+// responses to anything else are simply ignored by the browsers.
+func (s *Store) RespondToCard(ctx context.Context, roomID, userID, messageID string, epoch int, ciphertext []byte) (ChatResponse, error) {
+	v := ChatResponse{MessageID: messageID, UserID: userID, Epoch: epoch, Ciphertext: ciphertext}
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		// Shared lock: no epoch is created while this response is checked.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id = $1 FOR SHARE`, roomID); err != nil {
+			return err
+		}
+		if err := readableMessage(ctx, tx, roomID, userID, messageID); err != nil {
+			return err
+		}
+		if ciphertext == nil {
+			_, err := tx.Exec(ctx, `DELETE FROM chat_card_responses WHERE room_id = $1 AND message_id = $2 AND user_id = $3`, roomID, messageID, userID)
+			v.UpdatedAt = time.Now()
+			return err
+		}
+		latest, current, err := chatState(ctx, tx, roomID)
+		if err != nil {
+			return err
+		}
+		if !current || epoch != latest {
+			return ErrEpochStale
+		}
+		return tx.QueryRow(ctx, `
+			INSERT INTO chat_card_responses (room_id, message_id, user_id, epoch, ciphertext) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (room_id, message_id, user_id) DO UPDATE SET epoch = $4, ciphertext = $5, updated_at = now()
+			RETURNING updated_at`, roomID, messageID, userID, epoch, ciphertext).Scan(&v.UpdatedAt)
+	})
+	return v, err
+}
+
+// readableMessage: the message exists, is not deleted, and userID holds the
+// key of its epoch (ErrNotFound / ErrMessageDeleted otherwise).
+func readableMessage(ctx context.Context, tx pgx.Tx, roomID, userID, messageID string) error {
+	var deleted bool
+	err := tx.QueryRow(ctx, `
+		SELECT m.deleted_at IS NOT NULL FROM chat_messages m
+		JOIN chat_epoch_keys k ON k.room_id = m.room_id AND k.epoch = m.epoch AND k.user_id = $3
+		WHERE m.room_id = $1 AND m.id = $2`, roomID, messageID, userID).Scan(&deleted)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if deleted {
+		return ErrMessageDeleted
+	}
+	return nil
+}
+
+// CardResponses returns the responses to the given cards that userID can
+// read: the card and the response both in epochs whose key they hold.
+func (s *Store) CardResponses(ctx context.Context, roomID, userID string, messageIDs []string) ([]ChatResponse, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT v.message_id::text, v.user_id::text, v.epoch, v.ciphertext, v.updated_at
+		FROM chat_card_responses v
+		JOIN chat_messages m ON m.room_id = v.room_id AND m.id = v.message_id
+		JOIN chat_epoch_keys km ON km.room_id = m.room_id AND km.epoch = m.epoch AND km.user_id = $2
+		JOIN chat_epoch_keys kv ON kv.room_id = v.room_id AND kv.epoch = v.epoch AND kv.user_id = $2
+		WHERE v.room_id = $1 AND v.message_id = ANY($3::uuid[]) AND m.deleted_at IS NULL
+		ORDER BY v.updated_at`, roomID, userID, messageIDs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ChatResponse])
+}
+
+// ── Reminders (events, countdowns) ───────────────────────────────────────────
+
+// ChatReminder is a member's reminder for a card.
+type ChatReminder struct {
+	MessageID string    `json:"messageId"`
+	Kind      string    `json:"kind"`
+	At        time.Time `json:"at"`
+	Sent      bool      `json:"sent"`
+}
+
+// SetChatReminder asks for a reminder of a card at `at` (replacing an
+// earlier one). Only for a message userID can read.
+func (s *Store) SetChatReminder(ctx context.Context, roomID, userID, messageID, kind string, at time.Time) error {
+	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := readableMessage(ctx, tx, roomID, userID, messageID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO chat_reminders (room_id, message_id, user_id, kind, at) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (room_id, message_id, user_id) DO UPDATE SET kind = $4, at = $5, sent_at = NULL`,
+			roomID, messageID, userID, kind, at)
+		return err
+	})
+}
+
+// DeleteChatReminder cancels a reminder (no error if there was none).
+func (s *Store) DeleteChatReminder(ctx context.Context, roomID, userID, messageID string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM chat_reminders WHERE room_id = $1 AND user_id = $2 AND message_id = $3`, roomID, userID, messageID)
+	return err
+}
+
+// ChatReminders lists userID's reminders in a group.
+func (s *Store) ChatReminders(ctx context.Context, roomID, userID string) ([]ChatReminder, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT message_id::text, kind, at, sent_at IS NOT NULL FROM chat_reminders
+		WHERE room_id = $1 AND user_id = $2 ORDER BY at`, roomID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ChatReminder])
+}
+
+// DueReminder is a reminder to deliver now.
+type DueReminder struct {
+	RoomID    string
+	RoomName  string
+	MessageID string
+	UserID    string
+	Kind      string
+}
+
+// TakeDueReminders marks up to `limit` due reminders as sent and returns
+// them. Reminders of members who left are dropped; sent ones are kept a week
+// (so the card still shows the bell), then removed.
+func (s *Store) TakeDueReminders(ctx context.Context, limit int) ([]DueReminder, error) {
+	if _, err := s.db.Exec(ctx, `
+		DELETE FROM chat_reminders r
+		WHERE (r.sent_at IS NOT NULL AND r.sent_at < now() - interval '7 days')
+		   OR NOT EXISTS (SELECT 1 FROM room_members m WHERE m.room_id = r.room_id AND m.user_id = r.user_id)`); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query(ctx, `
+		WITH due AS (
+			SELECT room_id, message_id, user_id FROM chat_reminders
+			WHERE sent_at IS NULL AND at <= now()
+			ORDER BY at LIMIT $1 FOR UPDATE SKIP LOCKED)
+		UPDATE chat_reminders r SET sent_at = now()
+		FROM due, rooms ro
+		WHERE r.room_id = due.room_id AND r.message_id = due.message_id AND r.user_id = due.user_id AND ro.id = r.room_id
+		RETURNING r.room_id, ro.name, r.message_id::text, r.user_id::text, r.kind`, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[DueReminder])
+}
+
+// ChatPins returns the group's pinned messages that userID can read, the
+// most recently pinned first.
+func (s *Store) ChatPins(ctx context.Context, roomID, userID string) ([]ChatMessage, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT `+chatMessageColumns+`
+		FROM chat_messages m
+		JOIN chat_epoch_keys k ON k.room_id = m.room_id AND k.epoch = m.epoch AND k.user_id = $2
+		LEFT JOIN users u ON u.id = m.sender_id
+		WHERE m.room_id = $1 AND m.pinned_at IS NOT NULL
+		ORDER BY m.pinned_at DESC, m.seq DESC`, roomID, userID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ChatMessage])
+}
+
+func chatMessage(ctx context.Context, tx pgx.Tx, roomID, id string) (ChatMessage, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT `+chatMessageColumns+`
+		FROM chat_messages m LEFT JOIN users u ON u.id = m.sender_id
+		WHERE m.room_id = $1 AND m.id = $2`, roomID, id)
+	if err != nil {
+		return ChatMessage{}, err
+	}
+	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[ChatMessage])
 }

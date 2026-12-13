@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -264,5 +265,428 @@ func TestGroupChat(t *testing.T) {
 		if err := pool.QueryRow(context.Background(), "SELECT count(*) FROM "+table).Scan(&n); err != nil || n != 0 {
 			t.Fatalf("%s after group deletion: %d %v", table, n, err)
 		}
+	}
+}
+
+func TestGroupChatEditDelete(t *testing.T) {
+	e := setup(t)
+	alice, bob, carol, dave := e.client(), e.client(), e.client(), e.client()
+	aliceID := alice.registerWithKeys("alice")
+	bobID := bob.registerWithKeys("bob")
+	carolID := carol.registerWithKeys("carol")
+	dave.registerWithKeys("dave")
+	befriend(t, alice, bob, "bob")
+	befriend(t, alice, carol, "carol")
+
+	_, body := alice.do("POST", "/api/groups", map[string]any{"name": "Chat", "memberIds": []string{bobID}})
+	gid := body["group"].(map[string]any)["id"].(string)
+	base := "/api/groups/" + gid + "/chat"
+	if code, _ := alice.do("POST", base+"/epochs", map[string]any{"epoch": 1, "keys": epochKeys(aliceID, bobID)}); code != http.StatusNoContent {
+		t.Fatalf("epoch 1: %d", code)
+	}
+	post := func(c *client) string {
+		t.Helper()
+		id := newUUID()
+		if code, body := c.do("POST", base+"/messages", map[string]any{"id": id, "epoch": 1, "ciphertext": randB64(80)}); code != http.StatusCreated {
+			t.Fatalf("post: %d %v", code, body)
+		}
+		return id
+	}
+	edit := func(c *client, id string) (int, map[string]any) {
+		return c.do("PATCH", base+"/messages/"+id, map[string]any{"ciphertext": randB64(90)})
+	}
+	find := func(c *client, id string) map[string]any {
+		t.Helper()
+		for _, m := range messages(t, c, gid, "") {
+			if mm := m.(map[string]any); mm["id"] == id {
+				return mm
+			}
+		}
+		t.Fatalf("message %s not listed", id)
+		return nil
+	}
+
+	mine, other, old := post(alice), post(bob), post(alice)
+
+	// ── only the sender, only members ───────────────────────────────────
+	if code, _ := edit(bob, mine); code != http.StatusForbidden {
+		t.Fatalf("bob edits alice's message: %d", code)
+	}
+	if code, _ := bob.do("DELETE", base+"/messages/"+mine, nil); code != http.StatusForbidden {
+		t.Fatalf("bob deletes alice's message: %d", code)
+	}
+	if code, _ := edit(dave, mine); code != http.StatusNotFound {
+		t.Fatalf("non-member edits: %d", code)
+	}
+	if code, _ := edit(alice, newUUID()); code != http.StatusNotFound {
+		t.Fatalf("edit unknown message: %d", code)
+	}
+	if code, _ := alice.do("PATCH", base+"/messages/"+mine, map[string]any{"ciphertext": randB64(10)}); code != http.StatusBadRequest {
+		t.Fatalf("edit with a too short ciphertext: %d", code)
+	}
+
+	// ── edit: new ciphertext, editedAt, delivered live ──────────────────
+	wb := bob.ws()
+	code, body := edit(alice, mine)
+	if code != http.StatusOK {
+		t.Fatalf("edit: %d %v", code, body)
+	}
+	edited := body["message"].(map[string]any)
+	if edited["editedAt"] == nil || edited["deletedAt"] != nil || edited["senderName"] != "alice" {
+		t.Fatalf("edit result: %v", edited)
+	}
+	if ev := wb.expect("chat:update"); ev["groupId"] != gid || ev["message"].(map[string]any)["ciphertext"] != edited["ciphertext"] {
+		t.Fatalf("chat:update after edit: %v", ev)
+	}
+	if m := find(bob, mine); m["ciphertext"] != edited["ciphertext"] || m["editedAt"] == nil {
+		t.Fatalf("listed after edit: %v", m)
+	}
+	if m := find(bob, other); m["editedAt"] != nil {
+		t.Fatalf("unedited message has editedAt: %v", m)
+	}
+
+	// ── 30 minutes to edit, deleting has no limit ───────────────────────
+	pool, err := pgxpool.New(context.Background(), os.Getenv("VOXELY_TEST_DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(context.Background(), `UPDATE chat_messages SET created_at = now() - interval '31 minutes' WHERE id = $1`, old); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := edit(alice, old); code != http.StatusConflict || body["code"] != "edit_window" {
+		t.Fatalf("edit after 30 minutes: %d %v", code, body)
+	}
+
+	// ── delete: tombstone without text, live, not unread ────────────────
+	// Bob's own post marked everything before it read: only "old" is unread.
+	unread := func() float64 {
+		t.Helper()
+		_, body := bob.do("GET", "/api/groups", nil)
+		return body["groups"].([]any)[0].(map[string]any)["unread"].(float64)
+	}
+	if n := unread(); n != 1 {
+		t.Fatalf("unread before deleting: %v", n)
+	}
+	if code, body := alice.do("DELETE", base+"/messages/"+old, nil); code != http.StatusOK {
+		t.Fatalf("delete: %d %v", code, body)
+	}
+	if ev := wb.expect("chat:update"); ev["message"].(map[string]any)["deletedAt"] == nil || ev["message"].(map[string]any)["ciphertext"] != nil {
+		t.Fatalf("chat:update after delete: %v", ev)
+	}
+	if m := find(bob, old); m["deletedAt"] == nil || m["ciphertext"] != nil {
+		t.Fatalf("listed after delete: %v", m)
+	}
+	if code, _ := alice.do("DELETE", base+"/messages/"+old, nil); code != http.StatusOK {
+		t.Fatalf("delete twice: %d", code)
+	}
+	if code, body := edit(alice, old); code != http.StatusConflict || body["code"] != "deleted" {
+		t.Fatalf("edit deleted message: %d %v", code, body)
+	}
+	if n := unread(); n != 0 {
+		t.Fatalf("unread after deleting the only unread message: %v", n)
+	}
+
+	// ── after a member change the old epoch's messages stay as they are ─
+	if code, _ := alice.do("POST", "/api/groups/"+gid+"/members", map[string]string{"userId": carolID}); code != http.StatusNoContent {
+		t.Fatalf("add carol: %d", code)
+	}
+	if code, body := edit(alice, mine); code != http.StatusConflict || body["code"] != "epoch_stale" {
+		t.Fatalf("edit in a stale epoch: %d %v", code, body)
+	}
+	if code, _ := alice.do("DELETE", base+"/messages/"+mine, nil); code != http.StatusOK {
+		t.Fatalf("delete in a stale epoch: %d", code)
+	}
+}
+
+func TestGroupChatPins(t *testing.T) {
+	e := setup(t)
+	alice, bob, carol, dave := e.client(), e.client(), e.client(), e.client()
+	aliceID := alice.registerWithKeys("alice")
+	bobID := bob.registerWithKeys("bob")
+	carolID := carol.registerWithKeys("carol")
+	dave.registerWithKeys("dave")
+	befriend(t, alice, bob, "bob")
+	befriend(t, alice, carol, "carol")
+
+	_, body := alice.do("POST", "/api/groups", map[string]any{"name": "Pins", "memberIds": []string{bobID}})
+	gid := body["group"].(map[string]any)["id"].(string)
+	base := "/api/groups/" + gid + "/chat"
+	if code, _ := alice.do("POST", base+"/epochs", map[string]any{"epoch": 1, "keys": epochKeys(aliceID, bobID)}); code != http.StatusNoContent {
+		t.Fatalf("epoch 1: %d", code)
+	}
+	ids := make([]string, 5)
+	for i := range ids {
+		ids[i] = newUUID()
+		if code, _ := alice.do("POST", base+"/messages", map[string]any{"id": ids[i], "epoch": 1, "ciphertext": randB64(80)}); code != http.StatusCreated {
+			t.Fatalf("post %d: %d", i, code)
+		}
+	}
+	pins := func(c *client) []string {
+		t.Helper()
+		code, body := c.do("GET", base+"/pins", nil)
+		if code != http.StatusOK {
+			t.Fatalf("pins: %d %v", code, body)
+		}
+		out := []string{}
+		for _, p := range body["pins"].([]any) {
+			out = append(out, p.(map[string]any)["id"].(string))
+		}
+		return out
+	}
+	pin := func(c *client, id string) int {
+		code, _ := c.do("PUT", base+"/messages/"+id+"/pin", nil)
+		return code
+	}
+
+	// ── any member pins, everyone sees it live ──────────────────────────
+	wa := alice.ws()
+	if code := pin(bob, ids[0]); code != http.StatusNoContent {
+		t.Fatalf("bob pins alice's message: %d", code)
+	}
+	if ev := wa.expect("chat:pins"); ev["groupId"] != gid {
+		t.Fatalf("chat:pins event: %v", ev)
+	}
+	if code := pin(dave, ids[0]); code != http.StatusNotFound {
+		t.Fatalf("non-member pins: %d", code)
+	}
+	if code := pin(alice, newUUID()); code != http.StatusNotFound {
+		t.Fatalf("pin unknown message: %d", code)
+	}
+
+	// ── at most three, the newest pin first ─────────────────────────────
+	for _, id := range ids[1:4] {
+		if code := pin(alice, id); code != http.StatusNoContent {
+			t.Fatalf("pin: %d", code)
+		}
+	}
+	if got := pins(bob); len(got) != 3 || got[0] != ids[3] || got[1] != ids[2] || got[2] != ids[1] {
+		t.Fatalf("pins after four pins: %v", got)
+	}
+	if code, _ := bob.do("DELETE", base+"/messages/"+ids[2]+"/pin", nil); code != http.StatusNoContent {
+		t.Fatalf("unpin: %d", code)
+	}
+	if got := pins(alice); len(got) != 2 || got[0] != ids[3] || got[1] != ids[1] {
+		t.Fatalf("pins after unpin: %v", got)
+	}
+
+	// ── deleting unpins; a deleted message cannot be pinned ─────────────
+	wb := bob.ws()
+	if code, _ := alice.do("DELETE", base+"/messages/"+ids[3], nil); code != http.StatusOK {
+		t.Fatalf("delete pinned: %d", code)
+	}
+	wb.expect("chat:pins")
+	if got := pins(bob); len(got) != 1 || got[0] != ids[1] {
+		t.Fatalf("pins after deleting a pinned message: %v", got)
+	}
+	if code, _ := bob.do("PUT", base+"/messages/"+ids[3]+"/pin", nil); code != http.StatusConflict {
+		t.Fatalf("pin deleted message: %d", code)
+	}
+
+	// ── a newcomer neither sees nor pins messages from before ───────────
+	if code, _ := alice.do("POST", "/api/groups/"+gid+"/members", map[string]string{"userId": carolID}); code != http.StatusNoContent {
+		t.Fatalf("add carol: %d", code)
+	}
+	if got := pins(carol); len(got) != 0 {
+		t.Fatalf("newcomer sees old pins: %v", got)
+	}
+	if code := pin(carol, ids[4]); code != http.StatusNotFound {
+		t.Fatalf("newcomer pins an old message: %d", code)
+	}
+}
+
+func TestGroupChatPollVotes(t *testing.T) {
+	e := setup(t)
+	alice, bob, carol, dave := e.client(), e.client(), e.client(), e.client()
+	aliceID := alice.registerWithKeys("alice")
+	bobID := bob.registerWithKeys("bob")
+	carolID := carol.registerWithKeys("carol")
+	dave.registerWithKeys("dave")
+	befriend(t, alice, bob, "bob")
+	befriend(t, alice, carol, "carol")
+
+	_, body := alice.do("POST", "/api/groups", map[string]any{"name": "Polls", "memberIds": []string{bobID}})
+	gid := body["group"].(map[string]any)["id"].(string)
+	base := "/api/groups/" + gid + "/chat"
+	if code, _ := alice.do("POST", base+"/epochs", map[string]any{"epoch": 1, "keys": epochKeys(aliceID, bobID)}); code != http.StatusNoContent {
+		t.Fatalf("epoch 1: %d", code)
+	}
+	poll := newUUID()
+	if code, _ := alice.do("POST", base+"/messages", map[string]any{"id": poll, "epoch": 1, "ciphertext": randB64(120)}); code != http.StatusCreated {
+		t.Fatalf("post poll: %d", code)
+	}
+	vote := func(c *client, epoch int) (int, map[string]any) {
+		return c.do("PUT", base+"/messages/"+poll+"/response", map[string]any{"epoch": epoch, "ciphertext": randB64(40)})
+	}
+	votes := func(c *client) []any {
+		t.Helper()
+		code, body := c.do("GET", base+"/responses?ids="+poll, nil)
+		if code != http.StatusOK {
+			t.Fatalf("votes: %d %v", code, body)
+		}
+		return body["responses"].([]any)
+	}
+
+	// ── members vote, once each, live ───────────────────────────────────
+	wa := alice.ws()
+	if code, body := vote(bob, 1); code != http.StatusOK {
+		t.Fatalf("bob votes: %d %v", code, body)
+	}
+	if ev := wa.expect("chat:response"); ev["groupId"] != gid || ev["response"].(map[string]any)["userId"] != bobID {
+		t.Fatalf("chat:vote event: %v", ev)
+	}
+	if code, _ := vote(bob, 1); code != http.StatusOK {
+		t.Fatalf("bob changes his vote: %d", code)
+	}
+	if code, _ := vote(alice, 1); code != http.StatusOK {
+		t.Fatalf("alice votes: %d", code)
+	}
+	if v := votes(alice); len(v) != 2 {
+		t.Fatalf("two voters, one vote each: %v", v)
+	}
+	if code, _ := vote(dave, 1); code != http.StatusNotFound {
+		t.Fatalf("non-member votes: %d", code)
+	}
+	if code, _ := vote(bob, 2); code != http.StatusConflict {
+		t.Fatalf("vote in a future epoch: %d", code)
+	}
+	if code, _ := bob.do("PUT", base+"/messages/"+poll+"/response", map[string]any{"epoch": 1, "ciphertext": randB64(9 << 10)}); code != http.StatusBadRequest {
+		t.Fatalf("oversized vote: %d", code)
+	}
+	if code, _ := bob.do("GET", base+"/responses?ids=nope", nil); code != http.StatusBadRequest {
+		t.Fatalf("bad poll id: %d", code)
+	}
+
+	// ── take a vote back ────────────────────────────────────────────────
+	if code, _ := bob.do("DELETE", base+"/messages/"+poll+"/response", nil); code != http.StatusOK {
+		t.Fatalf("retract: %d", code)
+	}
+	if v := votes(bob); len(v) != 1 || v[0].(map[string]any)["userId"] != aliceID {
+		t.Fatalf("after retracting: %v", v)
+	}
+
+	// ── after a member change: votes go into the new epoch ──────────────
+	if code, _ := alice.do("POST", "/api/groups/"+gid+"/members", map[string]string{"userId": carolID}); code != http.StatusNoContent {
+		t.Fatalf("add carol: %d", code)
+	}
+	if code, body := vote(bob, 1); code != http.StatusConflict || body["code"] != "epoch_stale" {
+		t.Fatalf("vote in the stale epoch: %d %v", code, body)
+	}
+	if code, _ := carol.do("POST", base+"/epochs", map[string]any{"epoch": 2, "keys": epochKeys(aliceID, bobID, carolID)}); code != http.StatusNoContent {
+		t.Fatalf("epoch 2: %d", code)
+	}
+	if code, _ := vote(bob, 2); code != http.StatusOK {
+		t.Fatalf("vote in epoch 2 on an epoch 1 poll: %d", code)
+	}
+	// Carol cannot read the poll, so she neither votes nor sees votes.
+	if code, _ := vote(carol, 2); code != http.StatusNotFound {
+		t.Fatalf("newcomer votes on an old poll: %d", code)
+	}
+	if v := votes(carol); len(v) != 0 {
+		t.Fatalf("newcomer sees votes of an old poll: %v", v)
+	}
+
+	// ── deleting the poll drops its votes ───────────────────────────────
+	if code, _ := alice.do("DELETE", base+"/messages/"+poll, nil); code != http.StatusOK {
+		t.Fatalf("delete poll: %d", code)
+	}
+	if v := votes(alice); len(v) != 0 {
+		t.Fatalf("votes after deleting the poll: %v", v)
+	}
+	if code, _ := vote(alice, 2); code != http.StatusConflict {
+		t.Fatalf("vote on a deleted poll: %d", code)
+	}
+}
+
+func TestGroupChatReminders(t *testing.T) {
+	e := setup(t)
+	alice, bob, dave := e.client(), e.client(), e.client()
+	aliceID := alice.registerWithKeys("alice")
+	bobID := bob.registerWithKeys("bob")
+	dave.registerWithKeys("dave")
+	befriend(t, alice, bob, "bob")
+
+	_, body := alice.do("POST", "/api/groups", map[string]any{"name": "Events", "memberIds": []string{bobID}})
+	gid := body["group"].(map[string]any)["id"].(string)
+	base := "/api/groups/" + gid + "/chat"
+	if code, _ := alice.do("POST", base+"/epochs", map[string]any{"epoch": 1, "keys": epochKeys(aliceID, bobID)}); code != http.StatusNoContent {
+		t.Fatalf("epoch 1: %d", code)
+	}
+	card := newUUID()
+	if code, _ := alice.do("POST", base+"/messages", map[string]any{"id": card, "epoch": 1, "ciphertext": randB64(120)}); code != http.StatusCreated {
+		t.Fatalf("post card: %d", code)
+	}
+	remind := func(c *client, kind string, at time.Time) int {
+		code, _ := c.do("PUT", base+"/messages/"+card+"/reminder", map[string]any{"kind": kind, "at": at})
+		return code
+	}
+	reminders := func(c *client) []any {
+		t.Helper()
+		code, body := c.do("GET", base+"/reminders", nil)
+		if code != http.StatusOK {
+			t.Fatalf("reminders: %d %v", code, body)
+		}
+		return body["reminders"].([]any)
+	}
+
+	// ── setting one: checked, per member ────────────────────────────────
+	if code := remind(bob, "event", time.Now().Add(time.Hour)); code != http.StatusNoContent {
+		t.Fatalf("bob sets a reminder: %d", code)
+	}
+	if code := remind(bob, "birthday", time.Now().Add(time.Hour)); code != http.StatusBadRequest {
+		t.Fatalf("unknown kind: %d", code)
+	}
+	if code := remind(bob, "event", time.Now().Add(-time.Hour)); code != http.StatusBadRequest {
+		t.Fatalf("reminder in the past: %d", code)
+	}
+	if code := remind(bob, "event", time.Now().Add(400*24*time.Hour)); code != http.StatusBadRequest {
+		t.Fatalf("reminder too far ahead: %d", code)
+	}
+	if code := remind(dave, "event", time.Now().Add(time.Hour)); code != http.StatusNotFound {
+		t.Fatalf("non-member sets a reminder: %d", code)
+	}
+	if r := reminders(bob); len(r) != 1 || r[0].(map[string]any)["messageId"] != card {
+		t.Fatalf("bob's reminders: %v", r)
+	}
+	if r := reminders(alice); len(r) != 0 {
+		t.Fatalf("alice sees bob's reminder: %v", r)
+	}
+
+	// ── due: delivered once, live ───────────────────────────────────────
+	if code := remind(bob, "countdown", time.Now()); code != http.StatusNoContent {
+		t.Fatalf("move the reminder to now: %d", code)
+	}
+	wb := bob.ws()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go e.hub.RunReminders(ctx)
+	if ev := wb.expect("chat:reminder"); ev["groupId"] != gid || ev["messageId"] != card || ev["kind"] != "countdown" || ev["groupName"] != "Events" {
+		t.Fatalf("chat:reminder event: %v", ev)
+	}
+	if due, err := e.st.TakeDueReminders(context.Background(), 10); err != nil || len(due) != 0 {
+		t.Fatalf("delivered twice: %v %v", due, err)
+	}
+	if r := reminders(bob); len(r) != 1 || r[0].(map[string]any)["sent"] != true {
+		t.Fatalf("sent reminder: %v", r)
+	}
+
+	// ── cancel, and deleting the card drops reminders ───────────────────
+	if code, _ := bob.do("DELETE", base+"/messages/"+card+"/reminder", nil); code != http.StatusNoContent {
+		t.Fatalf("cancel: %d", code)
+	}
+	if r := reminders(bob); len(r) != 0 {
+		t.Fatalf("after cancel: %v", r)
+	}
+	if code := remind(bob, "event", time.Now().Add(time.Hour)); code != http.StatusNoContent {
+		t.Fatalf("set again: %d", code)
+	}
+	if code, _ := alice.do("DELETE", base+"/messages/"+card, nil); code != http.StatusOK {
+		t.Fatalf("delete card: %d", code)
+	}
+	if r := reminders(bob); len(r) != 0 {
+		t.Fatalf("reminder of a deleted card: %v", r)
+	}
+	if code := remind(bob, "event", time.Now().Add(time.Hour)); code != http.StatusConflict {
+		t.Fatalf("reminder on a deleted card: %d", code)
 	}
 }

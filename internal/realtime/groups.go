@@ -147,6 +147,64 @@ func (h *Hub) ChatMessage(memberIDs []string, roomID string, msg any) {
 	h.emitToUsers(memberIDs, "chat:message", map[string]any{"groupId": roomID, "message": msg})
 }
 
+// ChatMessageUpdate delivers an edited or deleted group chat message (the new
+// ciphertext, or a tombstone without one) to every member's connections.
+func (h *Hub) ChatMessageUpdate(memberIDs []string, roomID string, msg any) {
+	h.emitToUsers(memberIDs, "chat:update", map[string]any{"groupId": roomID, "message": msg})
+}
+
+// ChatPins tells members that the pinned messages changed; open chats fetch
+// the list again.
+func (h *Hub) ChatPins(memberIDs []string, roomID string) {
+	h.emitToUsers(memberIDs, "chat:pins", map[string]any{"groupId": roomID})
+}
+
+// ChatResponse delivers a member's (encrypted) response to a card, or that it
+// was taken back, to every member.
+func (h *Hub) ChatResponse(memberIDs []string, roomID string, response any) {
+	h.emitToUsers(memberIDs, "chat:response", map[string]any{"groupId": roomID, "response": response})
+}
+
+// RunReminders delivers due chat reminders (events, countdowns): an event to
+// open apps and a push to every device. The card's text is end-to-end
+// encrypted, so the push only names the group.
+func (h *Hub) RunReminders(ctx context.Context) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		due, err := h.store.TakeDueReminders(ctx, 200)
+		if err != nil && ctx.Err() == nil {
+			slog.Error("chat reminders", "err", err)
+		}
+		for _, r := range due {
+			h.emitToUsers([]string{r.UserID}, "chat:reminder", map[string]any{
+				"groupId": r.RoomID, "groupName": r.RoomName, "messageId": r.MessageID, "kind": r.Kind,
+			})
+			body := "An event starts soon"
+			if r.Kind == "countdown" {
+				body = "A countdown has ended"
+			}
+			// Pushed even with the app open (it may be a background tab); the
+			// service worker shows nothing while Voxely has the focus.
+			if h.notifier != nil {
+				h.notifier.Notify(r.UserID, push.Message{
+					Type: "chat-reminder", Title: r.RoomName, Body: body,
+					Tag: "reminder-" + r.MessageID, URL: "/dashboard?chat=" + r.RoomID,
+					TTL: time.Hour, Urgency: "high",
+				})
+			}
+		}
+		if len(due) == 200 {
+			continue // more are due
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 // ChatMessagePush notifies members who want it (and are not connected) that
 // a new group chat message arrived. The text stays end-to-end encrypted, so
 // the push only says who wrote. Throttled per member and group.

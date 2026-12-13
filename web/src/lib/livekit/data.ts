@@ -7,6 +7,8 @@ import {
     type RemoteParticipant,
 } from 'livekit-client';
 import { useKeyManager, useRoomContext } from './context';
+import { CHAT_EDIT_WINDOW_MS, cleanCard, cleanPoll, cleanReply, type CardResponses, type ChatCard, type ChatPoll, type ChatReply } from '@/lib/chat-message';
+import type { ChatExtras } from '@/lib/e2ee/group-chat';
 
 // ── Encrypted data channel ───────────────────────────────────────────────────
 
@@ -59,21 +61,34 @@ export interface ReceivedChatMessage {
     message: string;
     timestamp: number;
     from?: Participant;
+    reply?: ChatReply;
+    poll?: ChatPoll;
+    card?: ChatCard;
+    edited?: boolean;
+    deleted?: boolean;
 }
 
 const CHAT_TOPIC = 'voxely-chat';
 const MAX_CHAT_LENGTH = 4000;
 const MAX_CHAT_HISTORY = 500;
+const MAX_PINS = 3;
+const MAX_RESPONSE = 6000; // characters of JSON, like the group chat's limit
 
 /** Per-room in-memory chat log (cleared when the room component unmounts). */
 class ChatLog {
     messages: ReceivedChatMessage[] = [];
+    /** Pinned message ids, most recently pinned first. */
+    pins: string[] = [];
+    /** Responses to polls and cards: message id → participant identity → response. */
+    responses: Record<string, CardResponses> = {};
     private listeners = new Set<() => void>();
     subscribe = (l: () => void) => {
         this.listeners.add(l);
         return () => this.listeners.delete(l);
     };
     get = () => this.messages;
+    getPins = () => this.pins;
+    getResponses = () => this.responses;
     private emit() {
         this.listeners.forEach(l => l());
     }
@@ -83,10 +98,58 @@ class ChatLog {
         this.messages = next.length > MAX_CHAT_HISTORY ? next.slice(-MAX_CHAT_HISTORY) : next;
         this.emit();
     }
+    /**
+     * Edits or deletes a message, only on behalf of its sender: `identity`
+     * is who asked (LiveKit's participant identity, set by the server's token).
+     */
+    change(id: string, identity: string | undefined, op: 'edit' | 'delete', text?: string): boolean {
+        const i = this.messages.findIndex(x => x.id === id);
+        const m = this.messages[i];
+        if (!m || m.deleted || !identity || m.from?.identity !== identity) return false;
+        if (op === 'edit' && Date.now() - m.timestamp > CHAT_EDIT_WINDOW_MS) return false;
+        const next = [...this.messages];
+        next[i] = op === 'delete' ? { ...m, message: '', reply: undefined, edited: false, deleted: true } : { ...m, message: text ?? m.message, edited: true };
+        this.messages = next;
+        if (op === 'delete') {
+            this.pins = this.pins.filter(p => p !== id);
+            const { [id]: _gone, ...rest } = this.responses;
+            this.responses = rest;
+        }
+        this.emit();
+        return true;
+    }
+    /** A participant's response to a poll or card (their latest counts; null takes it back). */
+    respond(id: string, identity: string | undefined, data: unknown): boolean {
+        const m = this.messages.find(x => x.id === id);
+        if (!identity || !(m?.poll || m?.card) || m.deleted) return false;
+        const current = { ...(this.responses[id] ?? {}) };
+        if (data && typeof data === 'object' && !Array.isArray(data)) current[identity] = { data: data as Record<string, unknown>, at: Date.now() };
+        else delete current[identity];
+        this.responses = { ...this.responses, [id]: current };
+        this.emit();
+        return true;
+    }
+    /** Pins or unpins for everyone in the room (anyone may, as in a group). */
+    pin(id: string, pinned: boolean): boolean {
+        const m = this.messages.find(x => x.id === id);
+        if (pinned && (!m || m.deleted)) return false;
+        const rest = this.pins.filter(p => p !== id);
+        this.pins = pinned ? [id, ...rest].slice(0, MAX_PINS) : rest;
+        this.emit();
+        return true;
+    }
 }
 const chatLogs = new WeakMap<Room, ChatLog>();
 
-type ChatWire = { id?: unknown; message?: unknown; timestamp?: unknown };
+/**
+ * On the wire: a new message { id, message, timestamp, reply? }, or a change
+ * of an own message { op: 'edit', id, message } / { op: 'delete', id }, or a
+ * pin for everyone { op: 'pin' | 'unpin', id }, or a response to a poll or card
+ * { op: 'respond', id, data } (data null: taken back). A poll is a message with
+ * `poll` (its text is the question), a card one with `card` (text: its title).
+ * Older clients ignore changes: an edit repeats a known id, a delete has no text.
+ */
+type ChatWire = { op?: unknown; id?: unknown; message?: unknown; timestamp?: unknown; reply?: unknown; poll?: unknown; card?: unknown; data?: unknown };
 
 export function useChat() {
     const room = useRoomContext();
@@ -105,6 +168,21 @@ export function useChat() {
             (msg: ReceivedDataMessage) => {
                 try {
                     const obj = JSON.parse(dec.decode(msg.payload)) as ChatWire;
+                    if (obj.op === 'respond') {
+                        if (typeof obj.id === 'string' && msg.payload.length <= MAX_RESPONSE + 200) chatLog.respond(obj.id, msg.from?.identity, obj.data);
+                        return;
+                    }
+                    if (obj.op === 'pin' || obj.op === 'unpin') {
+                        if (typeof obj.id === 'string') chatLog.pin(obj.id, obj.op === 'pin');
+                        return;
+                    }
+                    if (obj.op === 'edit' || obj.op === 'delete') {
+                        if (typeof obj.id !== 'string') return;
+                        if (obj.op === 'edit' && (typeof obj.message !== 'string' || !obj.message.trim())) return;
+                        const text = typeof obj.message === 'string' ? obj.message.slice(0, MAX_CHAT_LENGTH) : undefined;
+                        chatLog.change(obj.id, msg.from?.identity, obj.op, text);
+                        return;
+                    }
                     // Messages without text (e.g. reactions from v2.4.0) are ignored.
                     if (typeof obj.id !== 'string' || typeof obj.message !== 'string' || obj.id.length > 64) return;
                     chatLog.push({
@@ -113,6 +191,9 @@ export function useChat() {
                         // never trust a remote clock blindly
                         timestamp: typeof obj.timestamp === 'number' && Math.abs(obj.timestamp - Date.now()) < 300_000 ? obj.timestamp : Date.now(),
                         from: msg.from,
+                        reply: cleanReply(obj.reply),
+                        poll: cleanPoll(obj.poll),
+                        card: cleanCard(obj.card),
                     });
                 } catch {
                     /* ignore malformed */
@@ -123,9 +204,9 @@ export function useChat() {
     );
 
     const send = useCallback(
-        async (text: string) => {
+        async (text: string, { reply, poll, card }: ChatExtras = {}) => {
             const message = text.slice(0, MAX_CHAT_LENGTH);
-            const entry = { id: crypto.randomUUID(), message, timestamp: Date.now() };
+            const entry = { id: crypto.randomUUID(), message, timestamp: Date.now(), ...(reply ? { reply } : {}), ...(poll ? { poll } : {}), ...(card ? { card } : {}) };
             await sendRaw(encd.encode(JSON.stringify(entry)), { reliable: true });
             chatLog.push({ ...entry, from: room.localParticipant });
             return entry;
@@ -133,6 +214,38 @@ export function useChat() {
         [sendRaw, encd, chatLog, room],
     );
 
+    /** Edits (within 30 minutes) or deletes an own message for everyone in the room. */
+    const change = useCallback(
+        async (id: string, op: 'edit' | 'delete', text?: string) => {
+            const message = text?.slice(0, MAX_CHAT_LENGTH);
+            if (!chatLog.change(id, room.localParticipant.identity, op, message)) {
+                throw new Error(op === 'edit' ? 'Messages can only be edited for 30 minutes' : 'Message could not be deleted');
+            }
+            await sendRaw(encd.encode(JSON.stringify(op === 'edit' ? { op, id, message } : { op, id })), { reliable: true });
+        },
+        [sendRaw, encd, chatLog, room],
+    );
+
+    const pin = useCallback(
+        async (id: string, pinned: boolean) => {
+            if (!chatLog.pin(id, pinned)) throw new Error('Message could not be pinned');
+            await sendRaw(encd.encode(JSON.stringify({ op: pinned ? 'pin' : 'unpin', id })), { reliable: true });
+        },
+        [sendRaw, encd, chatLog],
+    );
+
+    const respond = useCallback(
+        async (id: string, data: Record<string, unknown> | null) => {
+            const wire = JSON.stringify({ op: 'respond', id, data });
+            if (wire.length > MAX_RESPONSE) throw new Error('That is too much for one card');
+            if (!chatLog.respond(id, room.localParticipant.identity, data)) throw new Error('Could not be saved');
+            await sendRaw(encd.encode(wire), { reliable: true });
+        },
+        [sendRaw, encd, chatLog, room],
+    );
+
     const chatMessages = useSyncExternalStore(chatLog.subscribe, chatLog.get);
-    return { send, chatMessages, isSending: false };
+    const responses = useSyncExternalStore(chatLog.subscribe, chatLog.getResponses);
+    const pins = useSyncExternalStore(chatLog.subscribe, chatLog.getPins);
+    return { send, change, pin, respond, chatMessages, pins, responses, isSending: false };
 }

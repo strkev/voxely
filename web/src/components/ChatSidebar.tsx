@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert } from '@/lib/icons';
+import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert, Pin } from '@/lib/icons';
 import type { FileTransferInfo } from '@/lib/file-utils';
 import { ChatMessage, TypingUser } from '@/components/room/RoomTopbar';
 import { Mascot } from '@/components/voxy';
@@ -10,7 +10,15 @@ import { useRightPanelLayout } from '@/hooks/useRoomHooks';
 import { MessageBubble } from '@/components/chat/MessageBubble';
 import { FileBubble } from '@/components/chat/FileBubble';
 import { TypingIndicatorBubble } from '@/components/chat/TypingIndicator';
-import { ChatInput } from '@/components/chat/ChatInput';
+import { ChatInput, type Compose } from '@/components/chat/ChatInput';
+import { MessageMenu } from '@/components/chat/MessageMenu';
+import { CHAT_EDIT_WINDOW_MS, REPLY_EXCERPT, newPoll, type CardKind, type ChatCard, type ChatReply } from '@/lib/chat-message';
+import type { ChatExtras } from '@/lib/e2ee/group-chat';
+import { CardComposer, type CardDraft } from '@/components/chat/cards/CardComposer';
+import { CardActionsProvider, type CardActions } from '@/components/chat/cards/context';
+import { PollComposer } from '@/components/chat/PollComposer';
+import { previewText } from '@/components/chat/utils';
+import { toast } from '@/lib/toast';
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 interface ChatSidebarProps {
@@ -18,7 +26,32 @@ interface ChatSidebarProps {
     currentUserId: string;
     messages: ChatMessage[];
     typingUsers?: TypingUser[];
-    sendMessage: (text: string) => void;
+    sendMessage: (text: string, extras?: ChatExtras) => void;
+    /** Own messages: new text (within 30 minutes) … */
+    editMessage?: (id: string, text: string) => void;
+    /** … or delete for everyone. */
+    deleteMessage?: (id: string) => void;
+    /** Pinned messages, most recently pinned first (shown at the top). */
+    pinned?: ChatMessage[];
+    /** Pin or unpin for everyone in the chat. */
+    pinMessage?: (id: string, pinned: boolean) => void;
+    /** Responds to a poll or card (null: takes the response back). */
+    respond?: (messageId: string, data: Record<string, unknown> | null) => void;
+    /** Who is who, for votes and cards. */
+    nameOf?: (id: string) => string;
+    /** Reminders for events and countdowns (group chat only). */
+    reminders?: CardActions['reminders'];
+    remind?: CardActions['remind'];
+    /** Joins the group's voice room from an event (dashboard group chat). */
+    onJoinRoom?: () => void;
+    /** Cards that can be created here (polls always can). */
+    cardKinds?: CardKind[];
+    /** Names for "Who?" draws. */
+    memberNames?: string[];
+    /** No file sending here: why (shown greyed out in the + menu). */
+    fileUnavailable?: string;
+    /** Makes sure a message is loaded (older pages), to jump to it. */
+    ensureLoaded?: (id: string) => Promise<boolean>;
     sendTyping?: (isTyping: boolean) => void;
     connected: boolean;
     isOpen: boolean;
@@ -56,6 +89,19 @@ export function ChatSidebar({
     messages,
     typingUsers = [],
     sendMessage,
+    editMessage,
+    deleteMessage,
+    pinned = [],
+    pinMessage,
+    respond,
+    nameOf,
+    reminders,
+    remind,
+    onJoinRoom,
+    cardKinds = [],
+    memberNames = [],
+    fileUnavailable,
+    ensureLoaded,
     sendTyping,
     connected,
     isOpen,
@@ -145,12 +191,20 @@ export function ChatSidebar({
         setIsAtBottom(atBottom);
     }, []);
 
-    // Auto-scroll only if user is at bottom
+    // Auto-scroll only if user is at bottom, and only when something new
+    // arrives at the end: the list is rebuilt often (in a call on every
+    // participant update), which must not pull a jump back down.
+    // Reacting to isAtBottom itself would undo a jump: its first scroll step
+    // is still "at the bottom" and would pull the view straight back.
+    const jumping = useRef(false);
+    const atBottomRef = useRef(isAtBottom);
+    atBottomRef.current = isAtBottom;
+    const lastKey = `${messages.length}:${messages[messages.length - 1]?.id ?? ''}:${typingUsers.length}`;
     useEffect(() => {
-        if (isOpen && isAtBottom) {
+        if (isOpen && atBottomRef.current && !jumping.current) {
             bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
         }
-    }, [messages, typingUsers, isOpen, isAtBottom]);
+    }, [lastKey, isOpen]);
 
     // Mark as read when panel opens
     useEffect(() => {
@@ -203,6 +257,107 @@ export function ChatSidebar({
         }
     }, [mergedMessages]);
 
+    // Replying to or editing a message (shown above the input).
+    const [compose, setCompose] = useState<Compose | null>(null);
+    const byId = React.useMemo(() => new Map(messages.map(m => [m.id, m])), [messages]);
+    // The message went away meanwhile (deleted): nothing to reply to or edit.
+    const composeTarget = compose ? byId.get(compose.msg.id) : undefined;
+    useEffect(() => {
+        if (compose && (!composeTarget || composeTarget.deleted)) setCompose(null);
+    }, [compose, composeTarget]);
+
+    const submit = useCallback((text: string) => {
+        if (compose?.mode === 'edit') {
+            if (text !== compose.msg.text) editMessage?.(compose.msg.id, text);
+            setCompose(null);
+            return;
+        }
+        const reply: ChatReply | undefined = compose?.mode === 'reply'
+            ? { id: compose.msg.id, senderId: compose.msg.userId, name: compose.msg.name, text: previewText(compose.msg).slice(0, REPLY_EXCERPT) }
+            : undefined;
+        sendMessage(text, reply ? { reply } : undefined);
+        setCompose(null);
+    }, [compose, editMessage, sendMessage]);
+
+    // Creating a poll or card (from the + menu or a /command); null: closed.
+    const [pollDraft, setPollDraft] = useState<string | undefined>(undefined);
+    const [cardDraft, setCardDraft] = useState<CardDraft | null>(null);
+    const replyTo = useCallback((): ChatReply | undefined => (compose?.mode === 'reply'
+        ? { id: compose.msg.id, senderId: compose.msg.userId, name: compose.msg.name, text: previewText(compose.msg).slice(0, REPLY_EXCERPT) }
+        : undefined), [compose]);
+    const sendPoll = useCallback((question: string, options: string[], multi: boolean) => {
+        sendMessage(question, { reply: replyTo(), poll: newPoll(options, multi) });
+        setCompose(null);
+    }, [replyTo, sendMessage]);
+    const sendCard = useCallback((title: string, card: ChatCard) => {
+        sendMessage(title, { reply: replyTo(), card });
+        setCompose(null);
+    }, [replyTo, sendMessage]);
+    const closeCard = useCallback(() => setCardDraft(null), []);
+    const closePoll = useCallback(() => setPollDraft(undefined), []);
+    const createCard = useCallback((kind: 'poll' | CardKind, opts: { title?: string; mode?: CardDraft['mode'] } = {}) => {
+        if (kind === 'poll') setPollDraft(opts.title ?? '');
+        else setCardDraft({ kind, ...opts });
+    }, []);
+    const vote = useCallback((id: string, options: string[]) => respond?.(id, options.length ? { options } : null), [respond]);
+    const cardActions = React.useMemo<CardActions>(() => ({
+        myId: currentUserId,
+        nameOf: nameOf ?? (() => 'Someone'),
+        respond: connected ? respond : undefined,
+        remind: connected ? remind : undefined,
+        reminders,
+        onJoinRoom,
+    }), [currentUserId, nameOf, connected, respond, remind, reminders, onJoinRoom]);
+
+    // Jump to a quoted message and mark it for a moment.
+    const [highlightId, setHighlightId] = useState<string | null>(null);
+    useEffect(() => {
+        if (!highlightId) return;
+        const t = setTimeout(() => setHighlightId(null), 2000);
+        return () => clearTimeout(t);
+    }, [highlightId]);
+    const jumpTo = useCallback(async (id: string) => {
+        // No auto-scroll to the bottom while jumping (older pages may load).
+        jumping.current = true;
+        setIsAtBottom(false);
+        try {
+            if (!document.getElementById(`chat-msg-${id}`) && !(await ensureLoaded?.(id))) {
+                toast.error('This message is no longer in the chat', { id: 'chat-jump' });
+                return;
+            }
+            // After loading older pages, wait for them to be drawn.
+            await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+            document.getElementById(`chat-msg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setHighlightId(id);
+        } finally {
+            jumping.current = false;
+        }
+    }, [ensureLoaded]);
+
+    // Pins: the bar shows one at a time; a click jumps there and moves on to the next.
+    const pinnedIds = React.useMemo(() => new Set(pinned.map(p => p.id)), [pinned]);
+    const [pinIndex, setPinIndex] = useState(0);
+    const shownPin = pinned.length ? pinned[pinIndex % pinned.length] : undefined;
+    const shownPinMsg = shownPin ? (byId.get(shownPin.id) ?? shownPin) : undefined;
+
+    // The actions menu of one message (long press, right click).
+    const panelRef = useRef<HTMLDivElement>(null);
+    const [menu, setMenu] = useState<{ msg: ChatMessage; rect: DOMRect; source: HTMLElement } | null>(null);
+    const closeMenu = useCallback(() => setMenu(null), []);
+    const openMenu = useCallback((msg: ChatMessage, bubble: HTMLElement) => {
+        // Nothing to do with a deleted message, or with someone else's unreadable one.
+        if (msg.deleted || (msg.undecryptable && msg.userId !== currentUserId)) return;
+        setMenu({ msg, rect: bubble.getBoundingClientRect(), source: bubble });
+    }, [currentUserId]);
+    // Gone meanwhile (e.g. the list changed): close.
+    useEffect(() => {
+        if (menu && !byId.has(menu.msg.id)) setMenu(null);
+    }, [menu, byId]);
+
+    const menuMsg = menu ? (byId.get(menu.msg.id) ?? menu.msg) : null;
+    const menuOwn = !!menuMsg && menuMsg.userId === currentUserId;
+    const menuUsable = !!menuMsg && !menuMsg.deleted && !menuMsg.undecryptable;
+
     const scrollToBottom = () => {
         bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
     };
@@ -228,8 +383,9 @@ export function ChatSidebar({
 
             {/* ── Sidebar panel ─────────────────────────────────────────────── */}
             {mounted && typeof document !== 'undefined' ? createPortal(
-                <>
+                <CardActionsProvider value={cardActions}>
                     <div
+                        ref={panelRef}
                         className={`
                             fixed top-(--header-height) right-0 bottom-0 z-(--z-panel)
                             flex flex-col
@@ -282,6 +438,38 @@ export function ChatSidebar({
                                 <ChevronRight className="w-4 h-4" />
                             </button>
                         </div>
+
+                        {/* Pinned messages */}
+                        {connected && shownPin && shownPinMsg && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    void jumpTo(shownPin.id);
+                                    setPinIndex(i => (i + 1) % pinned.length);
+                                }}
+                                title={pinned.length > 1 ? 'Show this message – the next click shows the next pin' : 'Show this message'}
+                                className="shrink-0 flex items-center gap-3 px-4 py-2 border-b border-line-subtle bg-surface hover:bg-tint transition-colors text-left"
+                            >
+                                {/* One mark per pin, the shown one filled */}
+                                {pinned.length > 1 && (
+                                    <span className="flex flex-col gap-0.5 self-stretch py-0.5" aria-hidden>
+                                        {pinned.map((p, i) => (
+                                            <span key={p.id} className={`w-0.5 flex-1 rounded-full ${i === pinIndex % pinned.length ? 'bg-primary' : 'bg-line'}`} />
+                                        ))}
+                                    </span>
+                                )}
+                                <Pin className="w-4 h-4 text-primary shrink-0" />
+                                <span className="min-w-0 flex-1">
+                                    <span className="block text-xs font-semibold text-primary">
+                                        {pinned.length > 1 ? `Pinned message ${(pinIndex % pinned.length) + 1} of ${pinned.length}` : 'Pinned message'}
+                                    </span>
+                                    <span className="block text-xs text-text-muted truncate">
+                                        <span className="font-medium text-text-main">{shownPinMsg.userId === currentUserId ? 'You' : shownPinMsg.name}:</span>{' '}
+                                        {shownPinMsg.undecryptable ? 'This message could not be decrypted.' : previewText(shownPinMsg)}
+                                    </span>
+                                </span>
+                            </button>
+                        )}
 
                         {/* Messages */}
                         <div
@@ -368,6 +556,13 @@ export function ChatSidebar({
                                             msg={msg}
                                             isOwn={msg.userId === currentUserId}
                                             currentUserId={currentUserId}
+                                            quoted={msg.reply ? byId.get(msg.reply.id) : undefined}
+                                            pinned={pinnedIds.has(msg.id)}
+                                            onOpenMenu={connected && !msg.deleted && !(msg.undecryptable && msg.userId !== currentUserId) ? openMenu : undefined}
+                                            menuOpen={menu?.msg.id === msg.id}
+                                            onJumpTo={jumpTo}
+                                            onVote={connected && respond ? vote : undefined}
+                                            highlighted={highlightId === msg.id}
                                         />
                                     )
                                 ))}
@@ -391,17 +586,62 @@ export function ChatSidebar({
                             )}
                         </div>
 
+                        {menu && menuMsg && panelRef.current && (
+                            <MessageMenu
+                                msg={menuMsg}
+                                isOwn={menuOwn}
+                                currentUserId={currentUserId}
+                                quoted={menuMsg.reply ? byId.get(menuMsg.reply.id) : undefined}
+                                pinned={pinnedIds.has(menuMsg.id)}
+                                anchor={menu.rect}
+                                source={menu.source}
+                                container={panelRef.current}
+                                onClose={closeMenu}
+                                onReply={menuUsable ? () => setCompose({ mode: 'reply', msg: menuMsg }) : undefined}
+                                onCopy={menuUsable ? () => {
+                                    const c = menuMsg.card?.card;
+                                    const text = menuMsg.poll
+                                        ? [menuMsg.text, ...menuMsg.poll.options.map(o => `• ${o.text}`)].join('\n')
+                                        : c?.kind === 'checklist'
+                                            ? [menuMsg.text, ...c.items.map(i => `• ${i.text}`)].join('\n')
+                                            : c ? previewText(menuMsg) : menuMsg.text;
+                                    navigator.clipboard.writeText(text).then(
+                                        () => toast.success('Copied', { id: 'chat-copy' }),
+                                        () => toast.error('Could not copy', { id: 'chat-copy' }),
+                                    );
+                                } : undefined}
+                                onEdit={menuOwn && menuUsable && !menuMsg.poll && !menuMsg.card && editMessage && Date.now() - new Date(menuMsg.timestamp).getTime() < CHAT_EDIT_WINDOW_MS
+                                    ? () => setCompose({ mode: 'edit', msg: menuMsg })
+                                    : undefined}
+                                onPin={menuUsable && pinMessage ? () => pinMessage(menuMsg.id, !pinnedIds.has(menuMsg.id)) : undefined}
+                                onDelete={menuOwn && !menuMsg.deleted && deleteMessage ? () => deleteMessage(menuMsg.id) : undefined}
+                            />
+                        )}
+
+                        {pollDraft !== undefined && (
+                            <PollComposer initialQuestion={pollDraft} onSend={sendPoll} onClose={closePoll} />
+                        )}
+                        {cardDraft && (
+                            <CardComposer draft={cardDraft} memberNames={memberNames} onSend={sendCard} onClose={closeCard} />
+                        )}
+
                         {/* Input area — extracted component */}
                         <ChatInput
                             connected={connected}
                             isDark={isDark}
-                            sendMessage={sendMessage}
+                            sendMessage={submit}
                             sendTyping={sendTyping}
+                            compose={compose}
+                            onCreateCard={createCard}
+                            cardKinds={cardKinds}
+                            fileUnavailable={fileUnavailable}
+                            onCancelCompose={() => setCompose(null)}
+                            currentUserId={currentUserId}
                             onSendFile={onSendFile}
                             maxFileSize={maxFileSize}
                         />
                     </div>
-                </>,
+                </CardActionsProvider>,
                 document.body
             ) : null}
         </>

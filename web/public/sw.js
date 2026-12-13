@@ -32,6 +32,15 @@ self.addEventListener('push', event => {
     }
     if (ringing) options.vibrate = [400, 200, 400, 200, 400, 200, 400];
     const title = typeof m.title === 'string' && m.title ? m.title : 'Voxely';
+    if (m.type === 'chat-reminder') {
+        // Reminders come even with Voxely open; it shows them itself while it has the focus.
+        event.waitUntil(
+            self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list =>
+                list.some(c => c.focused && c.visibilityState === 'visible') ? undefined : self.registration.showNotification(title, options),
+            ),
+        );
+        return;
+    }
     event.waitUntil(self.registration.showNotification(title, options));
 });
 

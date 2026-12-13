@@ -61,7 +61,7 @@ const (
 const unreadSQL = `(SELECT count(*) FROM (
 		SELECT 1 FROM chat_messages c
 		JOIN chat_epoch_keys k ON k.room_id = c.room_id AND k.epoch = c.epoch AND k.user_id = m.user_id
-		WHERE c.room_id = r.id AND c.seq > m.last_read_seq AND c.sender_id <> m.user_id
+		WHERE c.room_id = r.id AND c.seq > m.last_read_seq AND c.sender_id <> m.user_id AND c.deleted_at IS NULL
 		LIMIT 100) x)`
 
 // CreateGroup stores a new group with its owner and initial members.

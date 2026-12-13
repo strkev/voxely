@@ -60,6 +60,8 @@
   /* Brand red, taken from Voxy the mascot */
   --color-primary: #EB5D63;
   --color-primary-hover: #D9494F;
+  /* Own chat bubbles: the brand red, darker so white text stays readable (4.6:1) */
+  --color-bubble-own: #CF424A;
 
   --color-text-main: #222222;
   --color-text-muted: #5E5E5E;
