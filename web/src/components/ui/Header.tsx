@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from '@/lib/router';
-import { useRouter, usePathname } from '@/lib/router';
+import { useRouter } from '@/lib/router';
 import { useAuthStore } from '@/store/useAuthStore';
-import { useLeaveGuardStore } from '@/store/useLeaveGuardStore';
 import { ChevronDown, LogOut, Settings, ShieldCheck, Users } from '@/lib/icons';
 import { FriendRequestsModal } from '@/components/FriendRequestsModal';
 import { SettingsModal } from '@/components/SettingsModal';
@@ -19,14 +18,10 @@ export function Header() {
     const [open, setOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
     const router = useRouter();
-    const pathname = usePathname();
-    const isInRoom = pathname?.startsWith('/room/');
     const [showFriendsModal, setShowFriendsModal] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
     const { incomingRequests, myStatus } = useFriendsStore();
     const { setStatus } = useFriends();
-    const leaveGuardActive = useLeaveGuardStore(s => s.active);
-    const requestLeave = useLeaveGuardStore(s => s.requestLeave);
 
     useEffect(() => {
         const t = setTimeout(() => setMounted(true), 0);
@@ -45,14 +40,8 @@ export function Header() {
     }, []);
 
 
-    /** Navigate or show leave confirmation if in a room */
-    const navigateOrGuard = (target: string) => {
-        if (leaveGuardActive) {
-            requestLeave(target);
-        } else {
-            router.push(target);
-        }
-    };
+    // Navigating away from a call no longer ends it: the call is minimised
+    // (see CallHost) and keeps running until the user hangs up.
 
     // Get initials for avatar
     const initials = user?.name
@@ -65,20 +54,10 @@ export function Header() {
     return (
         <>
             <header className="w-full h-(--header-height) border-b border-line-subtle bg-[var(--color-surface)] flex items-center justify-between px-3 sm:px-4 z-(--z-header) sticky top-0 shadow-sm">
-                {isInRoom ? (
-                    <button
-                        onClick={() => navigateOrGuard(user ? '/dashboard' : '/')}
-                        className="logo-hover text-xl font-semibold text-text-main flex items-center gap-2"
-                    >
-                        <Logo className="w-10 h-10 shrink-0" />
-                        Voxely
-                    </button>
-                ) : (
-                    <Link href={user ? '/dashboard' : '/'} className="logo-hover text-xl font-semibold text-text-main flex items-center gap-2">
-                        <Logo className="w-10 h-10 shrink-0" />
-                        Voxely
-                    </Link>
-                )}
+                <Link href={user ? '/dashboard' : '/'} className="logo-hover text-xl font-semibold text-text-main flex items-center gap-2">
+                    <Logo className="w-10 h-10 shrink-0" />
+                    Voxely
+                </Link>
 
                 <div className="flex items-center gap-3">
                     {!mounted ? null : user ? (
@@ -156,7 +135,7 @@ export function Header() {
                                     <div className="py-1.5">
                                         {isAdmin && (
                                             <button
-                                                onClick={() => { setOpen(false); navigateOrGuard('/admin'); }}
+                                                onClick={() => { setOpen(false); router.push('/admin'); }}
                                                 className="flex items-center gap-3 w-full px-4 py-2.5 text-sm text-text-main hover:bg-surface-2 transition-colors"
                                             >
                                                 <ShieldCheck className="w-4 h-4 text-text-muted" />

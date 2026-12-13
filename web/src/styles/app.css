@@ -110,6 +110,7 @@
   --z-room-notice: 45;    /* notices over the room topbar */
   --z-panel: 50;          /* slide-in side panels below the header */
   --z-header: 60;         /* app header, room invite banner */
+  --z-call-mini: 70;      /* minimised call (floating window, call bar) */
   --z-dropdown: 100;      /* menus, selects, popovers */
   --z-dev: 900;           /* dev info overlay */
   --z-modal: 1000;        /* dialogs */

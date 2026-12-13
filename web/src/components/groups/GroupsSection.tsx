@@ -196,11 +196,11 @@ export function GroupsSection() {
     return (
         <section className="mb-8 sm:mb-12 animate-slide-up" aria-labelledby="groups-heading" data-tutorial="groups-section">
             <div className="flex items-center justify-between mb-4 gap-3">
-                <h2 id="groups-heading" className="text-xl font-medium text-text-main flex items-center gap-2">
+                <h2 id="groups-heading" className="text-xl font-medium text-text-main flex items-center gap-2 whitespace-nowrap min-w-0">
                     <Users className="w-5 h-5 text-primary" />
                     Your Groups
                 </h2>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                     {n > 1 && (
                         <Button
                             variant={arranging ? 'primary' : 'outline'}
@@ -213,7 +213,7 @@ export function GroupsSection() {
                     )}
                     {!arranging && (
                         <Button variant="outline" size="compact" className="text-sm text-primary border-primary/30 hover:bg-primary/10" onClick={() => setCreating(true)}>
-                            <Plus className="w-4 h-4" /> New group
+                            <Plus className="w-4 h-4" /> New<span className="hidden sm:inline"> group</span>
                         </Button>
                     )}
                 </div>

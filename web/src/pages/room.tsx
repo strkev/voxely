@@ -38,12 +38,23 @@ import { ReactionsProvider } from '@/components/room/Reactions';
 import { WeakConnectionNotice } from '@/components/room/ConnectionQuality';
 import { KeyChangeWarning } from '@/components/room/EncryptionSidebar';
 import { SecurityCheckOverlay } from '@/components/room/SecurityCheckOverlay';
+import { useCallStore } from '@/store/useCallStore';
+import { MiniCallChrome, useMiniFrame } from '@/components/call/MiniCall';
 
 
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
-export default function RoomPage() {
+/**
+ * The call. Rendered by <CallHost> for the whole app, not by the route: on
+ * /room/:id it fills the page, elsewhere (`mini`) it stays connected and is
+ * shown minimised.
+ */
+export default function RoomPage({ mini = false }: { mini?: boolean }) {
     const router = useRouter();
+    const endCall = useCallStore(s => s.endCall);
+    const miniRef = useRef(mini);
+    miniRef.current = mini;
+    const frame = useMiniFrame(mini);
     const { user, isLoading: authLoading } = useAuthStore(
         useShallow(s => ({
             user: s.user,
@@ -118,11 +129,12 @@ export default function RoomPage() {
     // Not signed in → login, then come back.
     useEffect(() => {
         if (mounted && !authLoading && !user) {
+            endCall();
             router.push('/login?redirect=' + encodeURIComponent(window.location.pathname));
         }
     }, [mounted, authLoading, user, router]);
 
-    useThemeBackground(theme);
+    useThemeBackground(theme, !mini);
     const { buildRoom, devicesReady } = useRoomBuilder(hydrated, videoQuality, screenShareFps);
 
     const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry } =
@@ -188,7 +200,10 @@ export default function RoomPage() {
     const rightPanelOpen = chatOpen || e2eeOpen || groupSettingsOpen || effectsOpen;
     const rightPanel = useRightPanelLayout(chatSidebarWidth);
     const roomPadding = rightPanelOpen && !rightPanel.full ? rightPanel.width : 0;
-    const isCompact = windowWidth - roomPadding < 700;
+    // Desktop: the friends sidebar sits at the left (collapsible, like on the dashboard).
+    const sidebarCollapsed = useFriendsStore(s => s.isSidebarCollapsed);
+    const sidebarWidth = windowWidth >= 640 ? (sidebarCollapsed ? 40 : 260) : 0;
+    const isCompact = windowWidth - roomPadding - sidebarWidth < 700;
 
 
 
@@ -204,16 +219,34 @@ export default function RoomPage() {
             // Delay the actual navigation by 400ms to allow the LiveKit disconnected 
             // 'leave' sound effect to finish playing before the page unmounts
             setTimeout(() => {
+                endCall();
                 router.push(target);
             }, 400);
         }
-    }, [storeConfirmLeave, router, soundsEnabled]);
+    }, [storeConfirmLeave, router, soundsEnabled, endCall]);
+
+    // Minimised: close everything that belongs to the full room view.
+    useEffect(() => {
+        if (!mini) return;
+        const ui = useUIStore.getState();
+        ui.setChatOpen(false);
+        ui.setE2eeOpen(false);
+        ui.setGroupSettingsOpen(false);
+        ui.setEffectsOpen(false);
+        ui.setFriendsSidebarOpen(false);
+        cancelLeave();
+    }, [mini, cancelLeave]);
+
+    // A minimised call that fails (removed from the group, room deleted…) just ends.
+    useEffect(() => {
+        if (mini && roomError) endCall();
+    }, [mini, roomError, endCall]);
 
 
     // Escape key closes the right-hand panel (chat or encryption details)
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
+            if (e.key !== 'Escape' || miniRef.current) return;
             const ui = useUIStore.getState(); // current state, not the last render's
             if (ui.chatOpen) setChatOpen(false);
             if (ui.e2eeOpen) setE2eeOpen(false);
@@ -225,10 +258,12 @@ export default function RoomPage() {
     }, [setChatOpen, setE2eeOpen, setGroupSettingsOpen]);
 
     if (roomError) {
+        if (mini) return null;
         return <ConnectionError reason={roomError} onRetry={retry} />;
     }
 
     if (isSecureContext === null || authLoading || !mounted || !hydrated) {
+        if (mini) return null;
         return (
             <div className="flex-1 flex items-center justify-center min-h-[50vh]">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
@@ -239,13 +274,15 @@ export default function RoomPage() {
     if (!user) return null;
 
     if (isSecureContext === false) {
-        return <SecureContextWarning />;
+        return mini ? null : <SecureContextWarning />;
     }
 
     return (
+        <>
         <div
-            className={`fixed inset-0 top-(--header-height) overflow-hidden transition-[padding-right] duration-300 bg-background`}
-            style={{ paddingRight: `${roomPadding}px` }}
+            data-mini-call={mini ? '' : undefined}
+            className={frame.className}
+            style={mini ? frame.style : { paddingRight: `${roomPadding}px`, paddingLeft: `${sidebarWidth}px` }}
         >
             {room && keyManager && (
             <KeyManagerProvider value={keyManager}>
@@ -257,9 +294,24 @@ export default function RoomPage() {
                 serverUrl={serverUrl}
                 data-lk-theme="default"
                 style={{ height: '100%', width: '100%', background: 'transparent', position: 'relative' }}
-                onDisconnected={() => router.push('/dashboard')}
+                onDisconnected={() => {
+                    endCall();
+                    if (!miniRef.current) router.push('/dashboard');
+                }}
             >
                 <ReactionsProvider>
+                {/* Media: stays mounted (and audible) in every view */}
+                <AutoStartAudio />
+                <RoomEffects />
+                {/* The grid stays mounted while minimised (per-person volume, sounds). */}
+                <div className={mini ? 'hidden' : 'contents'}>
+                    <VideoConferenceView />
+                </div>
+                <RoomAudioRenderer />
+                {mini && <MiniCallChrome roomName={humanReadableRoomName} />}
+
+                {/* Full room view only. Kept mounted while minimised (chat, file transfers). */}
+                <div className={mini ? 'hidden' : 'contents'}>
                 {/* Top bar */}
                 <RoomTopbar
                     roomId={roomId}
@@ -273,16 +325,12 @@ export default function RoomPage() {
                     onIncomingFileTransfer={handleIncomingFile}
                     handleShowToast={handleShowToast}
                 />
-                <AutoStartAudio />
                 <SecurityCheckOverlay />
                 {/* Notices below the room's button row (centred on the room, not the window) */}
                 <div className="absolute top-12 left-1/2 -translate-x-1/2 z-(--z-room-notice) flex flex-col items-center gap-2 pointer-events-none">
                     <KeyChangeWarning />
                     <WeakConnectionNotice />
                 </div>
-                <RoomEffects />
-                <VideoConferenceView />
-                <RoomAudioRenderer />
                 {showDevInfo && <DevInfoOverlay />}
 
                 <RoomModals />
@@ -304,7 +352,7 @@ export default function RoomPage() {
                             }
                         }}
                     >
-                        <CustomControlBar showLabels={windowWidth - roomPadding >= 960} />
+                        <CustomControlBar showLabels={windowWidth - roomPadding - sidebarWidth >= 960} />
                     </div>
                 ) : (
                     <button
@@ -316,9 +364,22 @@ export default function RoomPage() {
                     </button>
                 )}
 
-                {/* Friends Sidebar — toggle overlay (moved inside LiveKitRoom for context) */}
+                {/* Friends sidebar, desktop: docked at the left, collapses to a thin strip */}
+                <div className="hidden sm:block fixed left-0 top-(--header-height) bottom-0 z-(--z-panel) [&_.friends-sidebar]:!static [&_.friends-sidebar]:!h-full">
+                    <FriendsSidebarWithPresence
+                        roomId={roomId}
+                        isRoomOpen={uiIsRoomOpen}
+                        onInvite={handleInviteFriend}
+                        onOpenRequests={() => setShowFriendsModal(true)}
+                        onToggleOpen={roomKind === 'group' ? undefined : handleToggleOpenRoom}
+                        onCall={handleCallFriend}
+                        callDisabledReason={callDisabledReason}
+                    />
+                </div>
+
+                {/* Friends Sidebar, phones — toggle overlay (inside LiveKitRoom for context) */}
                 {friendsSidebarOpen && (
-                    <>
+                    <div className="sm:hidden">
                         {/* Invisible backdrop to capture outside clicks */}
                         <div
                             className="fixed inset-0 z-(--z-room-ui) bg-transparent"
@@ -337,8 +398,9 @@ export default function RoomPage() {
                                 callDisabledReason={callDisabledReason}
                             />
                         </div>
-                    </>
+                    </div>
                 )}
+                </div>
                 </ReactionsProvider>
             </LiveKitRoom>
             </KeyManagerProvider>
@@ -346,7 +408,7 @@ export default function RoomPage() {
 
 
             {/* Room Invite Banner */}
-            <RoomInviteBanner />
+            {!mini && <RoomInviteBanner />}
 
             {/* Leave confirmation modal overlay */}
             <AddAndCallModal
@@ -364,5 +426,6 @@ export default function RoomPage() {
 
             {/* Toast Notifications are now handled via react-hot-toast (top-center) */}
         </div>
+        </>
     );
 }

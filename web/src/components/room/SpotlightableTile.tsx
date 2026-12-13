@@ -10,7 +10,7 @@ import { Track, RemoteAudioTrack, RemoteTrackPublication } from 'livekit-client'
 import {
     Mic,
     MicOff,
-    Maximize,
+    Pin,
     EyeOff,
     Expand,
     Shrink,
@@ -18,7 +18,8 @@ import {
     Volume2,
     VolumeX
 } from '@/lib/icons';
-import { VolumeModal } from './VolumeModal';
+import { VolumeModal, VolumePopover, VOLUME_DEFAULT } from './VolumeModal';
+import { useCompactUI } from '@/hooks/useRoomHooks';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useFriendsStore } from '@/store/useFriendsStore';
@@ -57,7 +58,8 @@ export function SpotlightableTile({
     const setParticipantVolume = useSettingsStore(s => s.setParticipantVolume);
     const volumeKey = `${trackRef?.participant?.identity ?? ''}-${trackRef?.source ?? ''}`;
 
-    const volume = participantVolumes[volumeKey] ?? 100;
+    const volume = participantVolumes[volumeKey] ?? VOLUME_DEFAULT;
+    const compactUI = useCompactUI();
 
     const hiddenTracks = useSettingsStore(s => s.hiddenTracks);
     const toggleHiddenTrack = useSettingsStore(s => s.toggleHiddenTrack);
@@ -67,6 +69,12 @@ export function SpotlightableTile({
     const containerRef = useRef<HTMLDivElement>(null);
     const [isFullScreen, setIsFullScreen] = useState(false);
     const [showVolumeModal, setShowVolumeModal] = useState(false);
+    const volumeLabel = isScreenShare ? `${participantName} (Screen Share)` : participantName;
+    const handleVolumeChange = (val: number) => {
+        setParticipantVolume(volumeKey, val);
+        if (val > 0 && isLocallyMuted) setIsLocallyMuted(false);
+        if (val === 0 && !isLocallyMuted) setIsLocallyMuted(true);
+    };
 
     useEffect(() => {
         const participant = trackRef?.participant;
@@ -81,7 +89,12 @@ export function SpotlightableTile({
                 const track = pub.track;
                 if (!track || pub.source !== targetSource) return;
                 if (track.kind === Track.Kind.Audio && track instanceof RemoteAudioTrack) {
-                    track.setVolume(targetVol);
+                    try {
+                        track.setVolume(targetVol);
+                    } catch {
+                        // Without Web Audio (no AudioContext yet) the element's volume caps at 100 %.
+                        track.setVolume(Math.min(1, targetVol));
+                    }
                 }
             });
         };
@@ -190,7 +203,7 @@ export function SpotlightableTile({
                     {trackRef && <ParticipantTile trackRef={trackRef} />}
 
                     {/* Custom Participant Name & Status Badge */}
-                    <div className="absolute bottom-2 left-2 z-20 flex items-center gap-1.5 backdrop-blur-md pl-2 pr-2.5 py-1 rounded-lg pointer-events-none bg-surface-3/90 shadow-sm">
+                    <div data-tile-name className="absolute bottom-2 left-2 z-20 flex items-center gap-1.5 backdrop-blur-md pl-2 pr-2.5 py-1 rounded-lg pointer-events-none bg-surface-3/90 shadow-sm">
                         {!isScreenShare && (
                             <div className={`flex items-center justify-center ${isMicMuted ? 'text-primary' : 'text-status-online'}`}>
                                 {isMicMuted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
@@ -207,22 +220,22 @@ export function SpotlightableTile({
             {/* Top Right Action Buttons — Only visible when watching */}
             {/* Action Bar (Top Right) — Only visible when watching and not focusing another track */}
             {(
-                <div className={`absolute top-2 right-2 z-30 flex flex-row gap-0.5 p-1 items-center bg-black/60 backdrop-blur-md border border-white/10 rounded-xl shadow-xl transition-all duration-300 ${isFullScreen ? 'top-4 right-4 p-1.5 gap-1' : ''} opacity-100 sm:opacity-90 sm:hover:opacity-100`}>
+                <div data-tile-actions className={`absolute top-2 right-2 z-30 flex flex-row gap-0.5 p-1 items-center bg-black/60 backdrop-blur-md border border-white/10 rounded-xl shadow-xl transition-all duration-300 ${isFullScreen ? 'top-4 right-4 p-1.5 gap-1' : ''} opacity-100 sm:opacity-90 sm:hover:opacity-100`}>
                     {/* Spotlight toggle */}
                     {onSpotlight && !isFullScreen && (
                         <button
                             onClick={(e) => { e.stopPropagation(); onSpotlight(isSpotlit ? null : (trackRef ?? null)); }}
-                            title={isSpotlit ? 'Remove Spotlight' : 'Spotlight'}
+                            title={isSpotlit ? 'Unpin' : 'Pin to spotlight'}
                             className={`p-1.5 rounded-lg transition-all duration-150 ${isSpotlit ? 'bg-primary text-white shadow-sm' : 'text-white/70 hover:bg-white/10 hover:text-white'}`}
                         >
-                            <Maximize className={`w-4 h-4 ${isSpotlit ? 'fill-white' : ''}`} />
+                            <Pin className={`w-4 h-4 ${isSpotlit ? 'fill-white' : ''}`} />
                         </button>
                     )}
 
                     {/* FullScreen toggle */}
                     <button
                         onClick={toggleFullScreen}
-                        title={isFullScreen ? 'Exit Full Screen' : 'Full Screen'}
+                        title={isFullScreen ? 'Exit full screen' : 'Full screen'}
                         className={`p-1.5 rounded-lg text-white/70 hover:bg-white/10 hover:text-white transition-all duration-150`}
                     >
                         {isFullScreen ? <Shrink className="w-4 h-4" /> : <Expand className="w-4 h-4" />}
@@ -243,8 +256,8 @@ export function SpotlightableTile({
 
             {/* Spotlight badge when pinned */}
             {isSpotlit && !isFullScreen && (
-                <div className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-primary/90 text-white text-xs font-semibold px-2.5 py-1 rounded-full backdrop-blur-sm pointer-events-none shadow-md">
-                    <Maximize className="w-3 h-3 fill-white" />
+                <div data-tile-actions className="absolute top-3 left-3 z-20 flex items-center gap-1.5 bg-primary/90 text-white text-xs font-semibold px-2.5 py-1 rounded-full backdrop-blur-sm pointer-events-none shadow-md">
+                    <Pin className="w-3 h-3 fill-white" />
                     Spotlight
                 </div>
             )}
@@ -252,6 +265,7 @@ export function SpotlightableTile({
             {/* Audio Controls (Volume & Mute) — Only for remote participants */}
             {trackRef?.participant && !trackRef.participant.isLocal && isWatching && !isFullScreen && (
                 <div
+                    data-tile-actions
                     className={`
                         absolute top-2 left-2 z-20 flex items-center p-1.5 rounded-lg backdrop-blur-md shadow-md transition-opacity duration-200
                         bg-glass border border-glass-line
@@ -270,18 +284,32 @@ export function SpotlightableTile({
                 </div>
             )}
 
-            {/* Volume Modal (Unified for Desktop/Mobile) */}
-            <VolumeModal
-                isOpen={showVolumeModal}
-                onClose={() => setShowVolumeModal(false)}
-                volume={volume}
-                onVolumeChange={(val) => {
-                    setParticipantVolume(volumeKey, val);
-                    if (val > 0 && isLocallyMuted) setIsLocallyMuted(false);
-                    if (val === 0 && !isLocallyMuted) setIsLocallyMuted(true);
-                }}
-                participantName={isScreenShare ? `${participantName} (Screen Share)` : participantName}
-            />
+            {/* Volume: a dialog on phones, a panel inside the tile on desktop */}
+            {compactUI ? (
+                <VolumeModal
+                    isOpen={showVolumeModal}
+                    onClose={() => setShowVolumeModal(false)}
+                    volume={volume}
+                    onVolumeChange={handleVolumeChange}
+                    participantName={volumeLabel}
+                />
+            ) : showVolumeModal && (
+                <VolumePopover
+                    onClose={() => setShowVolumeModal(false)}
+                    volume={volume}
+                    muted={isLocallyMuted}
+                    onVolumeChange={handleVolumeChange}
+                    onToggleMute={() => {
+                        if (isLocallyMuted || volume === 0) {
+                            setIsLocallyMuted(false);
+                            if (volume === 0) setParticipantVolume(volumeKey, VOLUME_DEFAULT);
+                        } else {
+                            setIsLocallyMuted(true);
+                        }
+                    }}
+                    participantName={volumeLabel}
+                />
+            )}
         </div>
     );
 }

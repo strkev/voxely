@@ -95,6 +95,8 @@ export function Modal({
 
         const onKeyDown = (e: KeyboardEvent) => {
             if (stack[stack.length - 1] !== me) return;
+            // A menu or popover open inside the dialog closes first (it handles Escape itself).
+            if (e.key === 'Escape' && document.querySelector('[data-popover-open]')) return;
             if (e.key === 'Escape') {
                 // Even a dialog that cannot be dismissed keeps Escape from the page behind it.
                 e.stopPropagation();

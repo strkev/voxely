@@ -5,7 +5,7 @@
 import { Component, render, type ComponentChildren } from 'preact';
 import { lazy, Suspense } from 'preact/compat';
 import { useEffect } from 'preact/hooks';
-import { ParamsProvider, usePathname, navigate } from '@/lib/router';
+import { usePathname, navigate } from '@/lib/router';
 import { Header } from '@/components/ui/Header';
 import { AuthProvider } from '@/components/AuthProvider';
 import { ThemeProvider } from '@/components/ThemeProvider';
@@ -18,26 +18,18 @@ import LoginPage from '@/pages/login';
 import RegisterPage from '@/pages/register';
 import { logger } from '@/lib/log';
 import { installErrorReporting } from '@/lib/error-report';
+import { CallHost, ROOM_RE } from '@/components/call/CallHost';
 
 const log = logger('app');
 
 // Heavier pages are split into their own chunks.
 const DashboardPage = lazy(() => import('@/pages/dashboard'));
-const RoomPage = lazy(() => import('@/pages/room'));
 const AdminPage = lazy(() => import('@/pages/admin'));
-
-const ROOM_RE = /^\/room\/([A-Za-z0-9_-]{22})\/?$/;
 
 function Routes() {
     const path = usePathname();
-    const room = ROOM_RE.exec(path);
-    if (room) {
-        return (
-            <ParamsProvider value={{ roomId: room[1] }}>
-                <RoomPage key={room[1]} />
-            </ParamsProvider>
-        );
-    }
+    // The call itself is rendered by <CallHost> so it survives navigation.
+    if (ROOM_RE.test(path)) return null;
     switch (path.replace(/\/$/, '') || '/') {
         case '/':
             return <Home />;
@@ -96,6 +88,9 @@ function App() {
                         </Suspense>
                     </ErrorBoundary>
                 </main>
+                <ErrorBoundary>
+                    <CallHost fallback={<Spinner />} />
+                </ErrorBoundary>
             </FriendsProvider>
         </AuthProvider>
     );

@@ -178,3 +178,12 @@
   box-shadow: none;
   animation: none;
 }
+
+/* Minimised call: content fades in when folding window ↔ bar. */
+@keyframes miniCallFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.mini-call-fade {
+  animation: miniCallFade 0.3s ease both;
+}

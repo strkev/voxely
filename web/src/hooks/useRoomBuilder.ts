@@ -4,6 +4,14 @@ import { useSettingsStore, VIDEO_PRESETS, type VideoQuality } from '@/store/useS
 import { resolvePreferredDevice } from '@/lib/devices';
 
 /**
+ * Web Audio playback, except where it would cost the speaker selection:
+ * browsers that can route <audio> elements but not an AudioContext to another
+ * output (Firefox). There per-person volume stays capped at 100 %.
+ */
+const WEB_AUDIO_MIX = typeof AudioContext !== 'undefined'
+    && ('setSinkId' in AudioContext.prototype || !('setSinkId' in HTMLMediaElement.prototype));
+
+/**
  * Builds the LiveKit Room with Voxely's media settings (end-to-end encryption,
  * capture defaults, codecs). devicesReady turns true once the saved devices
  * have been matched against the ones present right now.
@@ -37,6 +45,10 @@ export function useRoomBuilder(hydrated: boolean, videoQuality: VideoQuality, sc
         // Publishers stop encoding layers nobody is subscribed to – saves
         // upload and CPU, especially on laptops and phones.
         dynacast: true,
+        // Remote audio plays through a Web Audio gain node instead of the
+        // <audio> element's volume, so a person can be turned up above 100 %
+        // (per-person volume goes up to 200 %, see VolumeModal).
+        webAudioMix: WEB_AUDIO_MIX,
         videoCaptureDefaults: {
             deviceId: videoDeviceId || undefined,
             resolution: { width: qPreset.width, height: qPreset.height, frameRate: qPreset.frameRate },
