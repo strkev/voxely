@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useRef } from 'react';
+import { useKeepInView } from './keepInView';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
 import { EventCard } from './EventCard';
 import { ChecklistCard } from './ChecklistCard';
@@ -7,9 +8,13 @@ import { CountdownCard } from './CountdownCard';
 
 /** The card of a message, by kind. */
 export function ChatCardView({ msg, own }: { msg: ChatMessage; own: boolean }) {
-    const view = msg.card;
-    if (!view) return null;
-    const { card, responses } = view;
+    const ref = useRef<HTMLDivElement>(null);
+    useKeepInView(ref);
+    return <div ref={ref}>{msg.card && <CardByKind msg={msg} own={own} />}</div>;
+}
+
+function CardByKind({ msg, own }: { msg: ChatMessage; own: boolean }) {
+    const { card, responses } = msg.card!;
     switch (card.kind) {
         case 'event':
             return <EventCard id={msg.id} title={msg.text} card={card} responses={responses} own={own} />;

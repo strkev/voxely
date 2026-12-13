@@ -4,6 +4,7 @@ import { ChevronDown, CircleSlash, Pin } from '@/lib/icons';
 import { parseLinks, formatTime, previewText } from './utils';
 import { PollCard } from './PollCard';
 import { ChatCardView } from './cards/ChatCardView';
+import { useKeepInView } from './cards/keepInView';
 
 const LONG_PRESS_MS = 450;
 
@@ -58,7 +59,7 @@ export function BubbleBody({ msg, isOwn, currentUserId, quoted, onJumpTo, pinned
                     {isOwn ? 'You deleted this message' : 'This message was deleted'}
                 </span>
             ) : msg.poll ? (
-                <PollCard question={msg.text} poll={msg.poll} own={isOwn} onVote={onVote ? options => onVote(msg.id, options) : undefined} />
+                <KeptInView><PollCard question={msg.text} poll={msg.poll} own={isOwn} onVote={onVote ? options => onVote(msg.id, options) : undefined} /></KeptInView>
             ) : msg.card ? (
                 <ChatCardView msg={msg} own={isOwn} />
             ) : (
@@ -195,4 +196,11 @@ export function MessageBubble({ onOpenMenu, menuOpen, highlighted, ...body }: Me
             </div>
         </div>
     );
+}
+
+/** Polls grow too (voters shown): keep them in view like cards. */
+function KeptInView({ children }: { children: React.ReactNode }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useKeepInView(ref);
+    return <div ref={ref}>{children}</div>;
 }
