@@ -103,6 +103,13 @@ sudo systemctl daemon-reload && sudo systemctl enable --now voxely-updater.path
 
 Ohne Helfer zeigt das Panel nur an, dass ein Update verfügbar ist.
 
+**LiveKit-Webhooks (ab v2.6.0):** LiveKit meldet Voxely, wer mit dem Medienserver verbunden ist.
+Wer dort ohne Room-Mitgliedschaft hängt (z. B. nach einer widerrufenen Session), wird nach
+60 Sekunden entfernt. Beim ersten Update auf v2.6.0 ergänzt `voxely-update` dafür einmalig einen
+`webhook:`-Block in `/etc/livekit/livekit.yaml` und startet LiveKit neu. Laufende Calls brechen
+dabei einmal kurz ab, also besser updaten, wenn niemand telefoniert. Prüfen:
+`journalctl -u voxely | grep livekit/webhook` zeigt nach einem Room-Beitritt `status=204`.
+
 ### Voxely von Hand
 
 Neues Release herunterladen (Version anpassen), prüfen und einspielen. `voxely-update` macht

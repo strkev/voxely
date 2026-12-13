@@ -37,6 +37,7 @@ import { CustomControlBar } from '@/components/room/CustomControlBar';
 import { ReactionsProvider } from '@/components/room/Reactions';
 import { WeakConnectionNotice } from '@/components/room/ConnectionQuality';
 import { KeyChangeWarning } from '@/components/room/EncryptionSidebar';
+import { EncryptionErrorNotice } from '@/components/room/EncryptionErrorNotice';
 import { SecurityCheckOverlay } from '@/components/room/SecurityCheckOverlay';
 import { useCallStore } from '@/store/useCallStore';
 import { MiniCallChrome, useMiniFrame } from '@/components/call/MiniCall';
@@ -137,7 +138,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     useThemeBackground(theme, !mini);
     const { buildRoom, devicesReady } = useRoomBuilder(hydrated, videoQuality, screenShareFps);
 
-    const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry } =
+    const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry, rejoin } =
         useSecureRoom(roomId, mounted && hydrated && devicesReady && !!user, buildRoom);
     usePreventTabClose(!!livekitToken);
     const humanReadableRoomName = roomName || 'Room';
@@ -329,6 +330,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 {/* Notices below the room's button row (centred on the room, not the window) */}
                 <div className="absolute top-12 left-1/2 -translate-x-1/2 z-(--z-room-notice) flex flex-col items-center gap-2 pointer-events-none">
                     <KeyChangeWarning />
+                    <EncryptionErrorNotice onReconnect={rejoin} />
                     <WeakConnectionNotice />
                 </div>
                 {showDevInfo && <DevInfoOverlay />}

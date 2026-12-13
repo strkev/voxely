@@ -77,7 +77,8 @@ func (s *Server) csrfProtect(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		// LiveKit webhooks are server-to-server and carry a signature instead.
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != WebhookPath {
 			origin := r.Header.Get("Origin")
 			ok := false
 			switch {
@@ -97,7 +98,7 @@ func (s *Server) csrfProtect(next http.Handler) http.Handler {
 
 func (s *Server) apiRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !s.apiLimiter.Allow(s.clientIP(r)) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && !s.isLocalWebhook(r) && !s.apiLimiter.Allow(s.clientIP(r)) {
 			w.Header().Set("Retry-After", "60")
 			writeError(w, http.StatusTooManyRequests, "Too many requests, please try again later.")
 			return
@@ -173,4 +174,15 @@ func requestLogger(next http.Handler) http.Handler {
 		slog.Info("http", "method", r.Method, "path", r.URL.Path, "status", rec.status,
 			"dur_ms", time.Since(start).Milliseconds())
 	})
+}
+
+// isLocalWebhook reports a webhook delivery from the LiveKit server on this
+// host; those are not counted against the per-IP API limit (a busy room
+// produces bursts of events). Anything else still is.
+func (s *Server) isLocalWebhook(r *http.Request) bool {
+	if r.URL.Path != WebhookPath {
+		return false
+	}
+	ip := net.ParseIP(s.clientIP(r))
+	return ip != nil && ip.IsLoopback()
 }

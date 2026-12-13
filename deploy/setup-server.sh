@@ -159,6 +159,12 @@ keys:
 room:
   empty_timeout: 300
   departure_timeout: 20
+# Voxely learns who is connected to the media server (and ends media
+# sessions without room membership). Delivered over loopback, signed.
+webhook:
+  api_key: $LK_KEY
+  urls:
+    - http://127.0.0.1:8080/api/livekit/webhook
 logging:
   level: info
 EOF
@@ -167,6 +173,18 @@ EOF
 else
   LK_KEY=$(sed -n '/^keys:/{n;s/^ *\([^:]*\):.*/\1/p}' /etc/livekit/livekit.yaml)
   LK_SECRET=$(sed -n '/^keys:/{n;s/^ *[^:]*: *//p}' /etc/livekit/livekit.yaml)
+  # Installations from before webhooks: add them (takes a LiveKit restart).
+  if ! grep -q '^webhook:' /etc/livekit/livekit.yaml; then
+    cat >> /etc/livekit/livekit.yaml <<EOF
+# Voxely learns who is connected to the media server (and ends media
+# sessions without room membership). Delivered over loopback, signed.
+webhook:
+  api_key: $LK_KEY
+  urls:
+    - http://127.0.0.1:8080/api/livekit/webhook
+EOF
+    LK_RESTART=1
+  fi
 fi
 
 # ── Voxely ───────────────────────────────────────────────────────────────────
@@ -244,6 +262,7 @@ install -m 0644 "$SCRIPT_DIR/systemd/voxely-updater.path" /etc/systemd/system/vo
 systemctl daemon-reload
 systemctl enable --now voxely-updater.path >/dev/null
 systemctl enable --now livekit >/dev/null
+if [ "${LK_RESTART:-0}" -eq 1 ]; then systemctl restart livekit; fi
 systemctl enable voxely >/dev/null
 systemctl restart voxely
 

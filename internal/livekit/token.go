@@ -65,6 +65,10 @@ func NewToken(p TokenParams, now time.Time) (string, error) {
 }
 
 func sign(secret string, c claims) (string, error) {
+	return signAny(secret, c)
+}
+
+func signAny(secret string, c any) (string, error) {
 	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
 	body, err := json.Marshal(c)
 	if err != nil {

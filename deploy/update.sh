@@ -30,6 +30,37 @@ healthy() {
   return 1
 }
 
+# LiveKit webhooks (Voxely >= v2.6): installations set up before them get the
+# webhook block once. Idempotent; LiveKit restarts only when it was added,
+# which ends running calls this one time. If the update is rolled back, the
+# old version just rejects the webhooks (harmless).
+LK_CONF=/etc/livekit/livekit.yaml
+if [ -f "$LK_CONF" ] && ! grep -q '^webhook:' "$LK_CONF"; then
+  # The first key under "keys:" (the one Voxely uses, see setup-server.sh).
+  LK_KEY=$(awk '/^keys:/ { getline; sub(/^[ \t]+/, ""); sub(/:.*/, ""); print; exit }' "$LK_CONF")
+  if [ -n "$LK_KEY" ]; then
+    cp -p "$LK_CONF" "$LK_CONF.bak"
+    cat >> "$LK_CONF" <<EOF
+# Voxely learns who is connected to the media server (and ends media
+# sessions without room membership). Delivered over loopback, signed.
+webhook:
+  api_key: $LK_KEY
+  urls:
+    - http://127.0.0.1:8080/api/livekit/webhook
+EOF
+    echo "LiveKit: webhooks enabled, restarting LiveKit"
+    if ! { systemctl restart livekit && sleep 3 && systemctl is-active --quiet livekit; }; then
+      echo "LiveKit did not restart with webhooks – restoring its config" >&2
+      mv -f "$LK_CONF.bak" "$LK_CONF"
+      systemctl restart livekit || true
+    else
+      rm -f "$LK_CONF.bak"
+    fi
+  else
+    echo "LiveKit: no API key found in $LK_CONF – webhooks not enabled" >&2
+  fi
+fi
+
 if [ -f /usr/local/bin/voxely ]; then
   cp -p /usr/local/bin/voxely /usr/local/bin/voxely.prev
 fi

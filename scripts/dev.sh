@@ -39,6 +39,10 @@ rtc:
   node_ip: 127.0.0.1
 keys:
   $LIVEKIT_API_KEY: $LIVEKIT_API_SECRET
+webhook:
+  api_key: $LIVEKIT_API_KEY
+  urls:
+    - http://127.0.0.1:8080/api/livekit/webhook
 logging:
   level: warn
 EOT

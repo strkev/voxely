@@ -174,6 +174,23 @@ export class RoomKeyManager {
         });
     }
 
+    /**
+     * After decryption errors: the leader hands out a fresh key to everyone,
+     * the others ask the leader for the current one (a newer key replaces a
+     * stale one; the same key is ignored).
+     */
+    resync() {
+        return this.serial(async () => {
+            if (this.disposed || !this.self) return;
+            if (this.isLeader()) {
+                await this.rotate();
+                this.publish();
+            } else {
+                this.send('e2ee:request-key', {});
+            }
+        });
+    }
+
     // ── payload encryption (chat / files) ───────────────────────────────────
 
     /** Format: [version=1][keyIndex][iv(12)][AES-GCM ciphertext+tag] */

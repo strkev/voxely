@@ -493,6 +493,8 @@ func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
 		}
 	}
 	remaining := append([]*Conn(nil), lr.members...)
+	_, inMedia := h.media[roomID][c.userID]
+	strayMedia := inMedia && !h.userInRoomLocked(c.userID, roomID)
 	if len(lr.members) == 0 {
 		lr.timer = time.AfterFunc(emptyRoomGrace, func() { h.reapRoom(roomID) })
 	}
@@ -502,6 +504,10 @@ func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
 	msg := encode("room:member-left", map[string]string{"connId": c.id, "userId": c.userID})
 	for _, m := range remaining {
 		m.enqueue(msg)
+	}
+	if strayMedia {
+		// Left the room (or lost the connection) but still in the call.
+		h.scheduleMediaCheck(roomID, c.userID)
 	}
 	h.broadcastOpenRooms(ctx, c.userID)
 	if isGroup {
@@ -519,6 +525,7 @@ func (h *Hub) reapRoom(roomID string) {
 	delete(h.rooms, roomID)
 	kind := lr.kind
 	h.mu.Unlock()
+	h.endStrayMedia(roomID)
 	if kind == "call" {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
