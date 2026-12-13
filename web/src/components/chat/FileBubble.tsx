@@ -24,7 +24,7 @@ export function FileBubble({ transfer, isOwn, isDark }: { transfer: FileTransfer
                     className={`
                         w-full max-w-[320px] overflow-hidden rounded-3xl border transition-all duration-200
                         ${isOwn
-                            ? 'bg-primary border-primary shadow-md shadow-primary/10 text-white'
+                            ? 'bg-bubble-own border-bubble-own shadow-md shadow-bubble-own/10 text-white'
                             : 'bg-surface border-line-subtle text-text-main shadow-sm hover:shadow-md'
                         }
                     `}

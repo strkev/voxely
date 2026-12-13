@@ -160,6 +160,7 @@ func serve(ctx context.Context) error {
 	// are ended (see internal/realtime/media.go).
 	hub.SetMediaControl(livekit.RoomService{BaseURL: cfg.LiveKitInternalURL, APIKey: cfg.LiveKitAPIKey, APISecret: cfg.LiveKitAPISecret})
 	go hub.RunJanitor(ctx)
+	go hub.RunReminders(ctx)
 
 	srv := server.New(cfg, st, hub, webFS)
 	// Web Push: the VAPID key is created on first start and kept in the database.

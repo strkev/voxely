@@ -2,7 +2,7 @@ import { CallTimer } from '@/components/call/CallTimer';
 import React, { useCallback, useEffect } from 'react';
 import { Users, Unlock, Lock, LogOut, ImageIcon, Settings } from '@/lib/icons';
 import { EncryptionSidebar, useKeyWarnings } from '@/components/room/EncryptionSidebar';
-import { useLocalParticipant, useChat, useConnectionState } from '@/lib/livekit-react';
+import { useLocalParticipant, useChat, useConnectionState, useParticipants } from '@/lib/livekit-react';
 import { ConnectionState } from 'livekit-client';
 import { ChatSidebar } from '@/components/ChatSidebar';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
@@ -12,6 +12,10 @@ import { GroupSettings } from '@/components/groups/GroupModals';
 import { RightPanel } from '@/components/room/RightPanel';
 import { CameraEffectsPanel } from '@/components/room/CameraEffectsPanel';
 import { useGroupsStore } from '@/store/useGroupsStore';
+import type { ChatReply } from '@/lib/chat-message';
+import type { ChatExtras } from '@/lib/e2ee/group-chat';
+import type { CardView, PollView } from '@/components/chat/utils';
+import { fromGroupMessage, pollView, previewText } from '@/components/chat/utils';
 import { User } from '@/store/useAuthStore';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
 
@@ -31,6 +35,15 @@ export interface ChatMessage {
     history?: boolean;
     /** Stored message this browser could not decrypt. */
     undecryptable?: boolean;
+    /** Quoted message (the sender's snapshot of it). */
+    reply?: ChatReply;
+    edited?: boolean;
+    /** Deleted by its sender: shown as a tombstone, text is empty. */
+    deleted?: boolean;
+    /** The message is a poll (its text is the question). */
+    poll?: PollView;
+    /** The message is a card (its text is the title). */
+    card?: CardView;
 }
 
 export interface TypingUser {
@@ -108,24 +121,24 @@ export function RoomTopbar({
     const e2eeFromChat = React.useRef(false);
 
     // End-to-end encrypted chat over the LiveKit data channel (gone when the call ends)
-    const { send, chatMessages } = useChat();
+    const { send, change, pin, respond, chatMessages, pins: roomPins, responses: roomResponses } = useChat();
+    const participants = useParticipants();
     const connectionState = useConnectionState();
     const isGroup = roomKind === 'group';
     // Groups keep their chat: stored end-to-end encrypted on the server.
     const groupChat = useGroupChat(isGroup ? roomId : null, user?.id, chatOpen);
     const chatConnected = isGroup ? groupChat.status === 'ready' : connectionState === ConnectionState.Connected;
 
+    // Voter names: group members, or who is in the room.
+    const nameOf = React.useCallback((id: string) => {
+        if (isGroup) return group?.members.find(m => m.id === id)?.name ?? 'Former member';
+        return participants.find(p => p.identity === id)?.name || 'Someone who left';
+    }, [isGroup, group, participants]);
+
     const messages = React.useMemo<ChatMessage[]>(() => {
+        const myId = user?.id ?? '';
         if (isGroup) {
-            return groupChat.messages.map((m) => ({
-                id: m.id,
-                text: m.text ?? 'This message could not be decrypted.',
-                undecryptable: m.text === null,
-                timestamp: m.createdAt,
-                userId: m.senderId,
-                name: m.senderName,
-                history: m.history,
-            }));
+            return groupChat.messages.map(m => fromGroupMessage(m, { responses: groupChat.responses, myId, nameOf }));
         }
         return chatMessages.map((m) => ({
             id: m.id,
@@ -133,17 +146,58 @@ export function RoomTopbar({
             timestamp: new Date(m.timestamp).toISOString(),
             userId: m.from?.identity ?? 'unknown',
             name: m.from?.name ?? 'Unknown',
+            reply: m.reply,
+            edited: m.edited,
+            deleted: m.deleted,
+            poll: m.poll && !m.deleted ? pollView(m.poll, roomResponses[m.id], myId, nameOf) : undefined,
+            card: m.card && !m.deleted ? { card: m.card, responses: roomResponses[m.id] ?? {} } : undefined,
         }));
-    }, [isGroup, groupChat.messages, chatMessages]);
+    }, [isGroup, groupChat.messages, groupChat.responses, chatMessages, roomResponses, user?.id, nameOf]);
 
-    const sendGroup = groupChat.send;
-    const sendMessage = useCallback((text: string) => {
+    const pinned = React.useMemo<ChatMessage[]>(() => {
+        if (isGroup) return groupChat.pins.map(m => fromGroupMessage(m));
+        return roomPins.map(id => messages.find(m => m.id === id)).filter((m): m is ChatMessage => !!m);
+    }, [isGroup, groupChat.pins, roomPins, messages]);
+
+    const { send: sendGroup, edit: editGroup, remove: removeGroup, pin: pinGroup, respond: respondGroup, remind: remindGroup } = groupChat;
+    const respondToCard = useCallback((id: string, data: Record<string, unknown> | null) => {
         if (isGroup) {
-            void sendGroup(text).then(err => { if (err) toast.error(err); });
+            void respondGroup(id, data).then(err => { if (err) toast.error(err); });
             return;
         }
-        send(text).catch(err => log.error('send failed', err));
+        respond(id, data).catch(err => toast.error((err as Error).message));
+    }, [isGroup, respondGroup, respond]);
+    const remind = useCallback((id: string, kind: 'event' | 'countdown', at: Date | null) => {
+        void remindGroup(id, kind, at).then(err => { if (err) toast.error(err); });
+    }, [remindGroup]);
+    const pinMessage = useCallback((id: string, on: boolean) => {
+        if (isGroup) {
+            void pinGroup(id, on).then(err => { if (err) toast.error(err); });
+            return;
+        }
+        pin(id, on).catch(err => toast.error((err as Error).message));
+    }, [isGroup, pinGroup, pin]);
+    const sendMessage = useCallback((text: string, extras?: ChatExtras) => {
+        if (isGroup) {
+            void sendGroup(text, extras).then(err => { if (err) toast.error(err); });
+            return;
+        }
+        send(text, extras).catch(err => log.error('send failed', err));
     }, [isGroup, sendGroup, send]);
+    const editMessage = useCallback((id: string, text: string) => {
+        if (isGroup) {
+            void editGroup(id, text).then(err => { if (err) toast.error(err); });
+            return;
+        }
+        change(id, 'edit', text).catch(err => toast.error((err as Error).message));
+    }, [isGroup, editGroup, change]);
+    const deleteMessage = useCallback((id: string) => {
+        if (isGroup) {
+            void removeGroup(id).then(err => { if (err) toast.error(err); });
+            return;
+        }
+        change(id, 'delete').catch(err => toast.error((err as Error).message));
+    }, [isGroup, removeGroup, change]);
 
     let chatUnavailable: string | undefined;
     if (isGroup && groupChat.status === 'no-keys') chatUnavailable = 'Sign out and sign in again to unlock the encrypted group chat on this device.';
@@ -164,7 +218,7 @@ export function RoomTopbar({
                     handleShowToast({
                         id: lastMsg.id,
                         name: lastMsg.name,
-                        text: lastMsg.text
+                        text: previewText(lastMsg)
                     });
                 }
             }
@@ -262,6 +316,17 @@ export function RoomTopbar({
                 messages={messages}
                 typingUsers={[]} // Currently disabled for LiveKit native chat
                 sendMessage={sendMessage}
+                editMessage={editMessage}
+                deleteMessage={deleteMessage}
+                pinned={pinned}
+                pinMessage={pinMessage}
+                respond={respondToCard}
+                nameOf={nameOf}
+                reminders={isGroup ? groupChat.reminders : undefined}
+                remind={isGroup ? remind : undefined}
+                memberNames={participants.map(p => p.name || nameOf(p.identity))}
+                cardKinds={isGroup ? ['event', 'checklist', 'random', 'countdown'] : ['checklist', 'random', 'countdown']}
+                ensureLoaded={isGroup ? groupChat.loadUntil : undefined}
                 sendTyping={() => {}} // Disabled
                 connected={chatConnected}
                 isOpen={chatOpen}

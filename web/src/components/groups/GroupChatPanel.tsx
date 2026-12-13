@@ -7,6 +7,9 @@ import { useGroupsStore } from '@/store/useGroupsStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { toast } from '@/lib/toast';
+import type { ChatExtras } from '@/lib/e2ee/group-chat';
+import { fromGroupMessage } from '@/components/chat/utils';
+import { useRouter } from '@/lib/router';
 
 /**
  * A group's chat on the dashboard, without joining the voice room. Only for
@@ -21,6 +24,7 @@ export function GroupChatPanel() {
     const group = useGroupsStore(s => s.groups.find(g => g.id === groupId));
     const loaded = useGroupsStore(s => s.loaded);
     const user = useAuthStore(s => s.user);
+    const router = useRouter();
     const theme = useSettingsStore(s => s.theme);
     const isDark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
@@ -38,20 +42,36 @@ export function GroupChatPanel() {
 
     const chat = useGroupChat(group ? group.id : null, user?.id, !!group);
 
-    const messages = useMemo<ChatMessage[]>(() => chat.messages.map(m => ({
-        id: m.id,
-        text: m.text ?? 'This message could not be decrypted.',
-        undecryptable: m.text === null,
-        timestamp: m.createdAt,
-        userId: m.senderId,
-        name: m.senderName,
-        history: m.history,
-    })), [chat.messages]);
-
-    const send = chat.send;
-    const sendMessage = useCallback((text: string) => {
-        void send(text).then(err => { if (err) toast.error(err); });
+    const nameOf = useCallback((id: string) => group?.members.find(m => m.id === id)?.name ?? 'Former member', [group]);
+    const messages = useMemo<ChatMessage[]>(
+        () => chat.messages.map(m => fromGroupMessage(m, { responses: chat.responses, myId: user?.id ?? '', nameOf })),
+        [chat.messages, chat.responses, user?.id, nameOf],
+    );
+    const pinned = useMemo<ChatMessage[]>(() => chat.pins.map(m => fromGroupMessage(m)), [chat.pins]);
+    const { send, edit, remove, pin, respond, remind } = chat;
+    const respondToCard = useCallback((id: string, data: Record<string, unknown> | null) => {
+        void respond(id, data).then(err => { if (err) toast.error(err); });
+    }, [respond]);
+    const setReminder = useCallback((id: string, kind: 'event' | 'countdown', at: Date | null) => {
+        void remind(id, kind, at).then(err => { if (err) toast.error(err); });
+    }, [remind]);
+    const joinRoom = useCallback(() => {
+        if (!groupId) return;
+        close();
+        router.push(`/room/${groupId}`);
+    }, [groupId, close, router]);
+    const pinMessage = useCallback((id: string, on: boolean) => {
+        void pin(id, on).then(err => { if (err) toast.error(err); });
+    }, [pin]);
+    const sendMessage = useCallback((text: string, extras?: ChatExtras) => {
+        void send(text, extras).then(err => { if (err) toast.error(err); });
     }, [send]);
+    const editMessage = useCallback((id: string, text: string) => {
+        void edit(id, text).then(err => { if (err) toast.error(err); });
+    }, [edit]);
+    const deleteMessage = useCallback((id: string) => {
+        void remove(id).then(err => { if (err) toast.error(err); });
+    }, [remove]);
 
     if (!group || !user) return null;
 
@@ -66,6 +86,19 @@ export function GroupChatPanel() {
             currentUserId={user.id}
             messages={messages}
             sendMessage={sendMessage}
+            editMessage={editMessage}
+            deleteMessage={deleteMessage}
+            pinned={pinned}
+            pinMessage={pinMessage}
+            respond={respondToCard}
+            nameOf={nameOf}
+            reminders={chat.reminders}
+            remind={setReminder}
+            onJoinRoom={joinRoom}
+            memberNames={group.participants.map(nameOf)}
+            fileUnavailable="Only in a call – join it to send files"
+            cardKinds={['event', 'checklist', 'random', 'countdown']}
+            ensureLoaded={chat.loadUntil}
             connected={chat.status === 'ready'}
             isOpen
             onToggle={close}

@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/strkev/voxely/internal/store"
 	"github.com/strkev/voxely/internal/validate"
@@ -171,6 +173,243 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 		s.hub.ChatMessagePush(notify, g.ID, g.Name, u.ID, u.Name)
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"message": m})
+}
+
+// handleEditChatMessage replaces the ciphertext of one of the caller's own
+// messages (within store.ChatEditWindow, in the current epoch).
+func (s *Server) handleEditChatMessage(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	var req struct {
+		Ciphertext []byte `json:"ciphertext"`
+	}
+	if !readJSONLimit(w, r, &req, store.MaxChatCiphertext*4/3+1024) {
+		return
+	}
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	if !s.chatLimiter.Allow(u.ID) {
+		writeError(w, http.StatusTooManyRequests, "You are editing messages too fast.")
+		return
+	}
+	id := r.PathValue("msgId")
+	if !validate.UUID(id) || len(req.Ciphertext) < 28 || len(req.Ciphertext) > store.MaxChatCiphertext {
+		writeError(w, http.StatusBadRequest, "Invalid message")
+		return
+	}
+	m, err := s.store.EditChatMessage(r.Context(), g.ID, u.ID, id, req.Ciphertext)
+	if !s.chatMessageError(w, err, "edit chat message") {
+		return
+	}
+	s.hub.ChatMessageUpdate(memberIDs(g), g.ID, m)
+	writeJSON(w, http.StatusOK, map[string]any{"message": m})
+}
+
+// handleDeleteChatMessage deletes the text of one of the caller's own
+// messages for everyone. A tombstone stays in its place.
+func (s *Server) handleDeleteChatMessage(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	if !s.chatLimiter.Allow(u.ID) {
+		writeError(w, http.StatusTooManyRequests, "You are deleting messages too fast.")
+		return
+	}
+	id := r.PathValue("msgId")
+	if !validate.UUID(id) {
+		writeError(w, http.StatusBadRequest, "Invalid message")
+		return
+	}
+	m, wasPinned, err := s.store.DeleteChatMessage(r.Context(), g.ID, u.ID, id)
+	if !s.chatMessageError(w, err, "delete chat message") {
+		return
+	}
+	s.hub.ChatMessageUpdate(memberIDs(g), g.ID, m)
+	if wasPinned {
+		s.hub.ChatPins(memberIDs(g), g.ID)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"message": m})
+}
+
+// handleChatPins lists the pinned messages the caller can read.
+func (s *Server) handleChatPins(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	pins, err := s.store.ChatPins(r.Context(), g.ID, u.ID)
+	if err != nil {
+		s.internalError(w, "chat pins", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"pins": pins})
+}
+
+// handlePinChatMessage pins (PUT) or unpins (DELETE) a message for the whole
+// group. Any member can, for a message they can read.
+func (s *Server) handlePinChatMessage(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	if !s.chatLimiter.Allow(u.ID) {
+		writeError(w, http.StatusTooManyRequests, "You are pinning messages too fast.")
+		return
+	}
+	id := r.PathValue("msgId")
+	if !validate.UUID(id) {
+		writeError(w, http.StatusBadRequest, "Invalid message")
+		return
+	}
+	err := s.store.PinChatMessage(r.Context(), g.ID, u.ID, id, r.Method == http.MethodPut)
+	if !s.chatMessageError(w, err, "pin chat message") {
+		return
+	}
+	s.hub.ChatPins(memberIDs(g), g.ID)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleChatResponses returns the encrypted responses to some cards (votes,
+// RSVPs, ticked items, random seeds): ?ids=id,id.
+func (s *Server) handleChatResponses(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	ids := strings.Split(r.URL.Query().Get("ids"), ",")
+	if len(ids) == 0 || len(ids) > store.MaxResponseCards {
+		writeError(w, http.StatusBadRequest, "Invalid cards")
+		return
+	}
+	for _, id := range ids {
+		if !validate.UUID(id) {
+			writeError(w, http.StatusBadRequest, "Invalid cards")
+			return
+		}
+	}
+	responses, err := s.store.CardResponses(r.Context(), g.ID, u.ID, ids)
+	if err != nil {
+		s.internalError(w, "chat responses", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"responses": responses})
+}
+
+// handleRespondToCard stores (PUT) or takes back (DELETE) the caller's
+// response to a card.
+func (s *Server) handleRespondToCard(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	var req struct {
+		Epoch      int    `json:"epoch"`
+		Ciphertext []byte `json:"ciphertext"`
+	}
+	if r.Method == http.MethodPut && !readJSONLimit(w, r, &req, store.MaxChatResponse*4/3+256) {
+		return
+	}
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	if !s.chatLimiter.Allow(u.ID) {
+		writeError(w, http.StatusTooManyRequests, "You are going too fast.")
+		return
+	}
+	id := r.PathValue("msgId")
+	if !validate.UUID(id) {
+		writeError(w, http.StatusBadRequest, "Invalid card")
+		return
+	}
+	var ciphertext []byte
+	if r.Method == http.MethodPut {
+		if req.Epoch < 1 || len(req.Ciphertext) < 28 || len(req.Ciphertext) > store.MaxChatResponse {
+			writeError(w, http.StatusBadRequest, "Invalid response")
+			return
+		}
+		ciphertext = req.Ciphertext
+	}
+	v, err := s.store.RespondToCard(r.Context(), g.ID, u.ID, id, req.Epoch, ciphertext)
+	if errors.Is(err, store.ErrEpochStale) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "The chat key changed", "code": "epoch_stale"})
+		return
+	}
+	if !s.chatMessageError(w, err, "card response") {
+		return
+	}
+	s.hub.ChatResponse(memberIDs(g), g.ID, v)
+	writeJSON(w, http.StatusOK, map[string]any{"response": v})
+}
+
+// handleChatReminders lists the caller's reminders in a group.
+func (s *Server) handleChatReminders(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	list, err := s.store.ChatReminders(r.Context(), g.ID, u.ID)
+	if err != nil {
+		s.internalError(w, "chat reminders", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"reminders": list})
+}
+
+// handleChatReminder sets (PUT {kind, at}) or cancels (DELETE) the caller's
+// reminder for an event or countdown card. Only the time reaches the server.
+func (s *Server) handleChatReminder(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	var req struct {
+		Kind string    `json:"kind"`
+		At   time.Time `json:"at"`
+	}
+	if r.Method == http.MethodPut && !readJSONLimit(w, r, &req, 256) {
+		return
+	}
+	g, ok := s.groupActor(w, r, u)
+	if !ok {
+		return
+	}
+	id := r.PathValue("msgId")
+	if !validate.UUID(id) {
+		writeError(w, http.StatusBadRequest, "Invalid card")
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if err := s.store.DeleteChatReminder(r.Context(), g.ID, u.ID, id); err != nil {
+			s.internalError(w, "delete chat reminder", err)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	now := time.Now()
+	if (req.Kind != "event" && req.Kind != "countdown") || req.At.Before(now.Add(-time.Minute)) || req.At.After(now.Add(store.MaxReminderAhead)) {
+		writeError(w, http.StatusBadRequest, "Invalid reminder")
+		return
+	}
+	if !s.chatMessageError(w, s.store.SetChatReminder(r.Context(), g.ID, u.ID, id, req.Kind, req.At), "set chat reminder") {
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// chatMessageError answers an edit or delete that failed; true when err is nil.
+func (s *Server) chatMessageError(w http.ResponseWriter, err error, what string) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "Message not found")
+	case errors.Is(err, store.ErrNotSender):
+		writeError(w, http.StatusForbidden, "You can only change your own messages")
+	case errors.Is(err, store.ErrMessageDeleted):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "The message was deleted", "code": "deleted"})
+	case errors.Is(err, store.ErrEditWindow):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Messages can only be edited for 30 minutes", "code": "edit_window"})
+	case errors.Is(err, store.ErrEpochStale):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "The group members changed, so this message can no longer be edited", "code": "epoch_stale"})
+	default:
+		s.internalError(w, what, err)
+	}
+	return false
 }
 
 // handleChatRead marks the group chat as read up to a message (seq). The

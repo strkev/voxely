@@ -14,7 +14,25 @@
  *   aad = "voxely/v1/chat-msg|<group>|<e>|<sender>|<message id>"
  *
  * The server sets the sender from the session; because the sender is part of
- * the AAD, it cannot pass a message off as someone else's.
+ * the AAD, it cannot pass a message off as someone else's. An edited message
+ * (sender only, for 30 minutes, same epoch) is encrypted with "|edit" added
+ * to the AAD, so the server cannot show an edit as the original text. A
+ * deleted message has no ciphertext any more.
+ *
+ * Plaintext: { v: 1, text, reply?, poll?, card? } – reply quotes another
+ * message (its id, sender and a short excerpt, so the quote shows even when the
+ * original is not loaded); poll makes the message a poll whose question is the
+ * text, card an event, checklist, random draw or countdown titled by the text.
+ *
+ * Responses to polls and cards (votes, RSVPs, ticked items, random seeds) are
+ * stored apart, one per member, encrypted in the epoch that is current when
+ * responding (members removed since cannot read them) with
+ *
+ *   aad = "voxely/v1/chat-vote|<group>|<e>|<member>|<message id>"
+ *
+ * and plaintext { v: 1, ...fields } (a poll vote: { v: 1, options: [ids] }).
+ * Reminders for events and countdowns are the one plain thing: the server
+ * must know when to push, so it learns that time (not the card's text).
  *
  * Any membership change makes the current epoch stale and the server refuses
  * messages until a member's browser creates the next one (wrapped only for the
@@ -27,6 +45,8 @@ import { api } from '@/lib/api';
 import { getAccountKeys, type AccountKeys } from './account';
 import { b64, unb64 } from './identity';
 import { logger } from '@/lib/log';
+import { cleanCard, cleanPoll, cleanReply, type CardResponse, type ChatCard, type ChatPoll, type ChatReply } from '@/lib/chat-message';
+
 
 const log = logger('group-chat');
 
@@ -64,17 +84,58 @@ export interface StoredChatMessage {
     senderId: string;
     senderName: string;
     createdAt: string;
-    ciphertext: string;
+    /** null once deleted. */
+    ciphertext: string | null;
+    editedAt?: string;
+    deletedAt?: string;
+    pinnedAt?: string;
 }
 
 export interface DecryptedChatMessage {
     id: string;
     seq: number;
+    epoch: number;
     senderId: string;
     senderName: string;
     createdAt: string;
-    /** null when it could not be decrypted (missing key, tampered). */
+    /** null when it could not be decrypted (missing key, tampered) or was deleted. */
     text: string | null;
+    reply?: ChatReply;
+    poll?: ChatPoll;
+    card?: ChatCard;
+    editedAt?: string;
+    deleted: boolean;
+}
+
+/** What a new message carries besides its text. */
+export interface ChatExtras {
+    reply?: ChatReply;
+    poll?: ChatPoll;
+    card?: ChatCard;
+}
+
+/** A response to a poll or card as stored by the server (null ciphertext: taken back). */
+export interface StoredChatResponse {
+    messageId: string;
+    userId: string;
+    epoch: number;
+    ciphertext: string | null;
+    updatedAt: string;
+}
+
+export interface DecryptedChatResponse {
+    messageId: string;
+    userId: string;
+    /** null: taken back, or unreadable. */
+    response: CardResponse | null;
+}
+
+/** A reminder this member set for an event or countdown. */
+export interface ChatReminder {
+    messageId: string;
+    kind: 'event' | 'countdown';
+    at: string;
+    sent: boolean;
 }
 
 export class ChatError extends Error {
@@ -87,7 +148,10 @@ export class ChatError extends Error {
 }
 
 const epochInfo = (group: string, epoch: number, from: string, to: string) => `voxely/v1/chat-epoch|${group}|${epoch}|${from}|${to}`;
-const messageAad = (group: string, epoch: number, sender: string, id: string) => `voxely/v1/chat-msg|${group}|${epoch}|${sender}|${id}`;
+// "chat-vote": named when polls were the only cards.
+const responseAad = (group: string, epoch: number, member: string, message: string) => `voxely/v1/chat-vote|${group}|${epoch}|${member}|${message}`;
+const messageAad = (group: string, epoch: number, sender: string, id: string, edited = false) =>
+    `voxely/v1/chat-msg|${group}|${epoch}|${sender}|${id}${edited ? '|edit' : ''}`;
 
 function concat(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> {
     const out = new Uint8Array(a.length + b.length);
@@ -209,7 +273,17 @@ export class GroupChatKeys {
     }
 
     async decrypt(m: StoredChatMessage): Promise<DecryptedChatMessage> {
-        const base = { id: m.id, seq: m.seq, senderId: m.senderId, senderName: m.senderName || 'Deleted user', createdAt: m.createdAt };
+        const base = {
+            id: m.id,
+            seq: m.seq,
+            epoch: m.epoch,
+            senderId: m.senderId,
+            senderName: m.senderName || 'Deleted user',
+            createdAt: m.createdAt,
+            editedAt: m.editedAt,
+            deleted: !!m.deletedAt,
+        };
+        if (m.deletedAt || !m.ciphertext) return { ...base, text: null };
         let key = await this.key(m.epoch);
         if (!key && m.epoch > this.epoch) {
             await this.refresh().catch(() => {});
@@ -219,32 +293,41 @@ export class GroupChatKeys {
         try {
             const blob = unb64(m.ciphertext);
             const pt = await crypto.subtle.decrypt(
-                { name: 'AES-GCM', iv: blob.slice(0, 12), additionalData: enc.encode(messageAad(this.groupId, m.epoch, m.senderId, m.id)) },
+                { name: 'AES-GCM', iv: blob.slice(0, 12), additionalData: enc.encode(messageAad(this.groupId, m.epoch, m.senderId, m.id, !!m.editedAt)) },
                 key,
                 blob.slice(12),
             );
-            const body = JSON.parse(dec.decode(pt)) as { v?: number; text?: unknown };
-            return { ...base, text: body.v === 1 && typeof body.text === 'string' ? body.text : null };
+            const body = JSON.parse(dec.decode(pt)) as { v?: number; text?: unknown; reply?: unknown; poll?: unknown; card?: unknown };
+            if (body.v !== 1 || typeof body.text !== 'string') return { ...base, text: null };
+            return { ...base, text: body.text, reply: cleanReply(body.reply), poll: cleanPoll(body.poll), card: cleanCard(body.card) };
         } catch {
             return { ...base, text: null };
         }
     }
 
+    private async seal(key: CryptoKey, epoch: number, id: string, edited: boolean, text: string, extras: ChatExtras = {}): Promise<string> {
+        const { reply, poll, card } = extras;
+        return this.encrypt(key, messageAad(this.groupId, epoch, this.me.userId, id, edited), {
+            v: 1, text, ...(reply ? { reply } : {}), ...(poll ? { poll } : {}), ...(card ? { card } : {}),
+        });
+    }
+
+    private async encrypt(key: CryptoKey, aad: string, body: unknown): Promise<string> {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(aad) }, key, enc.encode(JSON.stringify(body)));
+        return b64(concat(iv, new Uint8Array(ct)));
+    }
+
     /** Encrypts and stores a message; retries once over a key change. */
-    async send(text: string): Promise<StoredChatMessage> {
+    async send(text: string, extras: ChatExtras = {}): Promise<StoredChatMessage> {
         if (!text.trim() || text.length > MAX_TEXT) throw new ChatError('Message is empty or too long');
         for (let attempt = 0; attempt < 3; attempt++) {
             const key = await this.ensureCurrent();
             const epoch = this.epoch;
             const id = crypto.randomUUID();
-            const iv = crypto.getRandomValues(new Uint8Array(12));
-            const ct = await crypto.subtle.encrypt(
-                { name: 'AES-GCM', iv, additionalData: enc.encode(messageAad(this.groupId, epoch, this.me.userId, id)) },
-                key,
-                enc.encode(JSON.stringify({ v: 1, text })),
-            );
+            const ciphertext = await this.seal(key, epoch, id, false, text, extras);
             const r = await api<{ message: StoredChatMessage }>(`/api/groups/${this.groupId}/chat/messages`, {
-                body: { id, epoch, ciphertext: b64(concat(iv, new Uint8Array(ct))) },
+                body: { id, epoch, ciphertext },
             });
             if (r.ok) return r.data.message;
             const code = (r.data as { code?: string }).code;
@@ -252,6 +335,118 @@ export class GroupChatKeys {
             await this.refresh(); // members changed: next round starts a new epoch
         }
         throw new ChatError('Message could not be sent. Please try again.');
+    }
+
+    /**
+     * Replaces the text of an own message (the quote stays). Only in the
+     * message's epoch while it is current: after a membership change the old
+     * key is also held by members who have left.
+     */
+    async edit(m: DecryptedChatMessage, text: string): Promise<StoredChatMessage> {
+        if (!text.trim() || text.length > MAX_TEXT) throw new ChatError('Message is empty or too long');
+        if (m.senderId !== this.me.userId) throw new ChatError('You can only edit your own messages');
+        const key = await this.key(m.epoch);
+        if (!key || !this.current || m.epoch !== this.epoch) {
+            throw new ChatError('The group members changed, so this message can no longer be edited', 'epoch_stale');
+        }
+        const ciphertext = await this.seal(key, m.epoch, m.id, true, text, { reply: m.reply, poll: m.poll, card: m.card });
+        const r = await api<{ message: StoredChatMessage }>(`/api/groups/${this.groupId}/chat/messages/${m.id}`, {
+            method: 'PATCH',
+            body: { ciphertext },
+        });
+        if (!r.ok) throw new ChatError(r.data.error || 'Message could not be edited', (r.data as { code?: string }).code);
+        return r.data.message;
+    }
+
+    /** The pinned messages this browser can read, most recently pinned first. */
+    async pins(): Promise<DecryptedChatMessage[]> {
+        const r = await api<{ pins: StoredChatMessage[] }>(`/api/groups/${this.groupId}/chat/pins`);
+        if (!r.ok) throw new ChatError(r.data.error || 'Could not load pinned messages');
+        return Promise.all((r.data.pins ?? []).map(m => this.decrypt(m)));
+    }
+
+    /** Pins or unpins a message for the whole group (any member may). */
+    async pin(id: string, pinned: boolean): Promise<void> {
+        const r = await api(`/api/groups/${this.groupId}/chat/messages/${id}/pin`, { method: pinned ? 'PUT' : 'DELETE' });
+        if (!r.ok) throw new ChatError(r.data.error || (pinned ? 'Message could not be pinned' : 'Message could not be unpinned'));
+    }
+
+    /** Responds to a poll or card (null: takes the response back); retries over a key change. */
+    async respond(messageId: string, data: Record<string, unknown> | null): Promise<StoredChatResponse> {
+        const path = `/api/groups/${this.groupId}/chat/messages/${messageId}/response`;
+        if (!data) {
+            const r = await api<{ response: StoredChatResponse }>(path, { method: 'DELETE' });
+            if (!r.ok) throw new ChatError(r.data.error || 'Could not be taken back');
+            return r.data.response;
+        }
+        for (let attempt = 0; attempt < 3; attempt++) {
+            const key = await this.ensureCurrent();
+            const epoch = this.epoch;
+            const ciphertext = await this.encrypt(key, responseAad(this.groupId, epoch, this.me.userId, messageId), { ...data, v: 1 });
+            const r = await api<{ response: StoredChatResponse }>(path, { method: 'PUT', body: { epoch, ciphertext } });
+            if (r.ok) return r.data.response;
+            const code = (r.data as { code?: string }).code;
+            if (code !== 'epoch_stale') throw new ChatError(r.data.error || 'Could not be saved', code);
+            await this.refresh();
+        }
+        throw new ChatError('Could not be saved. Please try again.');
+    }
+
+    /** The readable responses to some polls and cards. */
+    async responses(messageIds: string[]): Promise<DecryptedChatResponse[]> {
+        const out: DecryptedChatResponse[] = [];
+        for (let i = 0; i < messageIds.length; i += 100) {
+            const chunk = messageIds.slice(i, i + 100);
+            const r = await api<{ responses: StoredChatResponse[] }>(`/api/groups/${this.groupId}/chat/responses?ids=${chunk.join(',')}`);
+            if (!r.ok) throw new ChatError(r.data.error || 'Could not load responses');
+            out.push(...(await Promise.all((r.data.responses ?? []).map(v => this.decryptResponse(v)))));
+        }
+        return out;
+    }
+
+    async decryptResponse(v: StoredChatResponse): Promise<DecryptedChatResponse> {
+        const base = { messageId: v.messageId, userId: v.userId };
+        if (!v.ciphertext) return { ...base, response: null };
+        let key = await this.key(v.epoch);
+        if (!key && v.epoch > this.epoch) {
+            await this.refresh().catch(() => {});
+            key = await this.key(v.epoch);
+        }
+        if (!key) return { ...base, response: null };
+        try {
+            const blob = unb64(v.ciphertext);
+            const pt = await crypto.subtle.decrypt(
+                { name: 'AES-GCM', iv: blob.slice(0, 12), additionalData: enc.encode(responseAad(this.groupId, v.epoch, v.userId, v.messageId)) },
+                key,
+                blob.slice(12),
+            );
+            const body = JSON.parse(dec.decode(pt)) as Record<string, unknown>;
+            if (!body || typeof body !== 'object' || body.v !== 1) return { ...base, response: null };
+            return { ...base, response: { data: body, at: new Date(v.updatedAt).getTime() } };
+        } catch {
+            return { ...base, response: null };
+        }
+    }
+
+    /** This member's reminders in the group. */
+    async reminders(): Promise<ChatReminder[]> {
+        const r = await api<{ reminders: ChatReminder[] }>(`/api/groups/${this.groupId}/chat/reminders`);
+        if (!r.ok) throw new ChatError(r.data.error || 'Could not load reminders');
+        return r.data.reminders ?? [];
+    }
+
+    /** Sets (or with null cancels) a reminder for an event or countdown. */
+    async remind(messageId: string, kind: 'event' | 'countdown', at: Date | null): Promise<void> {
+        const path = `/api/groups/${this.groupId}/chat/messages/${messageId}/reminder`;
+        const r = at ? await api(path, { method: 'PUT', body: { kind, at: at.toISOString() } }) : await api(path, { method: 'DELETE' });
+        if (!r.ok) throw new ChatError(r.data.error || 'Reminder could not be saved');
+    }
+
+    /** Deletes an own message for everyone. */
+    async remove(id: string): Promise<StoredChatMessage> {
+        const r = await api<{ message: StoredChatMessage }>(`/api/groups/${this.groupId}/chat/messages/${id}`, { method: 'DELETE' });
+        if (!r.ok) throw new ChatError(r.data.error || 'Message could not be deleted');
+        return r.data.message;
     }
 }
 

@@ -5,6 +5,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useRouter } from '@/lib/router';
 import { toast } from '@/lib/toast';
 import { useUIStore } from '@/store/useUIStore';
+import { showReminderToast } from '@/lib/chat-reminder-toast';
 import { useGroupsStore } from '@/store/useGroupsStore';
 
 /**
@@ -111,6 +112,10 @@ export function useFriendsSocket(userId: string | null) {
             if (typeof groupId !== 'string' || groups.viewingChat === groupId) return;
             if (message?.senderId && message.senderId === useAuthStore.getState().user?.id) return;
             groups.addUnread(groupId);
+        });
+        // A reminder of an event or countdown went off.
+        on('chat:reminder', (d: { groupId: string; groupName: string; messageId: string; kind: string }) => {
+            if (typeof d?.groupId === 'string' && typeof d.messageId === 'string') showReminderToast(d);
         });
         // Read on another device of ours.
         on('chat:read', ({ groupId }: { groupId: string }) => {
