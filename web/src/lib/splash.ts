@@ -6,6 +6,7 @@ let done = false;
 export function hideSplash() {
     if (done) return;
     done = true;
+    performance.mark?.('vx-splash-hidden'); // when it went, for measuring
     const el = document.getElementById('vx-splash');
     if (!el) return;
     el.classList.add('vx-splash-out');

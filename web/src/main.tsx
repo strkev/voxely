@@ -19,6 +19,8 @@ import RegisterPage from '@/pages/register';
 import { logger } from '@/lib/log';
 import { installErrorReporting } from '@/lib/error-report';
 import { hideSplash } from '@/lib/splash';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useGroupsStore } from '@/store/useGroupsStore';
 import { CallHost, ROOM_RE } from '@/components/call/CallHost';
 
 const log = logger('app');
@@ -75,11 +77,21 @@ const Spinner = () => (
     </div>
 );
 
-/** Mounted with the first page (its code loaded): the loading screen goes. */
+/**
+ * The loading screen goes when the app can show something real: the page's
+ * code is there, sign-in is checked, and on the dashboard the groups are
+ * loaded. Until then the app would only show a spinner, so the animation
+ * takes the spinner's place and nothing waits for it.
+ */
 function SplashDone() {
+    const path = usePathname();
+    const authLoading = useAuthStore(s => s.isLoading);
+    const signedIn = useAuthStore(s => !!s.user);
+    const groupsLoaded = useGroupsStore(s => s.loaded);
+    const ready = !authLoading && (!signedIn || path !== '/dashboard' || groupsLoaded);
     useEffect(() => {
-        requestAnimationFrame(hideSplash);
-    }, []);
+        if (ready) requestAnimationFrame(hideSplash);
+    }, [ready]);
     return null;
 }
 
@@ -109,8 +121,8 @@ function App() {
 
 installErrorReporting();
 render(<App />, document.getElementById('app')!);
-// Never longer than this, whatever happens while loading.
-setTimeout(hideSplash, 10_000);
+// Never longer than this, whatever happens while loading (e.g. offline).
+setTimeout(hideSplash, 6_000);
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
     window.addEventListener('load', () => {
