@@ -6,6 +6,7 @@ interface SettingsToggleProps {
     value: boolean;
     onChange: () => void;
     icon?: React.ElementType;
+    disabled?: boolean;
 }
 
 export const SettingsToggle: React.FC<SettingsToggleProps> = ({
@@ -13,7 +14,8 @@ export const SettingsToggle: React.FC<SettingsToggleProps> = ({
     description,
     value,
     onChange,
-    icon: Icon
+    icon: Icon,
+    disabled = false
 }) => {
     return (
         <div className="flex items-center justify-between gap-3 p-4 bg-surface-2 rounded-2xl border border-line-subtle transition-all hover:bg-surface-3/20">
@@ -29,8 +31,13 @@ export const SettingsToggle: React.FC<SettingsToggleProps> = ({
                 </div>
             </div>
             <button
+                type="button"
+                role="switch"
+                aria-checked={value}
+                aria-label={label}
+                disabled={disabled}
                 onClick={onChange}
-                className={`relative w-11 h-6 rounded-full transition-colors duration-200 shrink-0 ${value ? 'bg-primary' : 'bg-surface-4'}`}
+                className={`relative w-11 h-6 rounded-full transition-colors duration-200 shrink-0 disabled:opacity-40 disabled:cursor-not-allowed ${value ? 'bg-primary' : 'bg-surface-4'}`}
             >
                 <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${value ? 'translate-x-5' : 'translate-x-0'}`} />
             </button>

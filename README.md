@@ -1,7 +1,7 @@
 # Voxely
 
 Sichere Echtzeit-Kommunikation für Audio, Video, Bildschirmfreigabe und Text – mit
-Ende-zu-Ende-Verschlüsselung auch in Gruppen, flüchtigem Chat und PWA-Unterstützung.
+Ende-zu-Ende-Verschlüsselung auch in Gruppen, Chat und PWA-Unterstützung.
 
 Voxely ist **ein einzelnes Go-Programm** (API, Echtzeit-Hub, Frontend, automatisches HTTPS),
 das neben PostgreSQL und einem eigenen LiveKit-Server auf demselben Host läuft.
@@ -19,10 +19,12 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
   Raumschlüssel wird pro Teilnehmer verschlüsselt verteilt und rotiert, sobald jemand den Raum
   verlässt. Der Server sieht nie einen Raumschlüssel. Sicherheitsnummern im Raum (Schild-Symbol)
   erlauben den Abgleich gegen Man-in-the-Middle.
-* **Flüchtiger Chat:** Nachrichten existieren nur im Speicher der Teilnehmer und werden nie auf
-  dem Server gespeichert.
+* **Chat:** In Räumen und Anrufen existieren Nachrichten nur im Speicher der Teilnehmer. Gruppen
+  haben einen dauerhaften Chat, den der Server nur Ende-zu-Ende-verschlüsselt speichert, mit
+  Karten wie Umfrage, Terminfindung (`/when`), Event und Checkliste.
 * **Freunde, Anrufe, Einladungen:** Freundesliste mit Online-Status, Direktanrufe,
   Raumeinladungen. Freunde lassen sich auch anrufen, wenn sie offline sind (per Push).
+  Eine Anrufliste zeigt verpasste Anrufe der letzten 30 Tage.
 * **Push-Benachrichtigungen (Web Push):** Anrufe, Raumeinladungen und Freundschaftsanfragen
   erreichen das Gerät auch bei geschlossener App. Der Inhalt wird für das Gerät verschlüsselt
   (RFC 8291), kein Fremddienst außer dem Push-Dienst des Browsers. Auf dem iPhone/iPad nur,
@@ -31,7 +33,8 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
   einzeln abmelden.
 * **Einladungscodes von Nutzern:** Vom Admin freigeschaltete Nutzer erzeugen einmalig nutzbare,
   ablaufende Codes für Freunde; wer wen eingeladen hat, sieht der Admin mit `voxely-admin`.
-* **Medien:** WebRTC über LiveKit, Rauschunterdrückung, virtuelle Hintergründe (lokal, MediaPipe).
+* **Medien:** WebRTC über LiveKit, Rauschunterdrückung, virtuelle Hintergründe (lokal, MediaPipe),
+  Raumklang (Stimmen kommen aus der Richtung der Kachel; Einstellungen → Devices → Speaker).
 * **PWA:** installierbar auf Desktop und Mobilgeräten.
 * **Interne Administration:** `voxely-admin` auf dem Server (Benutzer auflisten, exportieren,
   löschen, abmelden, Einladungsrecht und Admin-Recht vergeben).

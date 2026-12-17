@@ -17,7 +17,6 @@ import { FriendsSidebarWithPresence } from '@/components/room/FriendsSidebarWith
 import { showRoomToast, type RoomToastMessage } from '@/components/room/roomToast';
 import { useRoomBuilder } from '@/hooks/useRoomBuilder';
 import { useRoomCalls } from '@/hooks/useRoomCalls';
-import { useNoMicHint } from '@/hooks/useNoMicHint';
 import { RoomInviteBanner } from '@/components/RoomInviteBanner';
 import { useFriends } from '@/components/FriendsProvider';
 import { useFriendsStore } from '@/store/useFriendsStore';
@@ -37,6 +36,7 @@ import { CustomControlBar } from '@/components/room/CustomControlBar';
 import { ReactionsProvider } from '@/components/room/Reactions';
 import { WeakConnectionNotice } from '@/components/room/ConnectionQuality';
 import { KeyChangeWarning } from '@/components/room/EncryptionSidebar';
+import { MediaErrorNotice } from '@/components/room/MediaErrorNotice';
 import { EncryptionErrorNotice } from '@/components/room/EncryptionErrorNotice';
 import { SecurityCheckOverlay } from '@/components/room/SecurityCheckOverlay';
 import { useCallStore } from '@/store/useCallStore';
@@ -162,6 +162,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
             deactivateGuard(); 
             setUnread(0);
             setGroupSettingsOpen(false); // belongs to this room's group
+            useUIStore.setState({ mutedForMe: {} });
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [roomId]);
@@ -207,8 +208,6 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     const isCompact = windowWidth - roomPadding - sidebarWidth < 700;
 
 
-
-    useNoMicHint(handleShowToast);
 
     const handleConfirmLeave = useCallback(() => {
         if (soundsEnabled) {
@@ -331,6 +330,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 <div className="absolute top-12 left-1/2 -translate-x-1/2 z-(--z-room-notice) flex flex-col items-center gap-2 pointer-events-none">
                     <KeyChangeWarning />
                     <EncryptionErrorNotice onReconnect={rejoin} />
+                    <MediaErrorNotice />
                     <WeakConnectionNotice />
                 </div>
                 {showDevInfo && <DevInfoOverlay />}

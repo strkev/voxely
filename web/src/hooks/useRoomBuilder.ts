@@ -2,14 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Room, type BaseKeyProvider } from 'livekit-client';
 import { useSettingsStore, VIDEO_PRESETS, type VideoQuality } from '@/store/useSettingsStore';
 import { resolvePreferredDevice } from '@/lib/devices';
-
-/**
- * Web Audio playback, except where it would cost the speaker selection:
- * browsers that can route <audio> elements but not an AudioContext to another
- * output (Firefox). There per-person volume stays capped at 100 %.
- */
-const WEB_AUDIO_MIX = typeof AudioContext !== 'undefined'
-    && ('setSinkId' in AudioContext.prototype || !('setSinkId' in HTMLMediaElement.prototype));
+import { WEB_AUDIO_MIX } from '@/lib/audio-playback';
 
 /**
  * Builds the LiveKit Room with Voxely's media settings (end-to-end encryption,

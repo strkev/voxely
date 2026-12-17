@@ -106,21 +106,33 @@ export const CHECKLIST_MAX_ADDED = 20;
 export const RANDOM_MAX_NAMES = 30;
 export const RANDOM_NAME_MAX = 40;
 export const DICE_LIMIT = 1_000_000;
+export const WHEN_MIN_OPTIONS = 2;
+export const WHEN_MAX_OPTIONS = 10;
 
 export interface CardItem {
     id: string;
     text: string;
 }
 
+export interface WhenOption {
+    id: string;
+    at: number;
+}
+
 export type ChatCard =
-    /** A date with RSVPs (yes / maybe / no); members can be reminded. */
-    | { kind: 'event'; at: number; place?: string }
+    /**
+     * A date with RSVPs (yes / maybe / no); members can be reminded. `going`:
+     * who ticked the date in the date search it was made from.
+     */
+    | { kind: 'event'; at: number; place?: string; going?: string[] }
     /** A shared to-do list: anyone ticks items or adds new ones. */
     | { kind: 'checklist'; items: CardItem[] }
     /** A fair draw: coin, dice from min to max, or who of some names. */
     | { kind: 'random'; mode: 'coin' | 'dice' | 'pick'; min?: number; max?: number; names?: string[]; commit: string }
     /** Counts down to a time; members can be reminded. */
-    | { kind: 'countdown'; at: number };
+    | { kind: 'countdown'; at: number }
+    /** Finding a date: members tick what works, the sender makes one an event. */
+    | { kind: 'when'; options: WhenOption[]; place?: string };
 
 export type CardKind = ChatCard['kind'];
 
@@ -142,6 +154,14 @@ export function cleanItems(items: unknown, max: number): CardItem[] {
     return out;
 }
 
+const cleanPlace = (p: unknown) => (typeof p === 'string' && p.trim() ? { place: p.slice(0, CARD_TITLE_MAX) } : {});
+
+/** At most a full group (store.MaxGroupMembers on the server). */
+const cleanGoing = (v: unknown) => {
+    const going = Array.isArray(v) ? [...new Set(v.filter((id): id is string => typeof id === 'string' && !!id && id.length <= 64))].slice(0, 100) : [];
+    return going.length ? { going } : {};
+};
+
 /** Keeps only a well-formed card. */
 export function cleanCard(c: unknown): ChatCard | undefined {
     if (!c || typeof c !== 'object') return undefined;
@@ -149,9 +169,21 @@ export function cleanCard(c: unknown): ChatCard | undefined {
     switch (o.kind) {
         case 'event':
             if (!isTime(o.at)) return undefined;
-            return { kind: 'event', at: o.at, ...(typeof o.place === 'string' && o.place.trim() ? { place: o.place.slice(0, CARD_TITLE_MAX) } : {}) };
+            return { kind: 'event', at: o.at, ...cleanPlace(o.place), ...cleanGoing(o.going) };
         case 'countdown':
             return isTime(o.at) ? { kind: 'countdown', at: o.at } : undefined;
+        case 'when': {
+            if (!Array.isArray(o.options) || o.options.length < WHEN_MIN_OPTIONS || o.options.length > WHEN_MAX_OPTIONS) return undefined;
+            const seen = new Set<string>();
+            const options: WhenOption[] = [];
+            for (const opt of o.options) {
+                const { id, at } = (opt ?? {}) as Record<string, unknown>;
+                if (!isId(id) || seen.has(id) || !isTime(at)) return undefined;
+                seen.add(id);
+                options.push({ id, at });
+            }
+            return { kind: 'when', options, ...cleanPlace(o.place) };
+        }
         case 'checklist': {
             const items = cleanItems(o.items, CHECKLIST_MAX_ITEMS);
             return items.length ? { kind: 'checklist', items } : undefined;
@@ -182,7 +214,34 @@ export const CARD_LABEL: Record<CardKind, string> = {
     checklist: 'Checklist',
     random: 'Random',
     countdown: 'Countdown',
+    when: 'Find a date',
 };
+
+/** Builds a date search from times: in order, each once. */
+export const whenOptions = (times: number[]): WhenOption[] =>
+    [...new Set(times)].sort((a, b) => a - b).map((at, i) => ({ id: String(i + 1), at }));
+
+/**
+ * Who can when. A member's response is { can: [option ids] }, empty if no date
+ * works; the sender's may also hold { picked }, the date that became the event.
+ */
+export function whenAnswers(card: Extract<ChatCard, { kind: 'when' }>, senderId: string, responses: CardResponses) {
+    const can: Record<string, string[]> = Object.fromEntries(card.options.map(o => [o.id, []]));
+    const isOption = (id: unknown): id is string => typeof id === 'string' && Object.hasOwn(can, id);
+    const none: string[] = [];
+    let answered = 0;
+    for (const [uid, r] of Object.entries(responses)) {
+        if (!Array.isArray(r.data.can)) continue;
+        const ids = new Set(r.data.can.filter(isOption));
+        const pick = uid === senderId && isOption(r.data.picked);
+        if (!ids.size && pick) continue; // chose a date without ticking any
+        answered++;
+        if (!ids.size) none.push(uid);
+        ids.forEach(id => can[id].push(uid));
+    }
+    const p = responses[senderId]?.data.picked;
+    return { can, none, answered, picked: isOption(p) ? p : undefined };
+}
 
 /** A short unique id for a new checklist item. */
 export const newItemId = () => {

@@ -1,3 +1,4 @@
+import { badgeCount } from '@/lib/badge';
 import { useState, useEffect } from 'react';
 import { useRouter } from '@/lib/router';
 import { Button } from '@/components/ui/Button';
@@ -262,7 +263,7 @@ export default function DashboardPage() {
                                 Add a Friend
                                 {incomingRequests.length > 0 && (
                                     <span className="ml-1 min-w-[20px] h-5 rounded-full bg-primary text-white text-xs font-bold flex items-center justify-center px-1.5">
-                                        {incomingRequests.length > 9 ? '9+' : incomingRequests.length}
+                                        {badgeCount(incomingRequests.length)}
                                     </span>
                                 )}
                             </Button>

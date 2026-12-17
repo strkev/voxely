@@ -415,6 +415,7 @@ type Export struct {
 	Outgoing     []FriendRequest   `json:"friendRequestsSent"`
 	RoomsCreated []Room            `json:"roomsCreated"`
 	Groups       []GroupMembership `json:"groups"`
+	Calls        []Call            `json:"calls"`
 	Sessions     []map[string]any  `json:"sessions"`
 	Invites      []Invite          `json:"invitesCreated"`
 }
@@ -426,7 +427,7 @@ func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
 	}
 	ex := Export{
 		ExportedAt: time.Now().UTC(),
-		Note:       "Datenauskunft gemäß DSGVO Art. 15. Chatnachrichten, Medien und Dateien werden Ende-zu-Ende-verschlüsselt übertragen und nicht gespeichert.",
+		Note:       "Datenauskunft gemäß DSGVO Art. 15. Medien, Dateien und Chats in Räumen und Anrufen werden Ende-zu-Ende-verschlüsselt übertragen und nicht gespeichert. Gruppenchats sind nur Ende-zu-Ende-verschlüsselt gespeichert und für den Betreiber nicht lesbar.",
 		Profile: map[string]any{
 			"id": u.ID, "name": u.Name, "avatarColor": u.AvatarColor,
 			"createdAt": u.CreatedAt, "updatedAt": u.UpdatedAt,
@@ -450,6 +451,9 @@ func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
 		return ex, err
 	}
 	if ex.Groups, err = s.GroupMemberships(ctx, id); err != nil {
+		return ex, err
+	}
+	if ex.Calls, err = s.calls(ctx, id, true, 100_000); err != nil {
 		return ex, err
 	}
 	var invitedBy *string

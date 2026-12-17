@@ -37,6 +37,9 @@ interface UIState {
     setChatOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
     chatSidebarWidth: number;
     setChatSidebarWidth: (width: number) => void;
+    /** Muted only for this user, during this call: "<user id>-<track source>". */
+    mutedForMe: Record<string, boolean>;
+    setMutedForMe: (key: string, muted: boolean) => void;
     unread: number;
     setUnread: (count: number | ((prev: number) => number)) => void;
 }
@@ -83,6 +86,8 @@ export const useUIStore = create<UIState>((set) => ({
     }),
     chatSidebarWidth: 320,
     setChatSidebarWidth: (width) => set({ chatSidebarWidth: width }),
+    mutedForMe: {},
+    setMutedForMe: (key, muted) => set((state) => ({ mutedForMe: { ...state.mutedForMe, [key]: muted } })),
     unread: 0,
     setUnread: (unread) => set((state) => ({
         unread: typeof unread === 'function' ? (unread as (prev: number) => number)(state.unread) : unread

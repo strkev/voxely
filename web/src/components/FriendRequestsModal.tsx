@@ -1,3 +1,4 @@
+import { badgeCount } from '@/lib/badge';
 import { useState } from 'react';
 import { useFriendsStore } from '@/store/useFriendsStore';
 import { UserPlus, Inbox, Send, Loader2 } from '@/lib/icons';
@@ -73,7 +74,7 @@ export function FriendRequestsModal({ onClose }: FriendRequestsModalProps) {
                         {t.icon}
                         <span>{t.label}</span>
                         {t.count !== undefined && t.count > 0 && (
-                            <span className="friend-modal__tab-badge">{t.count}</span>
+                            <span className="friend-modal__tab-badge">{badgeCount(t.count)}</span>
                         )}
                     </button>
                 ))}

@@ -37,6 +37,7 @@ type env struct {
 	srv    *httptest.Server
 	origin string
 	st     *store.Store
+	pool   *pgxpool.Pool
 	hub    *realtime.Hub
 	server *server.Server
 }
@@ -64,7 +65,7 @@ func setup(t *testing.T) *env {
 }
 
 func newEnv(t *testing.T, pool *pgxpool.Pool) *env {
-	e := &env{t: t}
+	e := &env{t: t, pool: pool}
 	st := store.New(pool)
 	e.st = st
 	cfg := &config.Config{

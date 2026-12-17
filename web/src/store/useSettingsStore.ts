@@ -64,6 +64,8 @@ interface SettingsState {
     audioDeviceLabel: string | null;
     videoDeviceLabel: string | null;
     audioOutputDeviceLabel: string | null;
+    /** Voices come from where people are on screen (hooks/useSpatialAudio). */
+    spatialAudio: boolean;
     participantVolumes: Record<string, number>;
     hiddenTracks: Record<string, boolean>;
     hydrated: boolean;
@@ -85,6 +87,7 @@ interface SettingsState {
     setAudioDeviceId: (v: string | null, label?: string | null) => void;
     setVideoDeviceId: (v: string | null, label?: string | null) => void;
     setAudioOutputDeviceId: (v: string | null, label?: string | null) => void;
+    setSpatialAudio: (v: boolean) => void;
     setParticipantVolume: (key: string, volume: number) => void;
     toggleHiddenTrack: (key: string, isHidden: boolean) => void;
 }
@@ -112,6 +115,7 @@ export const useSettingsStore = create<SettingsState>()(
             audioDeviceLabel: null,
             videoDeviceLabel: null,
             audioOutputDeviceLabel: null,
+            spatialAudio: false,
             participantVolumes: {},
             hiddenTracks: {},
             hydrated: false,
@@ -133,6 +137,7 @@ export const useSettingsStore = create<SettingsState>()(
             setAudioDeviceId: (v, label = null) => set({ audioDeviceId: v, audioDeviceLabel: v ? label : null }),
             setVideoDeviceId: (v, label = null) => set({ videoDeviceId: v, videoDeviceLabel: v ? label : null }),
             setAudioOutputDeviceId: (v, label = null) => set({ audioOutputDeviceId: v, audioOutputDeviceLabel: v ? label : null }),
+            setSpatialAudio: (v) => set({ spatialAudio: v }),
             setParticipantVolume: (key, v) => set((s: SettingsState) => ({
                 participantVolumes: { ...s.participantVolumes, [key]: v }
             })),

@@ -116,15 +116,16 @@
 
 .friends-sidebar__badge {
   position: absolute;
-  top: -2px;
-  right: -2px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 9px;
+  /* Sits on the icon's corner and grows outwards: the icon stays readable. */
+  top: -5px;
+  left: 17px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
   background: var(--color-primary);
   color: white;
-  font-size: 0.75rem;
+  font-size: 0.625rem;
   font-weight: 700;
   display: flex;
   align-items: center;

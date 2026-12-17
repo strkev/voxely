@@ -215,22 +215,6 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
         };
     }, [groupId, userId, fetchPage, merge, update, loadPins, loadReminders, applyResponses]);
 
-    // Fetch the responses of polls and cards as they appear (history pages, new messages).
-    useEffect(() => {
-        const chat = chatRef.current;
-        if (!chat || status !== 'ready') return;
-        const fresh = messages.filter(m => (m.poll || m.card) && !m.deleted && !fetchedCards.current.has(m.id)).map(m => m.id);
-        if (fresh.length === 0) return;
-        fresh.forEach(id => fetchedCards.current.add(id));
-        chat.responses(fresh).then(
-            list => { if (chatRef.current === chat) applyResponses(list); },
-            err => {
-                fresh.forEach(id => fetchedCards.current.delete(id));
-                log.warn('responses', err);
-            },
-        );
-    }, [messages, status, applyResponses]);
-
     // On screen: this chat's messages don't raise the badge, and what is
     // shown is marked read.
     useEffect(() => {
@@ -421,6 +405,37 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
         },
         [],
     );
+
+    /**
+     * An event made from a date search counts who ticked that date as going.
+     * Their own device turns that into a real answer, with a reminder, once.
+     */
+    const confirmGoing = useCallback(async (m: GroupChatMessage) => {
+        const c = m.card;
+        if (!userId || c?.kind !== 'event' || !c.going?.includes(userId) || c.at <= Date.now()) return;
+        if (await respond(m.id, { rsvp: 'yes' })) return;
+        await remind(m.id, 'event', new Date(Math.max(Date.now() + 5000, c.at - EVENT_REMINDER_LEAD)));
+    }, [userId, respond, remind]);
+
+    // Fetch the responses of polls and cards as they appear (history pages, new messages).
+    useEffect(() => {
+        const chat = chatRef.current;
+        if (!chat || status !== 'ready') return;
+        const fresh = messages.filter(m => (m.poll || m.card) && !m.deleted && !fetchedCards.current.has(m.id)).map(m => m.id);
+        if (fresh.length === 0) return;
+        fresh.forEach(id => fetchedCards.current.add(id));
+        chat.responses(fresh).then(
+            list => {
+                if (chatRef.current !== chat) return;
+                applyResponses(list);
+                for (const m of messages) if (fresh.includes(m.id) && !list.some(r => r.messageId === m.id && r.userId === userId)) void confirmGoing(m);
+            },
+            err => {
+                fresh.forEach(id => fetchedCards.current.delete(id));
+                log.warn('responses', err);
+            },
+        );
+    }, [messages, status, applyResponses, confirmGoing, userId]);
 
     const hasMoreRef = useRef(hasMore);
     hasMoreRef.current = hasMore;

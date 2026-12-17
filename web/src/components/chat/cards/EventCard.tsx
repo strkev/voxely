@@ -38,6 +38,9 @@ export function EventCard({ id, title, card, responses, own }: Props) {
         const v = r.data.rsvp;
         if (v === 'yes' || v === 'maybe' || v === 'no') answers[v].push(uid);
     }
+    // From the date search, until they answer here themselves.
+    const preset = card.going ?? [];
+    for (const uid of preset) if (!responses[uid]) answers.yes.push(uid);
     const mine = (Object.keys(answers) as Rsvp[]).find(k => answers[k].includes(myId));
     const upcoming = card.at > now;
     const reminder = reminders?.[id];
@@ -46,7 +49,8 @@ export function EventCard({ id, title, card, responses, own }: Props) {
     const answer = (v: Rsvp) => {
         if (!respond) return;
         const next = mine === v ? null : v;
-        respond(id, next ? { rsvp: next } : null);
+        // Taking back a preset answer must be said, or it would count again.
+        respond(id, next || preset.includes(myId) ? { rsvp: next } : null);
         if (!remind || !upcoming) return;
         if ((next === 'yes' || next === 'maybe') && !reminder) remind(id, 'event', reminderAt);
         if ((next === 'no' || next === null) && reminder && !reminder.sent) remind(id, 'event', null);

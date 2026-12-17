@@ -80,6 +80,7 @@ type pendingCall struct {
 	deadline   time.Time
 	pushed     bool // the callee was notified via Web Push
 	callerName string
+	callID     int64 // entry in the recent calls, 0 if it could not be saved
 }
 
 // Notifier delivers notifications to devices without an open connection
@@ -599,7 +600,7 @@ func (h *Hub) Snapshot() Snapshot {
 
 // ── Janitor ──────────────────────────────────────────────────────────────────
 
-// RunJanitor periodically purges expired sessions and long-unused rooms.
+// RunJanitor periodically purges expired sessions, long-unused rooms and old calls.
 func (h *Hub) RunJanitor(ctx context.Context) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
@@ -609,6 +610,9 @@ func (h *Hub) RunJanitor(ctx context.Context) {
 		}
 		if n, err := h.store.PurgeInactiveRooms(ctx, 30*24*time.Hour); err == nil && n > 0 {
 			slog.Info("purged inactive rooms", "count", n)
+		}
+		if n, err := h.store.PurgeCalls(ctx, store.CallHistoryAge); err == nil && n > 0 {
+			slog.Info("purged old calls", "count", n)
 		}
 		h.mu.Lock()
 		for k, pc := range h.pendingCalls {
