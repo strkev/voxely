@@ -145,7 +145,7 @@ Updates, Backup und Wiederherstellung, Benutzerverwaltung, komplettes Entfernen 
 |---|---|
 | Status | `systemctl status voxely livekit` |
 | Logs | `journalctl -u voxely -f` |
-| Update (mit Healthcheck + automatischem Rollback) | `sudo voxely-update --binary ./voxely-linux-amd64` |
+| Update (mit Healthcheck + automatischem Rollback) | `sudo ./deploy/update.sh --binary ./voxely-linux-amd64` |
 | Benutzer auflisten | `sudo voxely-admin users list` |
 | Datenbank-Backup | `sudo -u postgres pg_dump -Fc voxely > voxely-$(date +%F).dump` |
 

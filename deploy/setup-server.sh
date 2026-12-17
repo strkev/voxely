@@ -138,6 +138,7 @@ if [[ "$(/usr/local/bin/livekit-server --version 2>/dev/null)" != *"$LIVEKIT_VER
   echo "$LK_SHA  $tmp/lk.tgz" | sha256sum -c --quiet - || die "LiveKit checksum mismatch – aborting"
   tar -xzf "$tmp/lk.tgz" -C "$tmp" livekit-server
   install -m 0755 -o root -g root "$tmp/livekit-server" /usr/local/bin/livekit-server
+  LK_RESTART=1 # a running LiveKit would otherwise keep the old version
 fi
 
 install -d -m 0750 -o root -g livekit /etc/livekit
@@ -357,5 +358,5 @@ $( [ "$BEHIND_NGINX" -eq 1 ] && echo "  (behind nginx: /etc/nginx/sites-availabl
   Logs:          journalctl -u voxely -f   |   journalctl -u livekit -f
   SSH ports open: $(printf '%s' "$SSH_PORTS" | tr '\n' ' ')
   Admin:         sudo voxely-admin users list
-  Update:        sudo voxely-update --binary ./voxely-linux-$ARCH
+  Update:        admin panel, or: sudo voxely-self-update
 "

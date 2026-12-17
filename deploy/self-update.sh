@@ -6,7 +6,8 @@
 # from GitHub, only if it is newer than the installed version, after checking
 # SHA256SUMS (and the build attestation if the GitHub CLI is installed). Then
 # refreshes the helper scripts and systemd units from the release and runs
-# voxely-update (health check, automatic rollback). Progress goes to
+# voxely-update (health check, automatic rollback; also updates LiveKit to the
+# version the release pins). Progress goes to
 # /var/lib/voxely/update/status, which the admin panel shows.
 #
 # Can also be run by hand:  sudo voxely-self-update
@@ -18,7 +19,11 @@ STATUS="$DIR/status"
 REQUEST="$DIR/request"
 
 [ "$(id -u)" -eq 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
-mkdir -p "$DIR"
+# $DIR belongs to the unprivileged voxely user, who could put symlinks there.
+# Root therefore never touches it directly (a write or chown would follow the
+# link to any file on the system): everything in it is done as voxely.
+as_voxely() { (cd / && runuser -u voxely -- "$@"); }
+as_voxely mkdir -p "$DIR"
 
 FROM=$(/usr/local/bin/voxely version 2>/dev/null || echo none)
 TO=""
@@ -27,13 +32,11 @@ BY=""
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\n\r'; }
 
 status() { # state step [message]
-  local tmp="$STATUS.tmp"
   printf '{"state":"%s","from":"%s","to":"%s","step":"%s","message":"%s","by":"%s","at":"%s"}\n' \
     "$1" "$(json_escape "$FROM")" "$(json_escape "$TO")" "$(json_escape "$2")" "$(json_escape "${3:-}")" \
-    "$(json_escape "$BY")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$tmp"
-  chown voxely:voxely "$tmp" 2>/dev/null || true
-  chmod 0644 "$tmp"
-  mv -f "$tmp" "$STATUS"
+    "$(json_escape "$BY")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    | as_voxely sh -c 'umask 022; cat > "$1.tmp" && mv -f "$1.tmp" "$1"' sh "$STATUS" \
+    || echo "could not write $STATUS" >&2
   echo "[$1] $2 ${3:-}"
 }
 
@@ -43,15 +46,16 @@ trap 'fail "unexpected error (see: journalctl -u voxely-updater)"' ERR
 # The request only says which version the admin saw; what gets installed is
 # decided here, from GitHub, never from the request.
 WANT=""
-if [ -f "$REQUEST" ]; then
-  WANT=$(sed -n 's/.*"version":"\(v[0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' "$REQUEST" | head -n1)
-  BY=$(sed -n 's/.*"by":"\([^"]*\)".*/\1/p' "$REQUEST" | head -n1)
-  rm -f "$REQUEST"
+if as_voxely test -f "$REQUEST"; then
+  REQ=$(as_voxely head -c 4096 "$REQUEST" || true)
+  WANT=$(printf '%s\n' "$REQ" | sed -n 's/.*"version":"\(v[0-9]*\.[0-9]*\.[0-9]*\)".*/\1/p' | head -n1)
+  BY=$(printf '%s\n' "$REQ" | sed -n 's/.*"by":"\([^"]*\)".*/\1/p' | head -n1)
+  as_voxely rm -f "$REQUEST"
 fi
 
 STEP="checking"
 status running "$STEP" "asking GitHub for the latest release"
-LATEST=$(curl -fsSL --max-time 20 -H 'Accept: application/vnd.github+json' -A voxely-self-update \
+LATEST=$(curl -fsSL --proto '=https' --max-time 20 -H 'Accept: application/vnd.github+json' -A voxely-self-update \
   "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
 [[ "$LATEST" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "could not read the latest release from GitHub"
 TO="$LATEST"
@@ -77,7 +81,7 @@ cd "$WORK"
 STEP="downloading"
 status running "$STEP" "$LATEST for linux/$ARCH"
 for f in "voxely-linux-$ARCH" voxely-deploy.tar.gz SHA256SUMS; do
-  curl -fsSL --max-time 300 -o "$f" "https://github.com/$REPO/releases/download/$LATEST/$f" || fail "download of $f failed"
+  curl -fsSL --proto '=https' --max-time 300 -o "$f" "https://github.com/$REPO/releases/download/$LATEST/$f" || fail "download of $f failed"
 done
 
 STEP="verifying"
@@ -111,7 +115,14 @@ if [ "$reload" -eq 1 ]; then systemctl daemon-reload; fi
 STEP="restarting"
 status running "$STEP" "installing $LATEST and checking health"
 if /usr/local/sbin/voxely-update --binary "./voxely-linux-$ARCH"; then
-  status "done" "finished" "Voxely $LATEST is running"
+  # voxely-update also updates LiveKit, but a problem there is only a warning.
+  LK_WANT=$(sed -n 's/^LIVEKIT_VERSION=//p' deploy/versions.env)
+  LK_HAVE=$(/usr/local/bin/livekit-server --version 2>/dev/null | sed -n 's/.*version \([0-9][0-9.]*\).*/\1/p' | head -n1)
+  if [ -n "$LK_HAVE" ] && [ "$(printf '%s\n%s\n' "$LK_HAVE" "$LK_WANT" | sort -V | tail -n1)" != "$LK_HAVE" ]; then
+    status "done" "finished" "Voxely $LATEST is running, but LiveKit is still $LK_HAVE instead of $LK_WANT (see: journalctl -u voxely-updater)"
+  else
+    status "done" "finished" "Voxely $LATEST is running"
+  fi
 else
   fail "the new version did not start – rolled back to $FROM"
 fi

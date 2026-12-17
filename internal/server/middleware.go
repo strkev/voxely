@@ -98,7 +98,8 @@ func (s *Server) csrfProtect(next http.Handler) http.Handler {
 
 func (s *Server) apiRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/api/") && !s.isLocalWebhook(r) && !s.apiLimiter.Allow(s.clientIP(r)) {
+		limited := strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/ws"
+		if limited && !s.isLocalWebhook(r) && !s.apiLimiter.Allow(s.rateKey(r)) {
 			w.Header().Set("Retry-After", "60")
 			writeError(w, http.StatusTooManyRequests, "Too many requests, please try again later.")
 			return

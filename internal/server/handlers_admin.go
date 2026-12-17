@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/strkev/voxely/internal/auth"
 	"github.com/strkev/voxely/internal/metrics"
 	"github.com/strkev/voxely/internal/store"
 	"github.com/strkev/voxely/internal/validate"
@@ -142,18 +141,7 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request, a
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if s.loginUserLimit.Blocked("pw:" + admin.ID) {
-		writeError(w, http.StatusTooManyRequests, "Too many attempts, please try again later.")
-		return
-	}
-	self, err := s.store.UserByID(r.Context(), admin.ID)
-	if err != nil {
-		s.internalError(w, "load admin", err)
-		return
-	}
-	if ok, _ := auth.VerifyPassword(r.Context(), req.Password, self.PasswordHash); !ok || len(req.Password) > 256 {
-		s.loginUserLimit.Penalize("pw:" + admin.ID)
-		writeError(w, http.StatusUnauthorized, "Password is incorrect")
+	if _, ok := s.confirmPassword(w, r, admin.ID, req.Password, "Password is incorrect"); !ok {
 		return
 	}
 	target, ok := s.adminTarget(w, r, admin)

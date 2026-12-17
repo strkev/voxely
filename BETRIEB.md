@@ -84,7 +84,9 @@ selbst ersetzen. Voxely legt nur eine Anfrage in `/var/lib/voxely/update/` ab. D
 * installiert **nur das neueste offizielle Release** von GitHub und nur, wenn es neuer ist (kein Downgrade),
 * prüft `SHA256SUMS` (und die Build-Attestation, falls die GitHub-CLI `gh` installiert ist),
 * übernimmt Hilfsskripte und systemd-Units aus dem Release,
-* spielt das Binary mit `voxely-update` ein (Healthcheck, automatischer Rollback).
+* spielt das Binary mit `voxely-update` ein (Healthcheck, automatischer Rollback),
+* bringt LiveKit auf die Version aus `deploy/versions.env` (SHA-256 geprüft, Rollback, falls es nicht
+  startet). Nur dann startet LiveKit neu, und laufende Calls brechen ab.
 
 Log des Helfers: `journalctl -u voxely-updater`. Von Hand auslösen: `sudo voxely-self-update`.
 
@@ -126,8 +128,12 @@ for f in voxely-linux-amd64 voxely-deploy.tar.gz SHA256SUMS; do curl -fLO "https
 sha256sum -c --ignore-missing SHA256SUMS && tar -xzf voxely-deploy.tar.gz && chmod +x voxely-linux-amd64
 ```
 ```bash
-sudo voxely-update --binary ./voxely-linux-amd64
+sudo ./deploy/update.sh --binary ./voxely-linux-amd64
 ```
+
+Aus dem entpackten Release heraus aktualisiert das Skript auch LiveKit. Schlägt nur das fehl, läuft
+die alte LiveKit-Version weiter und das Skript gibt eine Warnung aus; einfach noch einmal ausführen.
+Prüfen: `livekit-server --version`.
 
 Releases: https://github.com/strkev/voxely/releases
 
@@ -137,11 +143,12 @@ Releases: https://github.com/strkev/voxely/releases
 sudo mv /usr/local/bin/voxely.prev /usr/local/bin/voxely && sudo systemctl restart voxely
 ```
 
-### LiveKit, Skripte und Dienste aktualisieren
+### Dienste neu einrichten
 
-Ändert ein Release die LiveKit-Version (`deploy/versions.env`) oder die systemd-Units, das
-Setup aus dem entpackten Release noch einmal ausführen. Es ist idempotent: Konfiguration,
-Secrets, Einladungscodes und Datenbank bleiben erhalten.
+Ändert sich `livekit.service` oder soll die Einrichtung repariert werden, das Setup aus dem
+entpackten Release noch einmal ausführen. Es ist idempotent: Konfiguration, Secrets,
+Einladungscodes und Datenbank bleiben erhalten. Bringt es eine neue LiveKit-Version mit, startet
+LiveKit neu, laufende Calls brechen dabei ab.
 
 ```bash
 sudo ./deploy/setup-server.sh --domain DEINE.DOMAIN --email DEINE@MAIL --binary ./voxely-linux-amd64

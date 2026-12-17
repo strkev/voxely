@@ -75,19 +75,17 @@ func (l *Limiter) Allow(key string) bool {
 	return true
 }
 
-// Blocked reports whether key currently has no tokens, without consuming one.
-func (l *Limiter) Blocked(key string) bool {
+// Refund gives back a token taken with Allow, for attempts that turn out not
+// to count (e.g. a correct password). Taking the token before the slow check
+// and refunding it afterwards keeps parallel attempts within the limit.
+func (l *Limiter) Refund(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.refill(key).tokens < 1
-}
-
-// Penalize consumes one token without checking (e.g. after a failed login).
-func (l *Limiter) Penalize(key string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
+	if _, ok := l.buckets[key]; !ok {
+		return // reset or fully refilled meanwhile
+	}
 	b := l.refill(key)
-	b.tokens = max(b.tokens-1, -l.burst) // allow going negative → longer lockout
+	b.tokens = min(l.burst, b.tokens+1)
 }
 
 // Reset clears the bucket (e.g. after a successful login).
