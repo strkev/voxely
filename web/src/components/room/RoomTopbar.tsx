@@ -1,3 +1,4 @@
+import { badgeCount } from '@/lib/badge';
 import { CallTimer } from '@/components/call/CallTimer';
 import React, { useCallback, useEffect } from 'react';
 import { Users, Unlock, Lock, LogOut, ImageIcon, Settings } from '@/lib/icons';
@@ -192,8 +193,10 @@ export function RoomTopbar({
     }, [isGroup, pinGroup, pin]);
     const sendMessage = useCallback((text: string, extras?: ChatExtras) => {
         if (isGroup) {
-            void sendGroup(text, extras).then(err => { if (err) toast.error(err); });
-            return;
+            return sendGroup(text, extras).then(err => {
+                if (err) toast.error(err);
+                return !err;
+            });
         }
         send(text, extras).catch(err => log.error('send failed', err));
     }, [isGroup, sendGroup, send]);
@@ -263,7 +266,7 @@ export function RoomTopbar({
                     <Users className="w-4 h-4" />
                     {incomingRequests.length > 0 && (
                         <span className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-danger-strong text-xs font-bold text-white border border-white/90 sm:border-white shadow-sm pointer-events-none">
-                            {incomingRequests.length > 9 ? '9+' : incomingRequests.length}
+                            {badgeCount(incomingRequests.length)}
                         </span>
                     )}
                 </div>
@@ -339,7 +342,7 @@ export function RoomTopbar({
                 remind={isGroup ? remind : undefined}
                 memberNames={participants.map(p => p.name || nameOf(p.identity))}
                 mentionables={mentionables}
-                cardKinds={isGroup ? ['event', 'checklist', 'random', 'countdown'] : ['checklist', 'random', 'countdown']}
+                cardKinds={isGroup ? ['event', 'when', 'checklist', 'random', 'countdown'] : ['checklist', 'random', 'countdown']}
                 ensureLoaded={isGroup ? groupChat.loadUntil : undefined}
                 loadOlderPage={isGroup ? groupChat.loadOlderPage : undefined}
                 unreadFrom={isGroup ? (groupChat.unreadFrom ?? null) : null}

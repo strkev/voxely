@@ -228,8 +228,13 @@ func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
 			via = "none"
 		}
 	}
+	var err error
+	if pc.callID, err = h.store.StartCall(ctx, c.userID, friendID); err != nil {
+		slog.Error("save call", "err", err) // the call itself still works
+	}
 	c.emit("call:ringing", map[string]any{"friendId": friendID, "via": via})
 	if via == "none" {
+		h.finishCall(c.userID, friendID, pc, store.CallMissed)
 		return
 	}
 
@@ -316,8 +321,30 @@ func (h *Hub) ringTimedOut(callerID, calleeID string, deadline time.Time) {
 	h.missedCall(calleeID, callerID, pc)
 }
 
-// missedCall replaces the ringing notification on the callee's devices.
+// finishCall records how a call ended and refreshes both sides' recent calls.
+// It does not depend on the connection that ended the call.
+func (h *Hub) finishCall(callerID, calleeID string, pc pendingCall, outcome string) {
+	if pc.callID == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := h.store.FinishCall(ctx, pc.callID, outcome); err != nil {
+		slog.Error("save call outcome", "err", err)
+		return
+	}
+	h.CallsChanged(callerID, calleeID)
+}
+
+// CallsChanged tells the users' devices to reload their recent calls.
+func (h *Hub) CallsChanged(userIDs ...string) {
+	h.emitToUsers(userIDs, "calls:changed", nil)
+}
+
+// missedCall saves an unanswered call and replaces the ringing notification
+// on the callee's devices.
 func (h *Hub) missedCall(calleeID, callerID string, pc pendingCall) {
+	h.finishCall(callerID, calleeID, pc, store.CallMissed)
 	if pc.pushed {
 		h.NotifyIfOffline(calleeID, push.Message{
 			Type: "call-ended", Title: pc.callerName, Body: "Missed call",
@@ -326,22 +353,44 @@ func (h *Hub) missedCall(calleeID, callerID string, pc pendingCall) {
 	}
 }
 
-// takePendingCall consumes a ringing call from caller to callee.
-func (h *Hub) takePendingCall(caller, callee string) bool {
+// takePendingCall consumes a ringing call from caller to callee. An expired
+// one is left to ringTimedOut, which also records it as missed.
+func (h *Hub) takePendingCall(caller, callee string) (pendingCall, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	key := caller + "|" + callee
 	pc, ok := h.pendingCalls[key]
+	if !ok || !time.Now().Before(pc.deadline) {
+		return pendingCall{}, false
+	}
 	delete(h.pendingCalls, key)
-	return ok && time.Now().Before(pc.deadline)
+	return pc, true
 }
 
 func (h *Hub) onCallResponse(ctx context.Context, c *Conn, callerID string, accepted bool) {
 	// Only a call that is actually ringing for this user can be answered –
 	// otherwise any friend could pull the caller into a call or learn the
 	// id of the room the caller is currently in.
-	if !validate.UUID(callerID) || !h.takePendingCall(callerID, c.userID) || !h.areFriends(ctx, c.userID, callerID) {
+	if !validate.UUID(callerID) {
 		return
+	}
+	pc, ok := h.takePendingCall(callerID, c.userID)
+	if !ok {
+		return
+	}
+	outcome := store.CallDeclined
+	if accepted {
+		outcome = store.CallAnswered
+	}
+	h.finishCall(callerID, c.userID, pc, outcome)
+	if !h.areFriends(ctx, c.userID, callerID) {
+		return
+	}
+	if accepted {
+		// Both called each other: the other call is settled, too.
+		if back, ok := h.takePendingCall(c.userID, callerID); ok {
+			h.finishCall(c.userID, callerID, back, store.CallAnswered)
+		}
 	}
 	// The call rang on all of the callee's devices: stop it on the others.
 	h.emitToUserExcept(c.userID, c, "call:handled", map[string]any{"callerId": callerID, "accepted": accepted})
@@ -381,11 +430,15 @@ func (h *Hub) onCallTerminate(ctx context.Context, c *Conn, friendID string) {
 	h.mu.Lock()
 	outgoing, wasRinging := h.pendingCalls[c.userID+"|"+friendID]
 	delete(h.pendingCalls, c.userID+"|"+friendID)
+	incoming, wasCalled := h.pendingCalls[friendID+"|"+c.userID]
 	delete(h.pendingCalls, friendID+"|"+c.userID)
 	h.mu.Unlock()
 	h.EmitToUser(friendID, "call:terminated", map[string]any{"fromUserId": c.userID})
 	if wasRinging {
 		h.missedCall(friendID, c.userID, outgoing)
+	}
+	if wasCalled {
+		h.finishCall(friendID, c.userID, incoming, store.CallDeclined)
 	}
 }
 

@@ -54,7 +54,7 @@ export function VideoConferenceView() {
         );
 
         return (
-            <div className="absolute inset-0 pb-[76px] pt-[64px] flex flex-col">
+            <div data-tile-stage className="absolute inset-0 pb-[76px] pt-[64px] flex flex-col">
                 <div className="flex-1 flex flex-col sm:flex-row gap-1.5 sm:gap-2 p-1.5 sm:p-2 min-h-0">
 
                     {/* Main pinned tile — grid constrains height like grid mode */}
@@ -102,7 +102,7 @@ export function VideoConferenceView() {
                     'grid-cols-2 sm:grid-cols-4';
 
     return (
-        <div className="absolute inset-0 pb-[76px] pt-[64px] flex flex-col">
+        <div data-tile-stage className="absolute inset-0 pb-[76px] pt-[64px] flex flex-col">
             <div
                 className={`flex-1 grid ${gridCols} gap-1.5 sm:gap-2 p-1.5 sm:p-2 auto-rows-fr`}
                 style={{ minHeight: 0 }}

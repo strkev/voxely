@@ -10,7 +10,7 @@ export function searchableText(m: ChatMessage): string {
     if (m.poll) parts.push(...m.poll.options.map(o => o.text));
     const card = m.card?.card;
     if (card?.kind === 'checklist') parts.push(...card.items.map(i => i.text));
-    if (card?.kind === 'event' && card.place) parts.push(card.place);
+    if ((card?.kind === 'event' || card?.kind === 'when') && card.place) parts.push(card.place);
     return parts.join('\n');
 }
 

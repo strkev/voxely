@@ -70,30 +70,26 @@ export function fromGroupMessage(m: DecryptedChatMessage & { history?: boolean }
     };
 }
 
-// ── URL parser: splits text into plain segments and URL segments ───────────────
+// ── Links ─────────────────────────────────────────────────────────────────────
 const URL_RE = /(https?:\/\/[^\s]+)/g;
 
-export function parseLinks(text: string): React.ReactNode[] {
-    const parts = text.split(URL_RE);
-    return parts.map((part, i) => {
-        if (URL_RE.test(part)) {
-            // Reset lastIndex after test()
-            URL_RE.lastIndex = 0;
-            return (
-                <a
-                    key={i}
-                    href={part}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="underline underline-offset-2 hover:opacity-80 break-all"
-                    onClick={e => e.stopPropagation()}
-                >
-                    {part}
-                </a>
-            );
-        }
-        return part;
-    });
+/**
+ * Punctuation after a link belongs to the sentence, not to the link: "(see
+ * https://a.b/c)." links to https://a.b/c. A closing bracket stays if the link
+ * opened it (https://de.wikipedia.org/wiki/Go_(Programmiersprache)).
+ */
+function trimUrl(url: string): string {
+    const opening: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
+    let end = url.length;
+    for (; end > 0; end--) {
+        const last = url[end - 1];
+        if (/[.,;:!?'"…“”‘’«»>*]/.test(last)) continue;
+        const open = opening[last];
+        if (!open) break;
+        const body = url.slice(0, end);
+        if (body.split(open).length >= body.split(last).length) break;
+    }
+    return url.slice(0, end);
 }
 
 /**
@@ -128,12 +124,14 @@ export function renderText(
         if (!part) continue;
         if (URL_RE.test(part)) {
             URL_RE.lastIndex = 0;
+            const url = trimUrl(part);
             out.push(
-                <a key={`l${key++}`} href={part} target="_blank" rel="noopener noreferrer"
+                <a key={`l${key++}`} href={url} target="_blank" rel="noopener noreferrer"
                     className="underline underline-offset-2 hover:opacity-80 break-all" onClick={e => e.stopPropagation()}>
-                    {marked(part)}
+                    {marked(url)}
                 </a>,
             );
+            if (url.length < part.length) out.push(...marked(part.slice(url.length)));
             continue;
         }
         let at = 0;

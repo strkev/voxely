@@ -1,3 +1,4 @@
+import { badgeCount } from '@/lib/badge';
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert, Pin, Search } from '@/lib/icons';
@@ -16,7 +17,7 @@ import { MessageMenu } from '@/components/chat/MessageMenu';
 import { CHAT_EDIT_WINDOW_MS, REPLY_EXCERPT, findMentions, newPoll, type CardKind, type ChatCard, type ChatMention, type ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 import { CardComposer, type CardDraft } from '@/components/chat/cards/CardComposer';
-import { CardActionsProvider, type CardActions } from '@/components/chat/cards/context';
+import { CardActionsProvider, formatWhen, type CardActions } from '@/components/chat/cards/context';
 import { PollComposer } from '@/components/chat/PollComposer';
 import { previewText } from '@/components/chat/utils';
 import { toast } from '@/lib/toast';
@@ -27,7 +28,8 @@ interface ChatSidebarProps {
     currentUserId: string;
     messages: ChatMessage[];
     typingUsers?: TypingUser[];
-    sendMessage: (text: string, extras?: ChatExtras) => void;
+    /** Group chat: resolves to whether the message was sent. */
+    sendMessage: (text: string, extras?: ChatExtras) => void | Promise<boolean>;
     /** Own messages: new text (within 30 minutes) … */
     editMessage?: (id: string, text: string) => void;
     /** … or delete for everyone. */
@@ -391,14 +393,17 @@ export function ChatSidebar({
         else setCardDraft({ kind, ...opts });
     }, []);
     const vote = useCallback((id: string, options: string[]) => respond?.(id, options.length ? { options } : null), [respond]);
+    const createEvent = useCallback(async (title: string, at: number, place?: string, going?: string[]) =>
+        (await sendMessage(title, { card: { kind: 'event', at, ...(place ? { place } : {}), ...(going?.length ? { going } : {}) } })) === true, [sendMessage]);
     const cardActions = React.useMemo<CardActions>(() => ({
         myId: currentUserId,
         nameOf: nameOf ?? (() => 'Someone'),
         respond: connected ? respond : undefined,
         remind: connected ? remind : undefined,
         reminders,
+        createEvent: connected && persistent ? createEvent : undefined,
         onJoinRoom,
-    }), [currentUserId, nameOf, connected, respond, remind, reminders, onJoinRoom]);
+    }), [currentUserId, nameOf, connected, respond, remind, reminders, persistent, createEvent, onJoinRoom]);
 
     // Jump to a quoted message and mark it for a moment.
     const [highlightId, setHighlightId] = useState<string | null>(null);
@@ -540,7 +545,7 @@ export function ChatSidebar({
                 {/* Unread badge */}
                 {unreadCount > 0 && !isOpen && (
                     <span className="absolute -top-1.5 -right-1.5 min-w-[18px] min-h-[18px] bg-primary text-white text-xs font-bold rounded-full flex items-center justify-center px-1 shadow-sm animate-pulse-soft z-50">
-                        {unreadCount > 99 ? '99+' : unreadCount}
+                        {badgeCount(unreadCount)}
                     </span>
                 )}
             </button>}
@@ -806,6 +811,8 @@ export function ChatSidebar({
                                         ? [menuMsg.text, ...menuMsg.poll.options.map(o => `• ${o.text}`)].join('\n')
                                         : c?.kind === 'checklist'
                                             ? [menuMsg.text, ...c.items.map(i => `• ${i.text}`)].join('\n')
+                                            : c?.kind === 'when'
+                                            ? [menuMsg.text, ...c.options.map(o => `• ${formatWhen(o.at)}`)].join('\n')
                                             : c ? previewText(menuMsg) : menuMsg.text;
                                     navigator.clipboard.writeText(text).then(
                                         () => toast.success('Copied', { id: 'chat-copy' }),

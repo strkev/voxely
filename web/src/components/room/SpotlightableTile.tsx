@@ -22,6 +22,7 @@ import { VolumeModal, VolumePopover, VOLUME_DEFAULT } from './VolumeModal';
 import { useCompactUI } from '@/hooks/useRoomHooks';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useUIStore } from '@/store/useUIStore';
 import { useFriendsStore } from '@/store/useFriendsStore';
 import { getContrastColor } from '@/lib/colors';
 import { logger } from '@/lib/log';
@@ -65,7 +66,11 @@ export function SpotlightableTile({
     const toggleHiddenTrack = useSettingsStore(s => s.toggleHiddenTrack);
     const isWatching = !hiddenTracks[volumeKey];
 
-    const [isLocallyMuted, setIsLocallyMuted] = useState(false);
+    // Shared, not kept in the tile: pinning someone or minimising the call
+    // builds new tiles, which must not make a muted person audible again.
+    const isLocallyMuted = useUIStore(s => !!s.mutedForMe[volumeKey]);
+    const setMutedForMe = useUIStore(s => s.setMutedForMe);
+    const setIsLocallyMuted = (muted: boolean) => setMutedForMe(volumeKey, muted);
     const containerRef = useRef<HTMLDivElement>(null);
     const [isFullScreen, setIsFullScreen] = useState(false);
     const [showVolumeModal, setShowVolumeModal] = useState(false);
@@ -162,6 +167,7 @@ export function SpotlightableTile({
     return (
         <div
             ref={containerRef}
+            data-tile-person={isScreenShare ? undefined : trackRef?.participant?.identity}
             className={`relative w-full h-full group rounded-video transition-shadow duration-200 ${isScreenShare ? 'lk-screen-share-tile' : ''} ${isFullScreen ? 'bg-black rounded-none flex items-center justify-center' : ''}`}
             style={{
                 containerType: 'inline-size',
@@ -190,7 +196,7 @@ export function SpotlightableTile({
                                 className="shrink-0 flex items-center gap-2 bg-glass hover:bg-surface border border-glass-line hover:border-primary/40 text-text-main hover:text-primary rounded-2xl px-6 py-2.5 text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm pointer-events-auto"
                             >
                                 <Play className="w-4 h-4 fill-current" />
-                                <span>Zuschauen</span>
+                                <span>Watch</span>
                             </button>
                         </div>
                     )}

@@ -9,6 +9,8 @@ export interface CardActions {
     /** Reminders (group chat only): set or (null) cancel. */
     remind?: (messageId: string, kind: 'event' | 'countdown', at: Date | null) => void;
     reminders?: Record<string, { at: string; sent: boolean }>;
+    /** Posts an event with who is going already (group chat only); resolves to whether it was sent. */
+    createEvent?: (title: string, at: number, place?: string, going?: string[]) => Promise<boolean>;
     /** Joins the group's voice room (dashboard group chat). */
     onJoinRoom?: () => void;
 }

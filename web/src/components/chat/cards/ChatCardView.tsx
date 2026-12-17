@@ -5,6 +5,7 @@ import { EventCard } from './EventCard';
 import { ChecklistCard } from './ChecklistCard';
 import { RandomCard } from './RandomCard';
 import { CountdownCard } from './CountdownCard';
+import { WhenCard } from './WhenCard';
 
 /** The card of a message, by kind. */
 export function ChatCardView({ msg, own }: { msg: ChatMessage; own: boolean }) {
@@ -24,5 +25,7 @@ function CardByKind({ msg, own }: { msg: ChatMessage; own: boolean }) {
             return <RandomCard id={msg.id} title={msg.text} senderId={msg.userId} card={card} responses={responses} own={own} />;
         case 'countdown':
             return <CountdownCard id={msg.id} title={msg.text} card={card} own={own} />;
+        case 'when':
+            return <WhenCard id={msg.id} title={msg.text} senderId={msg.userId} card={card} responses={responses} own={own} />;
     }
 }

@@ -64,9 +64,10 @@ export function GroupChatPanel() {
     const pinMessage = useCallback((id: string, on: boolean) => {
         void pin(id, on).then(err => { if (err) toast.error(err); });
     }, [pin]);
-    const sendMessage = useCallback((text: string, extras?: ChatExtras) => {
-        void send(text, extras).then(err => { if (err) toast.error(err); });
-    }, [send]);
+    const sendMessage = useCallback((text: string, extras?: ChatExtras) => send(text, extras).then(err => {
+        if (err) toast.error(err);
+        return !err;
+    }), [send]);
     const editMessage = useCallback((id: string, text: string) => {
         void edit(id, text).then(err => { if (err) toast.error(err); });
     }, [edit]);
@@ -99,7 +100,7 @@ export function GroupChatPanel() {
             memberNames={group.participants.map(nameOf)}
             mentionables={mentionables}
             fileUnavailable="Only in a call – join it to send files"
-            cardKinds={['event', 'checklist', 'random', 'countdown']}
+            cardKinds={['event', 'when', 'checklist', 'random', 'countdown']}
             ensureLoaded={chat.loadUntil}
             loadOlderPage={chat.loadOlderPage}
             unreadFrom={chat.unreadFrom ?? null}

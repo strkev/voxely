@@ -77,6 +77,7 @@ scripts/               dev.sh, install-tools.sh
 | `server_keys` | beim ersten Start erzeugte Server-Schlüssel (VAPID, Pepper für Fake-`prelogin`-Antworten) |
 | `friendships` | symmetrische Freundschaften (zwei Zeilen) |
 | `friend_requests` | offene Anfragen |
+| `calls` | Anrufliste: Anrufer, Angerufener, Zeit, Ausgang (`missed` / `declined` / `answered`), gesehen ja/nein, je Seite ausgeblendet ja/nein |
 | `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call` / `group`), letzte Aktivität |
 | `room_access` | wer einen Raum (`room` / `call`) betreten darf: Eingeladene und Angerufene (der Ersteller über `rooms.created_by`) |
 | `room_members` | Mitglieder einer Gruppe: Rolle (`owner` / `admin` / `member`, genau ein Owner), Push bei Aktivität ja/nein, hinzugefügt am |
@@ -87,7 +88,7 @@ scripts/               dev.sh, install-tools.sh
 Gespeichert wird nur der Chat von **Gruppen**, Ende-zu-Ende-verschlüsselt (siehe
 „Dauerhafter Gruppenchat“); er hängt per `ON DELETE CASCADE` an der Gruppe. Der Chat anderer
 Räume wird nicht gespeichert. Abgelaufene Sitzungen und Räume, die 30 Tage unbenutzt waren,
-werden stündlich gelöscht – Gruppen ausgenommen.
+werden stündlich gelöscht – Gruppen ausgenommen. Ebenso Einträge der Anrufliste nach 30 Tagen.
 
 ### Gruppen
 
@@ -176,13 +177,13 @@ damit er in die Leiste oben im Raum passt) und festen Mitgliedern.
 
 ## Echtzeit-Hub (`/ws`)
 
-Eine WebSocket-Verbindung pro Tab; Nachrichten sind JSON `{"event": "...", "data": {...}}`.
+Eine WebSocket-Verbindung pro Tab; Nachrichten sind JSON `{"t": "...", "d": {...}}`.
 
 | Client → Server | Server → Client |
 |---|---|
 | `presence:request-sync`, `presence:set-status` | `friend:online-list`, `friend:online`, `friend:offline`, `friend:status-changed`, `friend:open-rooms-list` |
 | `friend:invite` | `friend:invite-received` |
-| `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered`, `call:handled` (an anderem Gerät angenommen/abgelehnt), `call:not-member` (aus einem Gruppenraum angerufen, aber kein Mitglied: es klingelt nicht) |
+| `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered`, `call:handled` (an anderem Gerät angenommen/abgelehnt), `call:not-member` (aus einem Gruppenraum angerufen, aber kein Mitglied: es klingelt nicht), `calls:changed` (Anrufliste neu laden) |
 | `room:join`, `room:leave`, `room:set-open` | `room:joined`, `room:member-joined`, `room:member-left`, `room:open-status`, `room:error`, `room:removed` |
 | – | `groups:changed`, `group:presence`, `chat:message` (gespeicherte Gruppenchat-Nachricht, Chiffretext), `chat:epoch` (neue Epoche) |
 | `e2ee:key`, `e2ee:request-key` | `e2ee:key`, `e2ee:key-requested` |
@@ -199,6 +200,14 @@ Anruf bleibt bis zu 2 Minuten „klingelnd“ gespeichert; öffnet der Angerufen
 Zeit, bekommt er `call:incoming` beim Verbinden erneut. Danach erhält der Anrufer
 `call:unanswered` und die Benachrichtigung wird durch „Verpasster Anruf“ ersetzt. Ohne Abo
 meldet der Server `via: none` und der Anruf klingelt gar nicht erst.
+
+**Anrufliste:** Jeder Anruf wird mit seinem Ausgang gespeichert, auch wenn er gar nicht klingeln
+konnte; der Angerufene sieht ihn dann als verpasst. Nicht angenommen, abgebrochen und nicht
+erreichbar zählen alle als `missed`, der Anrufer kann „unsichtbar“ also auch hier nicht von
+„offline“ unterscheiden. Wer innerhalb von 2 Minuten erneut anruft, aktualisiert den Eintrag.
+Leeren betrifft nur die eigene Liste; haben beide Seiten geleert, wird der Eintrag gelöscht.
+Jede Liste behält höchstens die neuesten 50 Anrufe der letzten 30 Tage, ältere räumt der Server
+regelmäßig weg. Steht ein Anruf bei der anderen Seite noch unter den 50, bleibt er nur dort.
 
 Wer aus einem Raum heraus anruft, bekommt kein Popup: Im Raster erscheint eine ausgegraute
 Kachel („Calling…“, mit Abbrechen). Nimmt die Person an, wird sie zu ihrer normalen Kachel;
@@ -337,6 +346,7 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `GET`, `POST /api/invites`, `DELETE /api/invites/{code}` | eigene Einladungscodes (nur mit Einladungsrecht) |
 | `GET /api/push`, `POST`, `DELETE /api/push/subscription` | VAPID-Schlüssel / Push-Abo dieses Geräts |
 | `GET /api/friends`, `DELETE /api/friends/{friendId}` | Freunde |
+| `GET /api/calls`, `POST /api/calls/seen`, `DELETE /api/calls` | Anrufliste lesen / verpasste als gesehen markieren / eigene Liste leeren |
 | `POST /api/friends/request`, `GET /api/friends/requests` | Anfrage senden / offene Anfragen |
 | `POST /api/friends/requests/{id}/accept`, `DELETE /api/friends/requests/{id}` | annehmen / ablehnen |
 | `POST /api/rooms`, `GET /api/rooms/{id}` | Raum anlegen / Zugriff prüfen |

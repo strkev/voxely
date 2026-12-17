@@ -1,3 +1,4 @@
+import { badgeCount } from '@/lib/badge';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from '@/lib/router';
 import { useGroupsStore, arrangeGroups, MAX_PINNED, type Group } from '@/store/useGroupsStore';
@@ -17,7 +18,7 @@ function UnreadBadge({ count }: { count: number }) {
     if (count <= 0) return null;
     return (
         <span className="absolute -top-2 -right-2 min-w-5 h-5 px-1 rounded-full bg-primary text-white text-[11px] leading-none font-bold flex items-center justify-center ring-2 ring-surface tabular-nums">
-            {count > 9 ? '9+' : count}
+            {badgeCount(count)}
         </span>
     );
 }

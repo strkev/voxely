@@ -1,5 +1,5 @@
 import React, { useRef, useState, useCallback, KeyboardEvent, ClipboardEvent } from 'react';
-import { Send, Paperclip, Check, Pencil, Plus, Reply, X, ChartColumn, CalendarDays, ListChecks, Dices, Timer } from '@/lib/icons';
+import { Send, Paperclip, Check, Pencil, Plus, Reply, X, ChartColumn, CalendarDays, CalendarSearch, ListChecks, Dices, Timer } from '@/lib/icons';
 import type { CardKind, ChatMention } from '@/lib/chat-message';
 import type { RandomMode } from './cards/CardComposer';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
@@ -47,6 +47,7 @@ type Icon = React.ComponentType<{ className?: string }>;
 const CARDS: Record<'poll' | CardKind, { label: string; hint: string; icon: Icon }> = {
     poll: { label: 'Poll', hint: 'Let everyone vote', icon: ChartColumn },
     event: { label: 'Event', hint: 'A date with RSVPs and a reminder', icon: CalendarDays },
+    when: { label: 'Find a date', hint: 'When can everyone?', icon: CalendarSearch },
     checklist: { label: 'Checklist', hint: 'A to-do list everyone can tick', icon: ListChecks },
     random: { label: 'Random', hint: 'Who?, coin or dice – fair for everyone', icon: Dices },
     countdown: { label: 'Countdown', hint: 'Counts down, notifies at the end', icon: Timer },
@@ -57,6 +58,7 @@ const COMMANDS: { name: string; kind: 'poll' | CardKind; mode?: RandomMode; hint
     { name: 'poll', kind: 'poll' },
     { name: 'vote', kind: 'poll', alias: true },
     { name: 'event', kind: 'event' },
+    { name: 'when', kind: 'when' },
     { name: 'checklist', kind: 'checklist' },
     { name: 'todo', kind: 'checklist', alias: true },
     { name: 'random', kind: 'random' },
@@ -246,7 +248,7 @@ export function ChatInput({
 
     const fileLimit = `${Math.round(maxFileSize / (1024 * 1024))} MB`;
     const plusItems: { label: string; hint: string; icon: Icon; run: () => void; disabled?: boolean }[] = [
-        ...(['poll', 'event', 'checklist', 'random', 'countdown'] as const).filter(available).map(kind => ({
+        ...(['poll', 'event', 'when', 'checklist', 'random', 'countdown'] as const).filter(available).map(kind => ({
             ...CARDS[kind],
             run: () => onCreateCard?.(kind),
         })),

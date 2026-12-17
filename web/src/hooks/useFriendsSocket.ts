@@ -7,6 +7,7 @@ import { toast } from '@/lib/toast';
 import { useUIStore } from '@/store/useUIStore';
 import { showMentionToast, showReminderToast } from '@/lib/chat-reminder-toast';
 import { useGroupsStore } from '@/store/useGroupsStore';
+import { resetCalls, useCallsStore } from '@/store/useCallsStore';
 
 /**
  * Connects to the Go realtime hub (`/ws`) for presence, friend and call events.
@@ -61,6 +62,7 @@ export function useFriendsSocket(userId: string | null) {
         fetchFriends();
         fetchRequests();
         void useGroupsStore.getState().fetchGroups();
+        void useCallsStore.getState().fetchCalls();
 
         const socket = realtime;
         const offs: (() => void)[] = [];
@@ -72,6 +74,7 @@ export function useFriendsSocket(userId: string | null) {
             fetchFriends();
             fetchRequests();
             void useGroupsStore.getState().fetchGroups();
+            void useCallsStore.getState().fetchCalls();
             // Request fresh presence data from server after reconnect
             socket.emit('presence:request-sync');
         });
@@ -234,9 +237,20 @@ export function useFriendsSocket(userId: string | null) {
         });
 
         on('call:terminated', ({ fromUserId }: { fromUserId: string }) => {
+            // Still ringing here: it is a missed call now (also in the call list).
+            const ringing = useFriendsStore.getState().incomingCall;
             clearIncomingCall();
+            if (ringing?.caller.id === fromUserId) {
+                toast(`Missed call from ${ringing.caller.name}.`);
+                return;
+            }
             const friend = useFriendsStore.getState().friends.find(f => f.id === fromUserId);
             toast(`${friend?.name || 'User'} ended the call.`);
+        });
+
+        // A call ended, or the list was read or cleared on another device.
+        on('calls:changed', () => {
+            void useCallsStore.getState().fetchCalls();
         });
 
         return () => {
@@ -244,6 +258,7 @@ export function useFriendsSocket(userId: string | null) {
             socket.disconnect();
             useFriendsStore.getState().reset();
             useGroupsStore.setState({ groups: [], loaded: false });
+            resetCalls();
         };
     }, [userId, setOnlineList, setUserOnline, setUserOffline, setUserStatus, setMyStatus, setInvitation, setOpenRooms, addIncomingRequest, removeIncomingRequest, removeOutgoingRequest, addFriend, removeFriendById, updateFriendProfile, fetchFriends, fetchRequests, setIncomingCall, clearIncomingCall, setOutgoingCall, clearOutgoingCall, router]);
 

@@ -3,7 +3,9 @@ import { useSettingsStore, type NoiseSuppressionMode } from '@/store/useSettings
 import { SettingsOptionButton } from '@/components/ui/SettingsOptionButton';
 import { SettingsSlider } from '@/components/ui/SettingsSlider';
 import { SettingsSelect } from '@/components/ui/SettingsSelect';
-import { Mic, Volume2, Video, ChevronDown, Loader2 } from '@/lib/icons';
+import { SettingsToggle } from '@/components/ui/SettingsToggle';
+import { SPATIAL_AUDIO_SUPPORTED } from '@/lib/audio-playback';
+import { Headphones, Mic, Volume2, Video, ChevronDown, Loader2 } from '@/lib/icons';
 import { logger } from '@/lib/log';
 
 const log = logger('mic-test');
@@ -263,13 +265,13 @@ interface DevicesTabProps {
     videoDevices: MediaDeviceInfo[];
 }
 
-/** Microphone, speaker (where the browser can switch it) and camera. */
+/** Microphone, speaker and camera. */
 export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: DevicesTabProps) {
     const {
         noiseSuppressionMode, microphoneGain,
-        audioDeviceId, audioOutputDeviceId, videoDeviceId,
+        audioDeviceId, audioOutputDeviceId, videoDeviceId, spatialAudio,
         setNoiseSuppressionMode, setMicrophoneGain,
-        setAudioDeviceId, setAudioOutputDeviceId, setVideoDeviceId,
+        setAudioDeviceId, setAudioOutputDeviceId, setVideoDeviceId, setSpatialAudio,
     } = useSettingsStore();
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const { level, blocked: micBlocked } = useMicLevel(audioDeviceId, microphoneGain);
@@ -277,7 +279,7 @@ export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: D
     const mics = realDevices(audioDevices);
     const speakers = realDevices(audioOutputDevices);
     const cameras = realDevices(videoDevices);
-    // Only worth showing when there is an actual choice to make.
+    // The selection is only worth showing when there is an actual choice to make.
     const showSpeaker = outputSelectionSupported() && speakers.length > 1;
 
     return (
@@ -356,22 +358,32 @@ export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: D
                 </div>
             </div>
 
-            {showSpeaker && (
-                <>
-                    <div className="h-px bg-surface-3" />
-                    <div className="space-y-6">
-                        <SectionHeader icon={Volume2} title="Speaker" subtitle="Speakers or headphones for incoming audio" />
-                        <div className="pl-1">
-                            <SettingsSelect
-                                value={audioOutputDeviceId}
-                                onChange={(val) => setAudioOutputDeviceId(val || null, speakers.find(d => d.deviceId === val)?.label ?? null)}
-                                placeholder="System Default"
-                                options={speakers.map(d => ({ value: d.deviceId, label: d.label || `Speaker ${d.deviceId.slice(0, 5)}…` }))}
-                            />
-                        </div>
-                    </div>
-                </>
-            )}
+            <div className="h-px bg-surface-3" />
+
+            {/* Speaker */}
+            <div className="space-y-6">
+                <SectionHeader icon={Volume2} title="Speaker" subtitle="Speakers or headphones for incoming audio" />
+                <div className="pl-1 space-y-3">
+                    {showSpeaker && (
+                        <SettingsSelect
+                            value={audioOutputDeviceId}
+                            onChange={(val) => setAudioOutputDeviceId(val || null, speakers.find(d => d.deviceId === val)?.label ?? null)}
+                            placeholder="System Default"
+                            options={speakers.map(d => ({ value: d.deviceId, label: d.label || `Speaker ${d.deviceId.slice(0, 5)}…` }))}
+                        />
+                    )}
+                    <SettingsToggle
+                        label="Spatial audio"
+                        description={SPATIAL_AUDIO_SUPPORTED
+                            ? 'Voices come from where people are on your screen. Best with headphones.'
+                            : 'Not available in this browser.'}
+                        value={spatialAudio && SPATIAL_AUDIO_SUPPORTED}
+                        onChange={() => setSpatialAudio(!spatialAudio)}
+                        icon={Headphones}
+                        disabled={!SPATIAL_AUDIO_SUPPORTED}
+                    />
+                </div>
+            </div>
 
             <div className="h-px bg-surface-3" />
 

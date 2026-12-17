@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { CalendarDays, Dices, ListChecks, Timer, X } from '@/lib/icons';
+import { CalendarDays, CalendarSearch, Dices, ListChecks, Plus, Timer, X } from '@/lib/icons';
 import {
     CARD_TITLE_MAX, CHECKLIST_ITEM_MAX, CHECKLIST_MAX_ITEMS, DICE_LIMIT, RANDOM_MAX_NAMES, RANDOM_NAME_MAX,
-    commitOf, keepSeed, newItemId, newSeed, type CardKind, type ChatCard,
+    WHEN_MAX_OPTIONS, WHEN_MIN_OPTIONS,
+    commitOf, keepSeed, newItemId, newSeed, whenOptions, type CardKind, type ChatCard,
 } from '@/lib/chat-message';
 
 export type RandomMode = 'pick' | 'coin' | 'dice';
@@ -23,6 +24,7 @@ interface Props {
 
 const META: Record<CardKind, { icon: React.ComponentType<{ className?: string }>; heading: string; send: string; placeholder: string }> = {
     event: { icon: CalendarDays, heading: 'New event', send: 'Send event', placeholder: 'Gaming night' },
+    when: { icon: CalendarSearch, heading: 'Find a date', send: 'Send dates', placeholder: 'Gaming night' },
     checklist: { icon: ListChecks, heading: 'New checklist', send: 'Send checklist', placeholder: 'What everyone brings' },
     random: { icon: Dices, heading: 'Random draw', send: 'Send draw', placeholder: '' },
     countdown: { icon: Timer, heading: 'New countdown', send: 'Send countdown', placeholder: 'Server reset' },
@@ -50,7 +52,7 @@ function useGrowingList(initial: string[], min: number, max: number, maxLen: num
 }
 
 /**
- * Creating an event, checklist, random draw or countdown, over the blurred
+ * Creating an event, date search, checklist, random draw or countdown, over the blurred
  * chat (like the poll composer).
  */
 export function CardComposer({ draft, memberNames, onSend, onClose }: Props) {
@@ -67,6 +69,20 @@ export function CardComposer({ draft, memberNames, onSend, onClose }: Props) {
     const [date, setDate] = useState(dateValue(start));
     const [time, setTime] = useState(timeValue(start));
     const [place, setPlace] = useState('');
+    // Find a date: suggestions, first the next two evenings.
+    const [dates, setDates] = useState(() => [1, 2].map(days => {
+        const d = new Date();
+        d.setDate(d.getDate() + days);
+        return { key: days, date: dateValue(d), time: '20:00' };
+    }));
+    const changeDate = (key: number, part: { date?: string; time?: string }) => setDates(prev => prev.map(d => (d.key === key ? { ...d, ...part } : d)));
+    /** One more suggestion: a day after the last, at the same time. */
+    const addDate = () => setDates(prev => {
+        const last = prev[prev.length - 1];
+        const d = new Date(`${last.date}T12:00`);
+        d.setDate(d.getDate() + 1);
+        return [...prev, { key: Math.max(...prev.map(x => x.key)) + 1, date: Number.isNaN(d.getTime()) ? last.date : dateValue(d), time: last.time }];
+    });
     // Checklist items.
     const [items, setItem, removeItem] = useGrowingList([], 1, CHECKLIST_MAX_ITEMS, CHECKLIST_ITEM_MAX);
     // Random.
@@ -93,6 +109,7 @@ export function CardComposer({ draft, memberNames, onSend, onClose }: Props) {
     }, [onClose]);
 
     const at = new Date(`${date}T${time}`).getTime();
+    const times = dates.map(d => new Date(`${d.date}T${d.time}`).getTime());
     const filledItems = items.map(i => i.trim()).filter(Boolean);
     const filledNames = names.map(n => n.trim()).filter(Boolean);
     const lo = Number(min);
@@ -101,6 +118,8 @@ export function CardComposer({ draft, memberNames, onSend, onClose }: Props) {
 
     let problem: string | null = null;
     if ((kind === 'event' || kind === 'countdown') && !(at > Date.now())) problem = 'Pick a time in the future.';
+    if (kind === 'when' && new Set(times).size < times.length) problem = 'Two of the dates are the same.';
+    if (kind === 'when' && !times.every(t => t > Date.now())) problem = 'Pick dates in the future.';
     if (kind === 'random' && mode === 'dice' && !diceOk) problem = 'The lowest number must be below the highest.';
     if (kind === 'random' && mode === 'pick' && filledNames.length < 2) problem = 'Add at least two names.';
     const finalTitle = (title.trim() || (kind === 'random' ? RANDOM_TITLE[mode] : '')).slice(0, CARD_TITLE_MAX);
@@ -116,7 +135,9 @@ export function CardComposer({ draft, memberNames, onSend, onClose }: Props) {
         e.preventDefault();
         if (!valid || busy) return;
         let card: ChatCard;
-        if (kind === 'event') card = { kind, at, ...(place.trim() ? { place: place.trim().slice(0, CARD_TITLE_MAX) } : {}) };
+        const where = place.trim() ? { place: place.trim().slice(0, CARD_TITLE_MAX) } : {};
+        if (kind === 'event') card = { kind, at, ...where };
+        else if (kind === 'when') card = { kind, options: whenOptions(times), ...where };
         else if (kind === 'countdown') card = { kind, at };
         else if (kind === 'checklist') card = { kind, items: filledItems.map(text => ({ id: newItemId(), text })) };
         else {
@@ -211,7 +232,34 @@ export function CardComposer({ draft, memberNames, onSend, onClose }: Props) {
                         </div>
                     )}
 
-                    {kind === 'event' && (
+                    {kind === 'when' && (
+                        <div>
+                            <span className={label}>Possible dates</span>
+                            <div className="space-y-2">
+                                {dates.map((d, i) => (
+                                    <div key={d.key} className="flex items-center gap-2">
+                                        <div className="flex-1 min-w-0 grid grid-cols-[3fr_2fr] gap-2">
+                                            <input type="date" value={d.date} onChange={e => changeDate(d.key, { date: e.currentTarget.value })} className={`${field} min-w-0`} aria-label={`Date ${i + 1}`} />
+                                            <input type="time" value={d.time} onChange={e => changeDate(d.key, { time: e.currentTarget.value })} className={`${field} min-w-0`} aria-label={`Time ${i + 1}`} />
+                                        </div>
+                                        {dates.length > WHEN_MIN_OPTIONS && (
+                                            <button type="button" onClick={() => setDates(prev => prev.filter(x => x.key !== d.key))} aria-label={`Remove date ${i + 1}`} className="w-7 h-7 shrink-0 flex items-center justify-center rounded-full text-text-muted hover:text-danger hover:bg-tint">
+                                                <X className="w-3.5 h-3.5" />
+                                            </button>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                            {dates.length < WHEN_MAX_OPTIONS && (
+                                <button type="button" onClick={addDate} className="flex items-center gap-1 mt-2 rounded-full px-2.5 py-1 text-xs font-medium bg-tint hover:bg-tint-strong text-text-main">
+                                    <Plus className="w-3 h-3" /> Add a date
+                                </button>
+                            )}
+                            <p className="text-xs text-text-muted mt-2">Everyone ticks what works for them. Then you turn one date into an event, and they are in.</p>
+                        </div>
+                    )}
+
+                    {(kind === 'event' || kind === 'when') && (
                         <label className="block">
                             <span className={label}>Where (optional)</span>
                             <input value={place} onChange={e => setPlace(e.currentTarget.value.slice(0, CARD_TITLE_MAX))} placeholder="Group room, a game server, someone's place …" className={field} />

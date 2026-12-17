@@ -1,8 +1,11 @@
+import { badgeCount } from '@/lib/badge';
 import { useState, useMemo } from 'react';
 import { useFriendsStore, Friend, UserStatus } from '@/store/useFriendsStore';
-import { Search, UserPlus, X, UserMinus, Mail, ChevronLeft, Check, Lock, Unlock, Phone } from '@/lib/icons';
+import { Search, UserPlus, X, UserMinus, Mail, ChevronLeft, Check, Lock, Unlock, Phone, History } from '@/lib/icons';
 import { getContrastColor } from '@/lib/colors';
 import { Mascot } from '@/components/voxy';
+import { CallListModal } from '@/components/CallListModal';
+import { useMissedCalls } from '@/store/useCallsStore';
 
 interface FriendsSidebarProps {
     /** Current room ID when user is in a room — enables invite buttons */
@@ -27,6 +30,8 @@ interface FriendsSidebarProps {
 
 export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequests, onClose, onToggleOpen, onCall, callDisabledReason, inRoomUserIds }: FriendsSidebarProps) {
     const { friends, userStatuses, incomingRequests, removeFriend, isSidebarCollapsed, setSidebarCollapsed } = useFriendsStore();
+    const missedCalls = useMissedCalls();
+    const [callsOpen, setCallsOpen] = useState(false);
     const [search, setSearch] = useState('');
     const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
     const [invitedFriendIds, setInvitedFriendIds] = useState<Set<string>>(new Set());
@@ -98,8 +103,13 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                 >
                     <ChevronLeft className="w-4 h-4 rotate-180" />
                 </button>
-                {incomingRequests.length > 0 && (
-                    <div className="friends-sidebar__badge-collapsed animate-pulse-soft">{incomingRequests.length}</div>
+                {incomingRequests.length + missedCalls > 0 && (
+                    <div
+                        className="friends-sidebar__badge-collapsed animate-pulse-soft"
+                        title={[incomingRequests.length && `${incomingRequests.length} friend request${incomingRequests.length === 1 ? '' : 's'}`, missedCalls && `${missedCalls} missed call${missedCalls === 1 ? '' : 's'}`].filter(Boolean).join(', ')}
+                    >
+                        {badgeCount(incomingRequests.length + missedCalls)}
+                    </div>
                 )}
             </div>
         );
@@ -115,6 +125,17 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                 </div>
                 <div className="friends-sidebar__actions">
                     <button
+                        onClick={() => setCallsOpen(true)}
+                        className="friends-sidebar__btn"
+                        aria-label={missedCalls ? `Calls, ${missedCalls} missed` : 'Calls'}
+                        title="Recent calls"
+                    >
+                        <History className="w-4 h-4" />
+                        {missedCalls > 0 && (
+                            <span className="friends-sidebar__badge animate-pulse-soft">{badgeCount(missedCalls)}</span>
+                        )}
+                    </button>
+                    <button
                         onClick={onOpenRequests}
                         className="friends-sidebar__btn"
                         aria-label="Friend requests"
@@ -122,7 +143,7 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                     >
                         <UserPlus className="w-4 h-4" />
                         {incomingRequests.length > 0 && (
-                            <span className="friends-sidebar__badge animate-pulse-soft">{incomingRequests.length}</span>
+                            <span className="friends-sidebar__badge animate-pulse-soft">{badgeCount(incomingRequests.length)}</span>
                         )}
                     </button>
                     <button
@@ -295,6 +316,14 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                     })
                 )}
             </div>
+
+            {callsOpen && (
+                <CallListModal
+                    onClose={() => setCallsOpen(false)}
+                    onCall={onCall}
+                    callDisabledReason={id => (inRoomUserIds?.has(id) ? 'Already in this room' : callDisabledReason?.(id))}
+                />
+            )}
         </aside>
     );
 }
