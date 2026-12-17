@@ -3,6 +3,7 @@ import { useRoomContext } from '@/lib/livekit-react';
 import { Track, RoomEvent, type LocalTrackPublication } from 'livekit-client';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { resolvePreferredDevice, type InputKind } from '@/lib/devices';
+import { OUTPUT_SELECTION_SUPPORTED } from '@/lib/audio-playback';
 import { logger } from '@/lib/log';
 
 const log = logger('devices');
@@ -73,9 +74,7 @@ export function useDeviceSync() {
     }, [room, audioDeviceId, audioDeviceLabel, videoDeviceId, videoDeviceLabel]);
 
     useEffect(() => {
-        const isSafariBased = (/Safari/i.test(navigator.userAgent) && !/Chrome/i.test(navigator.userAgent)) || /iPhone|iPad|iPod/i.test(navigator.userAgent);
-        const supportsOutputSwitching = typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype && !isSafariBased;
-        if (!supportsOutputSwitching) return;
+        if (!OUTPUT_SELECTION_SUPPORTED) return;
 
         let alive = true;
         void (async () => {
