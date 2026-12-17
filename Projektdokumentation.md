@@ -75,7 +75,7 @@ gelöscht.
 
 **Befehle**
 - Einrichten: `sudo ./deploy/setup-server.sh --domain … --email …`
-- Update: `sudo voxely-update --binary ./voxely-linux-amd64`
+- Update: `sudo ./deploy/update.sh --binary ./voxely-linux-amd64`
 - Logs: `journalctl -u voxely -f`
 - Verwaltung: `sudo voxely-admin users list | users export | users delete | users logout`
 - Umzug von der alten Version mit allen Konten: `sudo ./deploy/migrate-from-legacy.sh --domain … --email … --binary …`

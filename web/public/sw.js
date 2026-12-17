@@ -7,7 +7,8 @@ self.addEventListener('activate', event => event.waitUntil(self.clients.claim())
 
 // Only same-origin paths may be opened from a notification.
 function safePath(url) {
-    return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') ? url : '/dashboard';
+    // A backslash counts as a slash in URLs: "/\\host" would leave the site.
+    return typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && !url.includes('\\') ? url : '/dashboard';
 }
 
 self.addEventListener('push', event => {

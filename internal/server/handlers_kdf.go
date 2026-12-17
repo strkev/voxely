@@ -155,18 +155,7 @@ func (s *Server) handleKeyBackup(w http.ResponseWriter, r *http.Request, u store
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if s.loginUserLimit.Blocked("pw:" + u.ID) {
-		writeError(w, http.StatusTooManyRequests, "Too many attempts, please try again later.")
-		return
-	}
-	full, err := s.store.UserByID(r.Context(), u.ID)
-	if err != nil {
-		s.internalError(w, "load user", err)
-		return
-	}
-	if ok, _ := auth.VerifyPassword(r.Context(), req.Password, full.PasswordHash); !ok || len(req.Password) > 256 {
-		s.loginUserLimit.Penalize("pw:" + u.ID)
-		writeError(w, http.StatusUnauthorized, "Password is incorrect")
+	if _, ok := s.confirmPassword(w, r, u.ID, req.Password, "Password is incorrect"); !ok {
 		return
 	}
 	backup, err := s.store.KeyBackup(r.Context(), u.ID)

@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/strkev/voxely/internal/auth"
 	"github.com/strkev/voxely/internal/store"
 	"github.com/strkev/voxely/internal/update"
 )
@@ -48,18 +47,7 @@ func (s *Server) handleAdminStartUpdate(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusNotFound, "Update check is disabled")
 		return
 	}
-	if s.loginUserLimit.Blocked("pw:" + admin.ID) {
-		writeError(w, http.StatusTooManyRequests, "Too many attempts, please try again later.")
-		return
-	}
-	self, err := s.store.UserByID(r.Context(), admin.ID)
-	if err != nil {
-		s.internalError(w, "load admin", err)
-		return
-	}
-	if ok, _ := auth.VerifyPassword(r.Context(), req.Password, self.PasswordHash); !ok || len(req.Password) > 256 {
-		s.loginUserLimit.Penalize("pw:" + admin.ID)
-		writeError(w, http.StatusUnauthorized, "Password is incorrect")
+	if _, ok := s.confirmPassword(w, r, admin.ID, req.Password, "Password is incorrect"); !ok {
 		return
 	}
 	if err := s.updater.Request(req.Version, admin.Name); err != nil {

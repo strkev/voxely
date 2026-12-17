@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -35,7 +36,7 @@ type Server struct {
 	metrics *metrics.Collector // nil = no load statistics in the admin panel
 	updater *update.Checker    // nil = no update check
 
-	apiLimiter     *ratelimit.Limiter // per IP, all /api requests
+	apiLimiter     *ratelimit.Limiter // per IP, all /api requests and /ws
 	loginIPLimiter *ratelimit.Limiter // failed logins per IP
 	loginUserLimit *ratelimit.Limiter // failed logins per account name
 	registerLimit  *ratelimit.Limiter // registrations per IP
@@ -171,8 +172,17 @@ func (s *Server) Handler() http.Handler {
 	// LiveKit signalling (WebSocket) is reverse-proxied so that the browser
 	// only ever talks to one origin with one TLS certificate.
 	if target, err := url.Parse(s.cfg.LiveKitInternalURL); err == nil {
-		proxy := httputil.NewSingleHostReverseProxy(target)
-		proxy.ErrorLog = nil
+		proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+			r.SetURL(target)
+			r.Out.Host = r.In.Host
+			// Rewrite drops forwarding headers sent by the client, so LiveKit
+			// sees the address we determined and not one the client made up.
+			r.SetXForwarded()
+			r.Out.Header.Set("X-Forwarded-For", s.clientIP(r.In))
+			// LiveKit authenticates with its own token: the session cookie is
+			// none of its business.
+			r.Out.Header.Del("Cookie")
+		}}
 		proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 			slog.Warn("livekit proxy", "err", err)
 			http.Error(w, "media server unavailable", http.StatusBadGateway)
@@ -251,6 +261,26 @@ func (s *Server) clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// rateKey is the client address as the rate limits count it. A single IPv6
+// user usually controls a whole /64, so addresses in it share one budget;
+// otherwise every request could come from a fresh address.
+func (s *Server) rateKey(r *http.Request) string {
+	ip := s.clientIP(r)
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	p, err := addr.Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return p.String()
 }
 
 // HealthHandler serves only /healthz and the LiveKit webhook (for the

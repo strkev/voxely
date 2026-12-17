@@ -11,7 +11,7 @@ import (
 // admins see them in the admin panel. See internal/clienterrors.
 
 func (s *Server) handleClientError(w http.ResponseWriter, r *http.Request) {
-	if !s.clientErrLimit.Allow(s.clientIP(r)) {
+	if !s.clientErrLimit.Allow(s.rateKey(r)) {
 		// Silently drop: a looping error must not turn into an error itself.
 		w.WriteHeader(http.StatusNoContent)
 		return

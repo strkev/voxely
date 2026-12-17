@@ -28,6 +28,30 @@ func (s *Server) inviteCodeValid(code string) bool {
 	return ok == 1
 }
 
+// confirmPassword checks the signed-in user's own password (or login key)
+// before a sensitive action. It answers the request itself when it fails.
+func (s *Server) confirmPassword(w http.ResponseWriter, r *http.Request, userID, password, wrong string) (store.User, bool) {
+	key := "pw:" + userID
+	if !s.loginUserLimit.Allow(key) {
+		writeError(w, http.StatusTooManyRequests, "Too many attempts, please try again later.")
+		return store.User{}, false
+	}
+	full, err := s.store.UserByID(r.Context(), userID)
+	if err != nil {
+		s.loginUserLimit.Refund(key)
+		s.internalError(w, "load user", err)
+		return store.User{}, false
+	}
+	if len(password) <= 256 {
+		if ok, _ := auth.VerifyPassword(r.Context(), password, full.PasswordHash); ok {
+			s.loginUserLimit.Refund(key)
+			return full, true
+		}
+	}
+	writeError(w, http.StatusUnauthorized, wrong)
+	return store.User{}, false
+}
+
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name       string `json:"name"`
@@ -39,11 +63,18 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	ip := s.clientIP(r)
-	if s.registerLimit.Blocked(ip) {
+	ip := s.rateKey(r)
+	if !s.registerLimit.Allow(ip) {
 		writeError(w, http.StatusTooManyRequests, "Too many attempts, please try again later.")
 		return
 	}
+	// Wrong codes and new accounts count; other mistakes (name taken, …) do not.
+	counts := false
+	defer func() {
+		if !counts {
+			s.registerLimit.Refund(ip)
+		}
+	}()
 	// Server codes (INVITE_CODES, or open registration) and single-use user
 	// codes are both accepted. A user code is consumed together with the
 	// account and makes inviter and new user friends.
@@ -53,7 +84,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if serverCodeOK {
 		isUserCode = false
 	} else if !isUserCode {
-		s.registerLimit.Penalize(ip)
+		counts = true
 		writeError(w, http.StatusForbidden, "Ungültiger Einladungscode")
 		return
 	}
@@ -88,7 +119,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		user, err = s.store.CreateUser(r.Context(), name, hash, creds)
 	}
 	if errors.Is(err, store.ErrInviteInvalid) {
-		s.registerLimit.Penalize(ip)
+		counts = true
 		writeError(w, http.StatusForbidden, "Einladungscode ist ungültig, abgelaufen oder schon benutzt")
 		return
 	}
@@ -101,7 +132,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Internal server error")
 		return
 	}
-	s.registerLimit.Penalize(ip) // counts successful registrations as well
+	counts = true
 	if inviter != "" {
 		s.hub.InvalidateFriends(r.Context(), inviter, user.ID)
 		s.hub.EmitToUser(inviter, "friend:request-accepted", map[string]any{"requestId": "", "friend": user})
@@ -131,23 +162,26 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	ip := s.clientIP(r)
-	nameKey := strings.ToLower(strings.TrimSpace(req.Name))
-	if s.loginIPLimiter.Blocked(ip) || s.loginUserLimit.Blocked(nameKey) {
-		w.Header().Set("Retry-After", "900")
-		writeError(w, http.StatusTooManyRequests, "Too many login attempts, please try again in 15 minutes.")
-		return
-	}
+	// Before the limits: the name becomes a key in the limiter's memory.
 	if req.Name == "" || req.Password == "" || len(req.Password) > 256 || len(req.Name) > 128 {
 		writeError(w, http.StatusBadRequest, "Username and password are required")
 		return
 	}
-
-	fail := func() {
-		s.loginIPLimiter.Penalize(ip)
-		s.loginUserLimit.Penalize(nameKey)
-		writeError(w, http.StatusUnauthorized, "Invalid credentials")
+	// Every attempt takes a token up front, so parallel guesses cannot slip
+	// past the limit while the password is being verified.
+	ip := s.rateKey(r)
+	nameKey := "login:" + strings.ToLower(strings.TrimSpace(req.Name))
+	ipOK := s.loginIPLimiter.Allow(ip)
+	if !ipOK || !s.loginUserLimit.Allow(nameKey) {
+		if ipOK {
+			s.loginIPLimiter.Refund(ip)
+		}
+		w.Header().Set("Retry-After", "900")
+		writeError(w, http.StatusTooManyRequests, "Too many login attempts, please try again in 15 minutes.")
+		return
 	}
+
+	fail := func() { writeError(w, http.StatusUnauthorized, "Invalid credentials") }
 
 	user, err := s.store.UserByName(r.Context(), strings.TrimSpace(req.Name))
 	if errors.Is(err, store.ErrNotFound) {
@@ -156,6 +190,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		s.loginIPLimiter.Refund(ip)
+		s.loginUserLimit.Refund(nameKey)
 		slog.Error("login lookup", "err", err)
 		writeError(w, http.StatusInternalServerError, "Internal server error")
 		return
@@ -168,6 +204,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail()
 		return
 	}
+	s.loginIPLimiter.Refund(ip)
 	s.loginUserLimit.Reset(nameKey)
 	upgraded := false
 	if user.KDF == nil && req.Upgrade != nil {
@@ -258,19 +295,8 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, u store.
 			writeError(w, http.StatusBadRequest, "Current password is required to change password")
 			return
 		}
-		full, err := s.store.UserByID(r.Context(), u.ID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "Internal server error")
-			return
-		}
-		if s.loginUserLimit.Blocked("pw:" + u.ID) {
-			writeError(w, http.StatusTooManyRequests, "Too many attempts, please try again later.")
-			return
-		}
-		ok, _ := auth.VerifyPassword(r.Context(), *req.CurrentPassword, full.PasswordHash)
+		full, ok := s.confirmPassword(w, r, u.ID, *req.CurrentPassword, "Current password is incorrect")
 		if !ok {
-			s.loginUserLimit.Penalize("pw:" + u.ID)
-			writeError(w, http.StatusUnauthorized, "Current password is incorrect")
 			return
 		}
 		switch {
@@ -353,18 +379,7 @@ func (s *Server) handleDeleteMe(w http.ResponseWriter, r *http.Request, u store.
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if s.loginUserLimit.Blocked("pw:" + u.ID) {
-		writeError(w, http.StatusTooManyRequests, "Too many attempts, please try again later.")
-		return
-	}
-	full, err := s.store.UserByID(r.Context(), u.ID)
-	if err != nil {
-		s.internalError(w, "load user", err)
-		return
-	}
-	if ok, _ := auth.VerifyPassword(r.Context(), req.Password, full.PasswordHash); !ok || len(req.Password) > 256 {
-		s.loginUserLimit.Penalize("pw:" + u.ID)
-		writeError(w, http.StatusUnauthorized, "Password is incorrect")
+	if _, ok := s.confirmPassword(w, r, u.ID, req.Password, "Password is incorrect"); !ok {
 		return
 	}
 	friends, _ := s.store.FriendIDs(r.Context(), u.ID)
