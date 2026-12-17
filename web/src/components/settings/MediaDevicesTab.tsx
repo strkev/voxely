@@ -4,7 +4,7 @@ import { SettingsOptionButton } from '@/components/ui/SettingsOptionButton';
 import { SettingsSlider } from '@/components/ui/SettingsSlider';
 import { SettingsSelect } from '@/components/ui/SettingsSelect';
 import { SettingsToggle } from '@/components/ui/SettingsToggle';
-import { SPATIAL_AUDIO_SUPPORTED } from '@/lib/audio-playback';
+import { OUTPUT_SELECTION_SUPPORTED, SPATIAL_AUDIO_SUPPORTED } from '@/lib/audio-playback';
 import { Headphones, Mic, Volume2, Video, ChevronDown, Loader2 } from '@/lib/icons';
 import { logger } from '@/lib/log';
 
@@ -16,14 +16,6 @@ const NOISE_SUPPRESSION_OPTIONS: { value: NoiseSuppressionMode; label: string; d
     { value: 'native', label: 'Native', desc: 'Browser built-in (zero latency)' },
     { value: 'filter', label: 'Filter', desc: 'Bandpass filter (removes rumble & hiss)' },
 ];
-
-/** Browsers that can route audio to a chosen output (not Safari / iOS). */
-function outputSelectionSupported(): boolean {
-    if (typeof HTMLMediaElement === 'undefined' || !('setSinkId' in HTMLMediaElement.prototype)) return false;
-    const ua = navigator.userAgent;
-    const safariBased = (/Safari/i.test(ua) && !/Chrome/i.test(ua)) || /iPhone|iPad|iPod/i.test(ua);
-    return !safariBased;
-}
 
 /** Real devices only: the browser's 'default' / 'communications' aliases are left out. */
 function realDevices(devices: MediaDeviceInfo[]) {
@@ -280,7 +272,7 @@ export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: D
     const speakers = realDevices(audioOutputDevices);
     const cameras = realDevices(videoDevices);
     // The selection is only worth showing when there is an actual choice to make.
-    const showSpeaker = outputSelectionSupported() && speakers.length > 1;
+    const showSpeaker = OUTPUT_SELECTION_SUPPORTED && speakers.length > 1;
 
     return (
         <div className="animate-in fade-in slide-in-from-bottom-2 duration-300 space-y-10">
