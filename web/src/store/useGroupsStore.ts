@@ -2,7 +2,6 @@ import { create } from '@/lib/store';
 import { api } from '@/lib/api';
 import { rotateAfterMemberChange } from '@/lib/e2ee/group-chat';
 import { useAuthStore } from '@/store/useAuthStore';
-import { hideSplash } from '@/lib/splash';
 
 export type GroupRole = 'owner' | 'admin' | 'member';
 
@@ -91,7 +90,6 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     fetchGroups: async () => {
         const res = await api<{ groups: Group[] }>('/api/groups');
         if (res.ok) set({ groups: res.data.groups ?? [], loaded: true });
-        else hideSplash(); // the dashboard shows without its groups: no reason to wait
     },
 
     setPresence: (roomId, participants) =>
