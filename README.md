@@ -125,7 +125,7 @@ Das Skript installiert und konfiguriert (idempotent, kann erneut ausgeführt wer
 3. Voxely nach `/usr/local/bin/voxely`, Konfiguration in `/etc/voxely/voxely.env`.
 4. Gehärtete systemd-Units `voxely` und `livekit`.
 5. Firewall (ufw): SSH (alle Ports, auf denen `sshd` lauscht – nicht nur 22), 80, 443, 7881/tcp,
-   50000–60000/udp. War ufw vorher aus, nennt das Skript Ports, die ab jetzt gesperrt sind
+   443/udp. War ufw vorher aus, nennt das Skript Ports, die ab jetzt gesperrt sind
    (von Docker veröffentlichte Ports umgehen ufw und bleiben erreichbar).
 6. Nur hinter nginx: nginx-Site `voxely` (Reverse Proxy inkl. WebSockets) und Zertifikat per certbot.
 7. `voxely-admin` und `voxely-update`.

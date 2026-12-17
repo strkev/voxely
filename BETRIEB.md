@@ -314,9 +314,32 @@ sudo certbot renew --dry-run
 sudo ufw status verbose
 ```
 
-Voxely braucht: 80/tcp, 443/tcp, 7881/tcp, 50000–60000/udp (plus SSH).
+Voxely braucht: 80/tcp, 443/tcp, 443/udp, 7881/tcp (plus SSH). Ton und Bild laufen über 443/udp;
+7881/tcp springt nur ein, wenn ein Netz kein UDP durchlässt.
 Kommt bei Anrufen kein Bild/Ton zustande, zuerst prüfen, ob die UDP-Ports offen sind
 (auch in einer Firewall des Hosters).
+
+### Ältere Installationen auf UDP 443 umstellen
+
+Bis v2.6.4 eingerichtete Server nutzen 50000–60000/udp. Das funktioniert weiter, Updates ändern
+daran nichts. Umstellen (laufende Calls brechen ab; nginx darf kein HTTP/3 anbieten):
+
+```bash
+sudo sed -i -e '/^  port_range_end:/d' -e 's/^  port_range_start:.*/  udp_port: 443/' /etc/livekit/livekit.yaml
+```
+
+Danach das Setup aus dem entpackten Release noch einmal ausführen (siehe „Dienste neu einrichten“)
+und LiveKit neu starten:
+
+```bash
+sudo systemctl restart livekit
+```
+
+Klappen Anrufe, die alten Ports schließen:
+
+```bash
+sudo ufw delete allow 50000:60000/udp
+```
 
 ---
 
@@ -343,7 +366,7 @@ sudo -u postgres dropdb voxely && sudo -u postgres dropuser voxely
 sudo userdel voxely; sudo userdel livekit
 ```
 ```bash
-sudo ufw delete allow 7881/tcp; sudo ufw delete allow 50000:60000/udp
+sudo ufw delete allow 7881/tcp; sudo ufw delete allow 443/udp
 ```
 
 Nur hinter nginx zusätzlich (Domain anpassen; die anderen Seiten bleiben):

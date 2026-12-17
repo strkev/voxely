@@ -10,7 +10,7 @@ LiveKit-Server auf demselben Host.
 ```
                  Internet
                     │
-   80/443 (HTTPS)   │            7881/tcp, 50000–60000/udp (verschlüsselte Medien)
+   80/443 (HTTPS)   │            443/udp, 7881/tcp (verschlüsselte Medien)
         ┌───────────┴──────────────┐───────────────────────────┐
         ▼                          │                           ▼
 ┌─────────────────────────────┐    │            ┌──────────────────────────┐
