@@ -13,6 +13,9 @@ Restart=on-failure
 RestartSec=3
 TimeoutStopSec=30
 
+# Media runs on UDP 443: may bind low ports, and holds no other capability.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
