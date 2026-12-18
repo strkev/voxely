@@ -53,6 +53,24 @@ mkdir -p "$OUT$KDF_DIR"
 cp "$KDF_TMP"/* "$OUT$KDF_DIR/"
 rm -rf "$KDF_TMP"
 
+# RNNoise for the AudioWorklet (src/worklets/rnnoise.worklet.ts): the worklet
+# scope cannot run the package's loader, so the WebAssembly module embedded in
+# it (base64, already verified with the package) is written out as a file.
+RN_TMP=$(mktemp -d)
+RN_PKG=vendor/pkgs/@shiguredo/rnnoise-wasm
+grep -o 'AGFzbQ[A-Za-z0-9+/=]*' "$RN_PKG/dist/rnnoise.js" | base64 -d > "$RN_TMP/rnnoise.wasm" 2>/dev/null \
+  || grep -o 'AGFzbQ[A-Za-z0-9+/=]*' "$RN_PKG/dist/rnnoise.js" | base64 -D > "$RN_TMP/rnnoise.wasm"
+[ "$(head -c 4 "$RN_TMP/rnnoise.wasm" | od -An -tx1 | tr -d ' ')" = 0061736d ] || { echo "rnnoise.wasm: no WebAssembly module found" >&2; exit 1; }
+cp "$RN_PKG/LICENSE" "$RN_TMP/LICENSE"
+"$ESBUILD" src/worklets/rnnoise.worklet.ts --bundle --format=esm --target=es2022 --minify \
+  --outfile="$RN_TMP/worklet.js" --log-level=warning --legal-comments=none
+RN_HASH=$(cat "$RN_TMP/rnnoise.wasm" "$RN_TMP/worklet.js" | $SHA | cut -c1-12)
+RN_DIR="/vendor/rnnoise-$RN_HASH"
+rm -rf "$OUT/vendor"/rnnoise-*
+mkdir -p "$OUT$RN_DIR"
+cp "$RN_TMP"/* "$OUT$RN_DIR/"
+rm -rf "$RN_TMP"
+
 # Literal quotes in --define values are intended (esbuild expects JS string literals).
 # shellcheck disable=SC2089
 COMMON="src/main.tsx --bundle --splitting --format=esm --platform=browser --target=es2022
@@ -62,6 +80,7 @@ COMMON="src/main.tsx --bundle --splitting --format=esm --platform=browser --targ
   --alias:react/jsx-runtime=preact/jsx-runtime
   --define:__E2EE_WORKER_URL__=\"$WORKER_PATH\"
   --define:__KDF_WORKER_URL__=\"$KDF_DIR/kdf.worker.js\"
+  --define:__RNNOISE_DIR__=\"$RN_DIR\"
   --log-level=warning --charset=utf8 --legal-comments=linked"
 
 export NODE_PATH="$PWD/vendor/pkgs"

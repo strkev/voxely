@@ -24,6 +24,8 @@ import { useLeaveGuardStore } from '@/store/useLeaveGuardStore';
 import { AutoStartAudio } from '@/components/room/AutoStartAudio';
 import { useUIStore } from '@/store/useUIStore';
 import { RoomModals } from '@/components/room/RoomModals';
+import { DevicesSource } from '@/hooks/useDevices';
+import { useRoomDevices } from '@/hooks/useRoomDevices';
 import { RoomTopbar } from '@/components/room/RoomTopbar';
 import { VideoConferenceView } from '@/components/room/VideoConferenceView';
 import { RoomEffects } from '@/components/room/RoomEffects';
@@ -304,7 +306,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 <AutoStartAudio />
                 <RoomEffects />
                 {/* The grid stays mounted while minimised (per-person volume, sounds). */}
-                <div className={mini ? 'hidden' : 'contents'}>
+                <div data-tile-root className={mini ? 'hidden' : 'contents'}>
                     <VideoConferenceView />
                 </div>
                 <RoomAudioRenderer />
@@ -335,7 +337,9 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 </div>
                 {showDevInfo && <DevInfoOverlay />}
 
-                <RoomModals />
+                <DevicesSource.Provider value={useRoomDevices}>
+                    <RoomModals />
+                </DevicesSource.Provider>
 
                 {/* Collapsible control bar */}
                 {controlBarVisible ? (

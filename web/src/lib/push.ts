@@ -5,14 +5,11 @@
  */
 import { api } from '@/lib/api';
 import { logger } from '@/lib/log';
+import { IS_IOS } from '@/lib/browser';
 
 const log = logger('push');
 
 export type PushState = 'on' | 'off' | 'denied' | 'needs-install' | 'unsupported' | 'unavailable';
-
-function isIOS(): boolean {
-    return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-}
 
 function isStandalone(): boolean {
     return window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
@@ -21,7 +18,7 @@ function isStandalone(): boolean {
 function supported(): 'ok' | 'needs-install' | 'unsupported' {
     if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext) return 'ok';
     // iOS/iPadOS only offers Web Push to apps added to the Home Screen.
-    if (isIOS() && !isStandalone()) return 'needs-install';
+    if (IS_IOS && !isStandalone()) return 'needs-install';
     return 'unsupported';
 }
 

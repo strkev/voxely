@@ -1,13 +1,11 @@
+import { IS_WEBKIT } from '@/lib/browser';
+
 /**
  * Browsers where the speaker can be chosen. Safari knows setSinkId on media
  * elements too, but switching is unreliable there and not offered.
  */
-export const OUTPUT_SELECTION_SUPPORTED = (() => {
-    if (typeof HTMLMediaElement === 'undefined' || !('setSinkId' in HTMLMediaElement.prototype)) return false;
-    const ua = navigator.userAgent;
-    // WebKit: Safari, installed web apps and every browser on iPhone and iPad.
-    return !(/AppleWebKit/.test(ua) && !/Chrome/.test(ua));
-})();
+export const OUTPUT_SELECTION_SUPPORTED = typeof HTMLMediaElement !== 'undefined'
+    && 'setSinkId' in HTMLMediaElement.prototype && !IS_WEBKIT;
 
 /**
  * Remote voices play through Web Audio, except where it would cost the speaker

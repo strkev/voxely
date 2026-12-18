@@ -18,6 +18,7 @@ import { api } from '@/lib/api';
 import { toast } from '@/lib/toast';
 import { useUIStore } from '@/store/useUIStore';
 import { MobileFriendsButton } from '@/components/MobileFriendsButton';
+import { preloadRoom } from '@/components/call/CallHost';
 
 export default function DashboardPage() {
     const [mounted, setMounted] = useState(false);
@@ -26,6 +27,8 @@ export default function DashboardPage() {
     const setMobileFriendsOpen = useUIStore(s => s.setFriendsSidebarOpen);
     // The flag is shared with the room page: start closed here.
     useEffect(() => setMobileFriendsOpen(false), [setMobileFriendsOpen]);
+    // Calls start from here: have the call code ready by then.
+    useEffect(preloadRoom, []);
     const [creating, setCreating] = useState(false);
 
     const { user, isLoading } = useAuthStore();

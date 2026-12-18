@@ -9,8 +9,6 @@ const log = logger('spatial-audio');
 
 /** How far to the side a voice at the edge of the grid goes (1 = one ear only). */
 const MAX_PAN = 0.75;
-/** Tiles move when people join, get pinned or the window changes size. */
-const CHECK_EVERY_MS = 500;
 
 /** LiveKit keeps these private; both are needed to insert nodes without side effects. */
 type TrackInternals = { audioContext?: AudioContext; gainNode?: GainNode; elementVolume?: number };
@@ -79,12 +77,37 @@ export function useSpatialAudio() {
                 }
             }
         };
+        // Tiles move when people join or leave, get pinned, the window or a
+        // sidebar changes size, or the call is minimised: watch exactly that.
+        let frame = 0;
+        const later = () => {
+            if (!frame) frame = requestAnimationFrame(() => { frame = 0; place(); });
+        };
+        const root = document.querySelector('[data-tile-root]');
+        const sizes = new ResizeObserver(later);
+        const observeTiles = () => {
+            sizes.disconnect();
+            if (root) sizes.observe(root);
+            document.querySelectorAll('[data-tile-stage], [data-tile-person]').forEach(el => sizes.observe(el));
+        };
+        const layout = new MutationObserver(() => {
+            observeTiles();
+            later();
+        });
+        if (root) layout.observe(root, { childList: true, subtree: true });
+        observeTiles();
         place();
-        const timer = setInterval(place, CHECK_EVERY_MS);
-        room.on(RoomEvent.TrackSubscribed, place);
+        room.on(RoomEvent.TrackSubscribed, later);
+        // A new AudioContext rebuilds the playback: put the panners back in.
+        room.on(RoomEvent.AudioPlaybackStatusChanged, later);
+        document.addEventListener('fullscreenchange', later);
         return () => {
-            clearInterval(timer);
-            room.off(RoomEvent.TrackSubscribed, place);
+            cancelAnimationFrame(frame);
+            sizes.disconnect();
+            layout.disconnect();
+            room.off(RoomEvent.TrackSubscribed, later);
+            room.off(RoomEvent.AudioPlaybackStatusChanged, later);
+            document.removeEventListener('fullscreenchange', later);
             // Switched off: everyone back to the middle.
             for (const { track } of voices()) {
                 const panner = panners.get(track);

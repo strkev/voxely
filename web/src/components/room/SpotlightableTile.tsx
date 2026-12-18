@@ -4,9 +4,10 @@ import {
     ParticipantTile,
     useIsSpeaking,
     useIsMuted,
+    useRoomContext,
     TrackReferenceOrPlaceholder,
 } from '@/lib/livekit-react';
-import { Track, RemoteAudioTrack, RemoteTrackPublication } from 'livekit-client';
+import { Track, RemoteAudioTrack, RemoteTrackPublication, RoomEvent, ParticipantEvent, TrackEvent } from 'livekit-client';
 import {
     Mic,
     MicOff,
@@ -42,6 +43,7 @@ export function SpotlightableTile({
     onSpotlight,
 }: SpotlightableTileProps) {
 
+    const room = useRoomContext();
     const isSpeaking = useIsSpeaking(trackRef?.participant ?? undefined);
     const isScreenShare = trackRef?.source === Track.Source.ScreenShare;
 
@@ -104,15 +106,41 @@ export function SpotlightableTile({
             });
         };
 
+        // LiveKit rebuilds its volume node when it re-attaches a track or
+        // gets a new AudioContext, and forgets a volume of 0 then ("Mute for
+        // me"). Apply again right after that: the event comes before the
+        // rebuild, hence the timeout.
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const later = () => {
+            clearTimeout(timer);
+            timer = setTimeout(sync, 0);
+        };
+        const tracks = new Set<RemoteAudioTrack>();
+        const watch = () => {
+            for (const pub of participant.audioTrackPublications.values()) {
+                const track = pub.track;
+                if (track instanceof RemoteAudioTrack && !tracks.has(track)) {
+                    tracks.add(track);
+                    track.on(TrackEvent.ElementAttached, later);
+                }
+            }
+        };
+        const onSubscribed = () => {
+            watch();
+            later();
+        };
+        watch();
         sync();
-        const interval = setInterval(sync, 2000);
-        participant.on('trackSubscribed', sync);
+        participant.on(ParticipantEvent.TrackSubscribed, onSubscribed);
+        room.on(RoomEvent.AudioPlaybackStatusChanged, later);
 
         return () => {
-            clearInterval(interval);
-            participant.off('trackSubscribed', sync);
+            clearTimeout(timer);
+            participant.off(ParticipantEvent.TrackSubscribed, onSubscribed);
+            room.off(RoomEvent.AudioPlaybackStatusChanged, later);
+            for (const track of tracks) track.off(TrackEvent.ElementAttached, later);
         };
-    }, [volume, isLocallyMuted, trackRef?.participant, isWatching, isScreenShare]);
+    }, [volume, isLocallyMuted, trackRef?.participant, isWatching, isScreenShare, room]);
 
     // Handle FullScreen changes
     useEffect(() => {
