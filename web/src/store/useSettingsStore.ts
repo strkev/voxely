@@ -1,5 +1,6 @@
 import { create } from '@/lib/store';
 import { persist } from '@/lib/store';
+import { IS_WEBKIT } from '@/lib/browser';
 
 export type VideoQuality = '360p' | '720p' | '1080p' | '1440p' | '4K';
 export type ScreenShareResolution = '720p' | '1080p' | '1440p' | '4K' | 'Source';
@@ -25,18 +26,16 @@ export const QUALITY_OPTIONS: VideoQuality[] = ['360p', '720p', '1080p', '1440p'
 export const SCREEN_RES_OPTIONS: ScreenShareResolution[] = ['720p', '1080p', '1440p', '4K', 'Source'];
 export const SCREEN_FPS_OPTIONS: ScreenShareFps[] = [5, 15, 30, 60];
 
-const isSafari = () => /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent);
-
 /**
  * Capture size for getDisplayMedia (LiveKit `resolution`). 'Source' asks for
  * the native size: without a resolution LiveKit caps at 1080p in Chromium and
- * Firefox, so we pass a very large "ideal" there. Safari gets no resolution at
- * all (it captures uncapped, and any size constraint triggers a WebKit bug
+ * Firefox, so we pass a very large "ideal" there. WebKit (Safari) gets no resolution
+ * at all (it captures uncapped, and any size constraint triggers a WebKit bug
  * with low-resolution captures); its frame rate is applied after capture.
  */
 export function screenShareCaptureResolution(res: ScreenShareResolution, fps: ScreenShareFps) {
     if (res === 'Source') {
-        return isSafari() ? undefined : { width: 7680, height: 4320, frameRate: fps };
+        return IS_WEBKIT ? undefined : { width: 7680, height: 4320, frameRate: fps };
     }
     return { ...SCREEN_SHARE_RESOLUTIONS[res], frameRate: fps };
 }

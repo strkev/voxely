@@ -1,8 +1,4 @@
-import { useState, useEffect } from 'react';
-import {
-    useMaybeRoomContext,
-    useMediaDeviceSelect,
-} from '@/lib/livekit-react';
+import { useState, useEffect, useContext, createContext } from 'react';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { logger } from '@/lib/log';
 
@@ -27,23 +23,12 @@ async function permissionState(name: 'camera' | 'microphone'): Promise<Permissio
 }
 
 /**
- * Encapsulates device enumeration logic.
- * - When inside a LiveKit Room context, delegates to `useMediaDeviceSelect`.
- * - Otherwise, falls back to `navigator.mediaDevices.enumerateDevices()`.
- *
- * Includes an `isMounted` guard so async results never set state after unmount.
+ * Devices from the browser, outside a call. No LiveKit here: this runs on
+ * every page, and the call library is only loaded with the room
+ * (see useRoomDevices, provided by the room through DevicesSource).
  */
-export function useDevices(): DevicesResult {
-    const room = useMaybeRoomContext() || null;
+function useBrowserDevices(): DevicesResult {
     const { audioDeviceId, videoDeviceId, audioOutputDeviceId } = useSettingsStore();
-
-    // LiveKit hooks (always called — rules of hooks)
-    const { devices: lkAudioDevices, activeDeviceId: lkActiveAudioId } =
-        useMediaDeviceSelect({ kind: 'audioinput', room: room || undefined });
-    const { devices: lkVideoDevices, activeDeviceId: lkActiveVideoId } =
-        useMediaDeviceSelect({ kind: 'videoinput', room: room || undefined });
-    const { devices: lkAudioOutputDevices, activeDeviceId: lkActiveAudioOutputId } =
-        useMediaDeviceSelect({ kind: 'audiooutput', room: room || undefined });
 
     // Fallback device lists (used when no room is connected)
     const [fallbackAudioDevices, setFallbackAudioDevices] = useState<MediaDeviceInfo[]>([]);
@@ -51,8 +36,6 @@ export function useDevices(): DevicesResult {
     const [fallbackAudioOutputDevices, setFallbackAudioOutputDevices] = useState<MediaDeviceInfo[]>([]);
 
     useEffect(() => {
-        if (room) return; // LiveKit manages devices when in a room
-
         let isMounted = true;
 
         const updateDevices = async () => {
@@ -105,14 +88,22 @@ export function useDevices(): DevicesResult {
             isMounted = false;
             navigator.mediaDevices.removeEventListener('devicechange', updateDevices);
         };
-    }, [room]);
+    }, []);
 
     return {
-        audioDevices: room ? lkAudioDevices : fallbackAudioDevices,
-        videoDevices: room ? lkVideoDevices : fallbackVideoDevices,
-        audioOutputDevices: room ? lkAudioOutputDevices : fallbackAudioOutputDevices,
-        activeAudioId: room ? lkActiveAudioId : (audioDeviceId || ''),
-        activeVideoId: room ? lkActiveVideoId : (videoDeviceId || ''),
-        activeAudioOutputId: room ? lkActiveAudioOutputId : (audioOutputDeviceId || ''),
+        audioDevices: fallbackAudioDevices,
+        videoDevices: fallbackVideoDevices,
+        audioOutputDevices: fallbackAudioOutputDevices,
+        activeAudioId: audioDeviceId || '',
+        activeVideoId: videoDeviceId || '',
+        activeAudioOutputId: audioOutputDeviceId || '',
     };
+}
+
+/** Where the device lists come from: the browser, or the call inside a room. */
+export const DevicesSource = createContext<() => DevicesResult>(useBrowserDevices);
+
+/** Microphones, cameras and speakers, with the ones in use. */
+export function useDevices(): DevicesResult {
+    return useContext(DevicesSource)();
 }

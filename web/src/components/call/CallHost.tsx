@@ -10,7 +10,18 @@ import type { ComponentChildren } from 'preact';
 import { ParamsProvider, usePathname } from '@/lib/router';
 import { useCallStore } from '@/store/useCallStore';
 
-const RoomPage = lazy(() => import('@/pages/room'));
+const loadRoom = () => import('@/pages/room');
+const RoomPage = lazy(loadRoom);
+
+/**
+ * Loads the call code in the background once the page is idle, so joining a
+ * room or answering a call does not wait for it (the first page stays small).
+ */
+export function preloadRoom() {
+    const run = () => void loadRoom().catch(() => undefined);
+    if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 5000 });
+    else setTimeout(run, 2000);
+}
 
 export const ROOM_RE = /^\/room\/([A-Za-z0-9_-]{22})\/?$/;
 
