@@ -14,7 +14,13 @@ interface VolumeModalProps {
     volume: number;
     onVolumeChange: (volume: number) => void;
     participantName: string;
+    muted: boolean;
+    onToggleMute: () => void;
+    /** "Even out volume" is on: one level for everyone, only muting is per person. */
+    levelled: boolean;
 }
+
+const LEVELLED_NOTE = 'Evened out automatically: this slider sets everyone.';
 
 /** Phones (and narrow windows): a big vertical slider in a dialog. */
 export function VolumeModal({
@@ -23,6 +29,9 @@ export function VolumeModal({
     volume,
     onVolumeChange,
     participantName,
+    muted,
+    onToggleMute,
+    levelled,
 }: VolumeModalProps) {
     const sliderRef = useRef<HTMLDivElement>(null);
     const [isDragging, setIsDragging] = useState(false);
@@ -94,6 +103,7 @@ export function VolumeModal({
 
     if (!isOpen) return null;
 
+
     const fill = (currentVolume / VOLUME_MAX) * 100;
     const normalAt = (VOLUME_DEFAULT / VOLUME_MAX) * 100;
 
@@ -109,8 +119,9 @@ export function VolumeModal({
                     {currentVolume} <span className="text-white/40 font-light">%</span>
                 </h2>
                 <p className="text-white/60 text-sm font-medium uppercase tracking-wider">
-                    {participantName}
+                    {levelled ? 'Everyone' : participantName}
                 </p>
+                {levelled && <p className="text-white/50 text-xs">{LEVELLED_NOTE}</p>}
             </div>
 
             <div
@@ -150,6 +161,18 @@ export function VolumeModal({
             </div>
 
             <div className="flex items-center gap-3">
+                {levelled && (
+                    <button
+                        onClick={onToggleMute}
+                        aria-pressed={muted}
+                        aria-label={muted ? `Unmute ${participantName} for me` : `Mute ${participantName} for me`}
+                        title={muted ? `Unmute ${participantName} for me` : `Mute ${participantName} for me`}
+                        className={`h-14 max-w-[11rem] pl-4 pr-5 rounded-full flex items-center gap-2 text-white text-sm font-semibold transition-all duration-200 active:scale-95 shadow-lg border border-white/10 ${muted ? 'bg-danger' : 'bg-white/10 hover:bg-white/20'}`}
+                    >
+                        {muted ? <VolumeX className="w-5 h-5 shrink-0" /> : <Volume2 className="w-5 h-5 shrink-0" />}
+                        <span className="truncate">{muted ? 'Unmute' : 'Mute'} {participantName}</span>
+                    </button>
+                )}
                 {currentVolume !== VOLUME_DEFAULT && (
                     <button
                         onClick={() => onVolumeChange(VOLUME_DEFAULT)}
@@ -184,7 +207,9 @@ export function VolumePopover({
     onVolumeChange,
     onToggleMute,
     participantName,
+    levelled,
 }: {
+    levelled: boolean;
     onClose: () => void;
     volume: number;
     muted: boolean;
@@ -206,7 +231,8 @@ export function VolumePopover({
         };
     }, [onClose]);
 
-    const silent = muted || volume === 0;
+    // Evened out, the slider is everyone's: only "Mute for me" silences this person.
+    const silent = muted || (!levelled && volume === 0);
     const normalAt = (VOLUME_DEFAULT / VOLUME_MAX) * 100;
 
     return (
@@ -220,7 +246,7 @@ export function VolumePopover({
             <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="text-xs font-semibold text-text-main truncate">{participantName}</span>
                 <span className={`text-xs font-semibold tabular-nums shrink-0 ${volume > VOLUME_DEFAULT ? 'text-primary' : 'text-text-muted'}`}>
-                    {silent ? 'Muted' : `${volume} %`}
+                    {silent ? 'Muted' : levelled ? `Everyone ${volume} %` : `${volume} %`}
                 </span>
             </div>
             <div className="flex items-center gap-2">
@@ -239,7 +265,7 @@ export function VolumePopover({
                         max={VOLUME_MAX}
                         step={5}
                         value={volume}
-                        aria-label={`Volume of ${participantName}`}
+                        aria-label={levelled ? 'Volume of everyone' : `Volume of ${participantName}`}
                         aria-valuetext={`${volume} %`}
                         onInput={e => onVolumeChange(clampVolume(Number(e.currentTarget.value)))}
                         className="w-full accent-[var(--color-primary)] cursor-pointer"
@@ -254,7 +280,7 @@ export function VolumePopover({
                 </div>
                 <button
                     onClick={() => onVolumeChange(VOLUME_DEFAULT)}
-                    disabled={volume === VOLUME_DEFAULT && !muted}
+                    disabled={volume === VOLUME_DEFAULT && (levelled || !muted)}
                     title="Reset to 100 %"
                     aria-label="Reset to 100 %"
                     className="w-8 h-8 shrink-0 rounded-lg flex items-center justify-center text-text-muted transition-colors hover:bg-tint hover:text-text-main disabled:opacity-30 disabled:pointer-events-none"
@@ -262,6 +288,7 @@ export function VolumePopover({
                     <RotateCcw className="w-3.5 h-3.5" />
                 </button>
             </div>
+            {levelled && <p className="mt-5 text-[11px] leading-snug text-text-muted">{LEVELLED_NOTE}</p>}
         </div>
     );
 }

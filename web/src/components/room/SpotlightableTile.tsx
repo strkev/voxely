@@ -22,6 +22,7 @@ import {
 import { VolumeModal, VolumePopover, VOLUME_DEFAULT } from './VolumeModal';
 import { useCompactUI } from '@/hooks/useRoomHooks';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { VOICE_LEVELLING_SUPPORTED } from '@/lib/audio-playback';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUIStore } from '@/store/useUIStore';
 import { useFriendsStore } from '@/store/useFriendsStore';
@@ -62,6 +63,12 @@ export function SpotlightableTile({
     const volumeKey = `${trackRef?.participant?.identity ?? ''}-${trackRef?.source ?? ''}`;
 
     const volume = participantVolumes[volumeKey] ?? VOLUME_DEFAULT;
+    // "Even out volume" sets voices (not shared screen audio) to one level:
+    // then the slider sets everyone at once and only "Mute for me" is per
+    // person; the per-person value waits until levelling is off again.
+    const levelled = useSettingsStore(s => s.voiceLevelling) && VOICE_LEVELLING_SUPPORTED && !isScreenShare;
+    const levelledVolume = useSettingsStore(s => s.levelledVolume);
+    const setLevelledVolume = useSettingsStore(s => s.setLevelledVolume);
     const compactUI = useCompactUI();
 
     const hiddenTracks = useSettingsStore(s => s.hiddenTracks);
@@ -83,11 +90,20 @@ export function SpotlightableTile({
         if (val === 0 && !isLocallyMuted) setIsLocallyMuted(true);
     };
 
+    const toggleMute = () => {
+        if (isLocallyMuted || volume === 0) {
+            setIsLocallyMuted(false);
+            if (volume === 0) setParticipantVolume(volumeKey, VOLUME_DEFAULT);
+        } else {
+            setIsLocallyMuted(true);
+        }
+    };
+
     useEffect(() => {
         const participant = trackRef?.participant;
         if (!participant || participant.isLocal) return;
 
-        const targetVol = (isLocallyMuted || !isWatching) ? 0 : (volume / 100);
+        const targetVol = (isLocallyMuted || !isWatching || volume === 0) ? 0 : (levelled ? levelledVolume : volume) / 100;
         const targetSource = isScreenShare ? Track.Source.ScreenShareAudio : Track.Source.Microphone;
 
         const sync = () => {
@@ -140,7 +156,7 @@ export function SpotlightableTile({
             room.off(RoomEvent.AudioPlaybackStatusChanged, later);
             for (const track of tracks) track.off(TrackEvent.ElementAttached, later);
         };
-    }, [volume, isLocallyMuted, trackRef?.participant, isWatching, isScreenShare, room]);
+    }, [volume, isLocallyMuted, trackRef?.participant, isWatching, isScreenShare, room, levelled, levelledVolume]);
 
     // Handle FullScreen changes
     useEffect(() => {
@@ -323,24 +339,21 @@ export function SpotlightableTile({
                 <VolumeModal
                     isOpen={showVolumeModal}
                     onClose={() => setShowVolumeModal(false)}
-                    volume={volume}
-                    onVolumeChange={handleVolumeChange}
+                    volume={levelled ? levelledVolume : volume}
+                    onVolumeChange={levelled ? setLevelledVolume : handleVolumeChange}
                     participantName={volumeLabel}
+                    muted={isLocallyMuted || (levelled && volume === 0)}
+                    onToggleMute={toggleMute}
+                    levelled={levelled}
                 />
             ) : showVolumeModal && (
                 <VolumePopover
                     onClose={() => setShowVolumeModal(false)}
-                    volume={volume}
-                    muted={isLocallyMuted}
-                    onVolumeChange={handleVolumeChange}
-                    onToggleMute={() => {
-                        if (isLocallyMuted || volume === 0) {
-                            setIsLocallyMuted(false);
-                            if (volume === 0) setParticipantVolume(volumeKey, VOLUME_DEFAULT);
-                        } else {
-                            setIsLocallyMuted(true);
-                        }
-                    }}
+                    volume={levelled ? levelledVolume : volume}
+                    muted={isLocallyMuted || (levelled && volume === 0)}
+                    onVolumeChange={levelled ? setLevelledVolume : handleVolumeChange}
+                    onToggleMute={toggleMute}
+                    levelled={levelled}
                     participantName={volumeLabel}
                 />
             )}

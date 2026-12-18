@@ -4,37 +4,12 @@ import { useRoomContext } from '@/lib/livekit-react';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { SPATIAL_AUDIO_SUPPORTED } from '@/lib/audio-playback';
 import { logger } from '@/lib/log';
+import { existingVoiceChain, voiceChain } from '@/lib/voice-chain';
 
 const log = logger('spatial-audio');
 
 /** How far to the side a voice at the edge of the grid goes (1 = one ear only). */
 const MAX_PAN = 0.75;
-
-/** LiveKit keeps these private; both are needed to insert nodes without side effects. */
-type TrackInternals = { audioContext?: AudioContext; gainNode?: GainNode; elementVolume?: number };
-
-const panners = new WeakMap<RemoteAudioTrack, StereoPannerNode>();
-
-/** Puts a panner into the track's playback, once; it stays for the track's life. */
-function pannerOf(track: RemoteAudioTrack): StereoPannerNode | undefined {
-    const internals = track as unknown as TrackInternals;
-    const ctx = internals.audioContext;
-    const existing = panners.get(track);
-    if (!ctx || existing?.context === ctx) return existing;
-    const panner = ctx.createStereoPanner();
-    // A voice is one point in the room. Mono in also makes the centre exactly
-    // as loud as without a panner, together with the gain behind it.
-    panner.channelCount = 1;
-    panner.channelCountMode = 'explicit';
-    const makeup = ctx.createGain();
-    makeup.gain.value = Math.SQRT2;
-    track.setWebAudioPlugins([panner, makeup]);
-    // LiveKit rebuilds its volume node here and forgets a volume of 0: someone
-    // muted must not be heard for a moment.
-    if (internals.elementVolume === 0 && internals.gainNode) internals.gainNode.gain.value = 0;
-    panners.set(track, panner);
-    return panner;
-}
 
 /** Where each person's tile is, from -1 (left edge) to 1 (right edge). */
 function tilePositions(): Map<string, number> {
@@ -69,7 +44,7 @@ export function useSpatialAudio() {
             const positions = tilePositions();
             for (const { id, track } of voices()) {
                 try {
-                    const panner = pannerOf(track);
+                    const panner = voiceChain(track)?.panner;
                     const x = positions.get(id);
                     if (panner && x !== undefined) move(panner, x * MAX_PAN);
                 } catch (err) {
@@ -98,7 +73,7 @@ export function useSpatialAudio() {
         observeTiles();
         place();
         room.on(RoomEvent.TrackSubscribed, later);
-        // A new AudioContext rebuilds the playback: put the panners back in.
+        // A new AudioContext rebuilds the playback: put the chain back in.
         room.on(RoomEvent.AudioPlaybackStatusChanged, later);
         document.addEventListener('fullscreenchange', later);
         return () => {
@@ -110,7 +85,7 @@ export function useSpatialAudio() {
             document.removeEventListener('fullscreenchange', later);
             // Switched off: everyone back to the middle.
             for (const { track } of voices()) {
-                const panner = panners.get(track);
+                const panner = existingVoiceChain(track)?.panner;
                 if (panner) move(panner, 0);
             }
         };

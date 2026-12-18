@@ -17,3 +17,6 @@ export const WEB_AUDIO_MIX = typeof AudioContext !== 'undefined'
     && ('setSinkId' in AudioContext.prototype || !OUTPUT_SELECTION_SUPPORTED);
 
 export const SPATIAL_AUDIO_SUPPORTED = WEB_AUDIO_MIX && 'createStereoPanner' in AudioContext.prototype;
+
+/** Levelling needs the Web Audio playback (lib/voice-chain.ts). */
+export const VOICE_LEVELLING_SUPPORTED = WEB_AUDIO_MIX;
