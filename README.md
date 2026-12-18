@@ -34,7 +34,9 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
 * **Einladungscodes von Nutzern:** Vom Admin freigeschaltete Nutzer erzeugen einmalig nutzbare,
   ablaufende Codes für Freunde; wer wen eingeladen hat, sieht der Admin mit `voxely-admin`.
 * **Medien:** WebRTC über LiveKit, Rauschunterdrückung, virtuelle Hintergründe (lokal, MediaPipe),
-  Raumklang (Stimmen kommen aus der Richtung der Kachel; Einstellungen → Devices → Speaker).
+  Raumklang (Stimmen kommen aus der Richtung der Kachel) und Lautstärke-Ausgleich (leise und laute
+  Personen gleich laut; der Lautstärkeregler gilt dann für alle, pro Person bleibt „Mute for me“); beides unter
+  Einstellungen → Devices → Speaker → Advanced.
 * **PWA:** installierbar auf Desktop und Mobilgeräten.
 * **Interne Administration:** `voxely-admin` auf dem Server (Benutzer auflisten, exportieren,
   löschen, abmelden, Einladungsrecht und Admin-Recht vergeben).
@@ -202,6 +204,7 @@ Beim ersten Start wird `.env.development` angelegt – dort ggf. `DATABASE_URL` 
 |---|---|
 | `make` | Frontend + Binary für diesen Rechner (`bin/voxely`) |
 | `make test` | Go-Tests; Integrationstest mit `VOXELY_TEST_DATABASE_URL=postgres://…` (löscht diese DB!) |
+| `make test-web` | Frontend-Tests in Node: Verschlüsselung (Konto, Gruppenchat, Anruf-Schlüssel) gegen einen nachgebauten, auch böswilligen Server, Lautstärke-Ausgleich |
 | `make check` | `go vet`, staticcheck, govulncheck, TypeScript-Typprüfung |
 | `make release` | Linux amd64/arm64-Binaries + `SHA256SUMS` in `bin/` |
 
@@ -217,7 +220,7 @@ cd web && find vendor/pkgs public/vendor public/fonts -type f | LC_ALL=C sort | 
 
 ### CI / Releases
 
-* `ci.yml` – bei Push/PR: gepinnte Tools (Prüfsumme), Vendor-Prüfung, Build, Typprüfung,
+* `ci.yml` – bei Push/PR: gepinnte Tools (Prüfsumme), Vendor-Prüfung, Build, Frontend-Tests, Typprüfung,
   vet, staticcheck, govulncheck, Tests gegen PostgreSQL, shellcheck.
 * `release.yml` – bei Tag `v*`: Binaries, `voxely-deploy.tar.gz`, `SHA256SUMS`, Build-Attestierung.
 * `deploy.yml` – manuell, siehe oben.

@@ -4,15 +4,15 @@ import { SettingsOptionButton } from '@/components/ui/SettingsOptionButton';
 import { SettingsSlider } from '@/components/ui/SettingsSlider';
 import { SettingsSelect } from '@/components/ui/SettingsSelect';
 import { SettingsToggle } from '@/components/ui/SettingsToggle';
-import { OUTPUT_SELECTION_SUPPORTED, SPATIAL_AUDIO_SUPPORTED } from '@/lib/audio-playback';
-import { Headphones, Mic, Volume2, Video, ChevronDown, Loader2 } from '@/lib/icons';
+import { OUTPUT_SELECTION_SUPPORTED, SPATIAL_AUDIO_SUPPORTED, VOICE_LEVELLING_SUPPORTED } from '@/lib/audio-playback';
+import { AudioLines, Headphones, Mic, Volume2, Video, ChevronDown, Loader2 } from '@/lib/icons';
 import { logger } from '@/lib/log';
 
 const log = logger('mic-test');
 
 const NOISE_SUPPRESSION_OPTIONS: { value: NoiseSuppressionMode; label: string; desc: string }[] = [
     { value: 'off', label: 'Off', desc: 'No background noise reduction' },
-    { value: 'rnnoise', label: 'RNNoise', desc: 'AI-powered (best quality, slight latency)' },
+    { value: 'rnnoise', label: 'RNNoise', desc: 'AI-powered (best quality, low latency)' },
     { value: 'native', label: 'Native', desc: 'Browser built-in (zero latency)' },
     { value: 'filter', label: 'Filter', desc: 'Bandpass filter (removes rumble & hiss)' },
 ];
@@ -261,11 +261,12 @@ interface DevicesTabProps {
 export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: DevicesTabProps) {
     const {
         noiseSuppressionMode, microphoneGain,
-        audioDeviceId, audioOutputDeviceId, videoDeviceId, spatialAudio,
+        audioDeviceId, audioOutputDeviceId, videoDeviceId, spatialAudio, voiceLevelling,
         setNoiseSuppressionMode, setMicrophoneGain,
-        setAudioDeviceId, setAudioOutputDeviceId, setVideoDeviceId, setSpatialAudio,
+        setAudioDeviceId, setAudioOutputDeviceId, setVideoDeviceId, setSpatialAudio, setVoiceLevelling,
     } = useSettingsStore();
     const [advancedOpen, setAdvancedOpen] = useState(false);
+    const [speakerAdvancedOpen, setSpeakerAdvancedOpen] = useState(false);
     const { level, blocked: micBlocked } = useMicLevel(audioDeviceId, microphoneGain);
 
     const mics = realDevices(audioDevices);
@@ -364,16 +365,41 @@ export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: D
                             options={speakers.map(d => ({ value: d.deviceId, label: d.label || `Speaker ${d.deviceId.slice(0, 5)}…` }))}
                         />
                     )}
-                    <SettingsToggle
-                        label="Spatial audio"
-                        description={SPATIAL_AUDIO_SUPPORTED
-                            ? 'Voices come from where people are on your screen. Best with headphones.'
-                            : 'Not available in this browser.'}
-                        value={spatialAudio && SPATIAL_AUDIO_SUPPORTED}
-                        onChange={() => setSpatialAudio(!spatialAudio)}
-                        icon={Headphones}
-                        disabled={!SPATIAL_AUDIO_SUPPORTED}
-                    />
+                    <div className="rounded-2xl border border-line-subtle bg-surface-2">
+                        <button
+                            type="button"
+                            onClick={() => setSpeakerAdvancedOpen(o => !o)}
+                            aria-expanded={speakerAdvancedOpen}
+                            className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold text-text-main"
+                        >
+                            Advanced
+                            <ChevronDown className={`w-4 h-4 text-text-muted transition-transform duration-200 ${speakerAdvancedOpen ? 'rotate-180' : ''}`} />
+                        </button>
+                        {speakerAdvancedOpen && (
+                            <div className="px-4 pb-4 space-y-3 animate-in fade-in slide-in-from-top-2 duration-200">
+                                <SettingsToggle
+                                    label="Spatial audio"
+                                    description={SPATIAL_AUDIO_SUPPORTED
+                                        ? 'Voices come from where people are on your screen. Best with headphones.'
+                                        : 'Not available in this browser.'}
+                                    value={spatialAudio && SPATIAL_AUDIO_SUPPORTED}
+                                    onChange={() => setSpatialAudio(!spatialAudio)}
+                                    icon={Headphones}
+                                    disabled={!SPATIAL_AUDIO_SUPPORTED}
+                                />
+                                <SettingsToggle
+                                    label="Even out volume"
+                                    description={VOICE_LEVELLING_SUPPORTED
+                                        ? 'Quiet people get louder, loud people quieter. The volume slider then sets everyone at once.'
+                                        : 'Not available in this browser.'}
+                                    value={voiceLevelling && VOICE_LEVELLING_SUPPORTED}
+                                    onChange={() => setVoiceLevelling(!voiceLevelling)}
+                                    icon={AudioLines}
+                                    disabled={!VOICE_LEVELLING_SUPPORTED}
+                                />
+                            </div>
+                        )}
+                    </div>
                 </div>
             </div>
 

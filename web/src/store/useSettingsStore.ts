@@ -65,6 +65,10 @@ interface SettingsState {
     audioOutputDeviceLabel: string | null;
     /** Voices come from where people are on screen (hooks/useSpatialAudio). */
     spatialAudio: boolean;
+    /** Quiet and loud people are evened out (hooks/useVoiceLevelling). */
+    voiceLevelling: boolean;
+    /** Volume of all evened-out voices together, in percent (100 = as levelled). */
+    levelledVolume: number;
     participantVolumes: Record<string, number>;
     hiddenTracks: Record<string, boolean>;
     hydrated: boolean;
@@ -87,6 +91,8 @@ interface SettingsState {
     setVideoDeviceId: (v: string | null, label?: string | null) => void;
     setAudioOutputDeviceId: (v: string | null, label?: string | null) => void;
     setSpatialAudio: (v: boolean) => void;
+    setVoiceLevelling: (v: boolean) => void;
+    setLevelledVolume: (v: number) => void;
     setParticipantVolume: (key: string, volume: number) => void;
     toggleHiddenTrack: (key: string, isHidden: boolean) => void;
 }
@@ -115,6 +121,8 @@ export const useSettingsStore = create<SettingsState>()(
             videoDeviceLabel: null,
             audioOutputDeviceLabel: null,
             spatialAudio: false,
+            voiceLevelling: false,
+            levelledVolume: 100,
             participantVolumes: {},
             hiddenTracks: {},
             hydrated: false,
@@ -137,6 +145,8 @@ export const useSettingsStore = create<SettingsState>()(
             setVideoDeviceId: (v, label = null) => set({ videoDeviceId: v, videoDeviceLabel: v ? label : null }),
             setAudioOutputDeviceId: (v, label = null) => set({ audioOutputDeviceId: v, audioOutputDeviceLabel: v ? label : null }),
             setSpatialAudio: (v) => set({ spatialAudio: v }),
+            setVoiceLevelling: (v) => set({ voiceLevelling: v }),
+            setLevelledVolume: (v) => set({ levelledVolume: Math.max(0, Math.min(200, Math.round(v))) }),
             setParticipantVolume: (key, v) => set((s: SettingsState) => ({
                 participantVolumes: { ...s.participantVolumes, [key]: v }
             })),

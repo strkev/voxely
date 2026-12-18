@@ -3,6 +3,7 @@
 #   make            frontend + binary for this machine (bin/voxely)
 #   make dev        local development (scripts/dev.sh)
 #   make test       Go tests (integration test needs VOXELY_TEST_DATABASE_URL)
+#   make test-web   frontend tests in Node (encryption, audio helpers)
 #   make check      vet + staticcheck + govulncheck + typecheck
 #   make release    linux amd64/arm64 binaries + SHA256SUMS in bin/
 #   make tools      pinned esbuild + tailwindcss into .tools/bin (linux-x64)
@@ -15,7 +16,7 @@ export PATH := $(CURDIR)/.tools/bin:$(PATH)
 
 include deploy/versions.env
 
-.PHONY: all web build dev test check typecheck release tools clean
+.PHONY: all web build dev test test-web check typecheck release tools clean
 
 all: build
 
@@ -30,6 +31,9 @@ dev:
 
 test:
 	go test -race ./...
+
+test-web: web
+	./web/tests/run.sh
 
 typecheck:
 	cd web && tsc --noEmit -p tsconfig.json
