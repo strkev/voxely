@@ -1,6 +1,7 @@
-import { AddTrackRequest, AudioTrackFeature, ClientInfo_Capability, ConnectionQualityUpdate, DataTrackSubscriberHandles, JoinResponse, LeaveRequest, MediaSectionsRequirement, ParticipantInfo, PublishDataTrackResponse, ReconnectReason, ReconnectResponse, RequestResponse, Room, RoomMovedResponse, SessionDescription, SignalResponse, SignalTarget, SimulateScenario, SpeakerInfo, StreamStateUpdate, SubscribedQualityUpdate, SubscriptionPermissionUpdate, SubscriptionResponse, SyncState, TrackPermission, TrackPublishedResponse, TrackUnpublishedResponse, UnpublishDataTrackResponse, UpdateSubscription, UpdateTrackSettings, VideoLayer } from '@livekit/protocol';
+import { AddTrackRequest, AudioTrackFeature, ClientInfo_Capability, type ConnectionQualityUpdate, type DataTrackSubscriberHandles, JoinResponse, LeaveRequest, type MediaSectionsRequirement, type ParticipantInfo, type PublishDataTrackResponse, ReconnectReason, ReconnectResponse, type RequestResponse, type Room, type RoomMovedResponse, SessionDescription, SignalTarget, SimulateScenario, type SpeakerInfo, type StreamStateUpdate, type SubscribedQualityUpdate, type SubscriptionPermissionUpdate, type SubscriptionResponse, SyncState, TrackPermission, type TrackPublishedResponse, type TrackUnpublishedResponse, type UnpublishDataTrackResponse, UpdateSubscription, UpdateTrackSettings, VideoLayer } from '@livekit/protocol';
+import type TypedEmitter from 'typed-emitter';
 import type { DataTrackHandle } from '../room/data-track/handle';
-import { type DataTrackSid } from '../room/data-track/types';
+import type { DataTrackSid } from '../room/data-track/types';
 import type { LoggerOptions } from '../room/types';
 import { AsyncQueue } from '../utils/AsyncQueue';
 import { WebSocketStream } from './WebSocketStream';
@@ -10,11 +11,15 @@ interface ConnectOpts extends SignalOptions {
     /** internal */
     reconnectReason?: number;
     /** internal */
+    lastPongTimestamp?: string;
+    /** internal */
     sid?: string;
 }
 export interface SignalOptions {
     autoSubscribe: boolean;
     adaptiveStream?: boolean;
+    disableIceLite?: boolean;
+    subscriberAllowPause?: boolean;
     clientInfoCapabilities?: ClientInfo_Capability[];
     maxRetries: number;
     e2eeEnabled: boolean;
@@ -28,7 +33,72 @@ export declare enum SignalConnectionState {
     DISCONNECTED = 4
 }
 /** @internal */
-export declare class SignalClient {
+export declare enum SignalClientEvent {
+    Close = "close",
+    Joined = "joined",
+    Answer = "answer",
+    Offer = "offer",
+    Trickle = "trickle",
+    ParticipantUpdate = "participantUpdate",
+    LocalTrackPublished = "localTrackPublished",
+    LocalTrackUnpublished = "localTrackUnpublished",
+    LocalTrackSubscribed = "localTrackSubscribed",
+    SpeakersChanged = "speakersChanged",
+    RemoteMuteChanged = "remoteMuteChanged",
+    RoomUpdate = "roomUpdate",
+    ConnectionQuality = "connectionQuality",
+    StreamStateUpdate = "streamStateUpdate",
+    SubscribedQualityUpdate = "subscribedQualityUpdate",
+    SubscriptionPermissionUpdate = "subscriptionPermissionUpdate",
+    SubscriptionError = "subscriptionError",
+    TokenRefresh = "tokenRefresh",
+    Leave = "leave",
+    RequestResponse = "requestResponse",
+    RoomMoved = "roomMoved",
+    MediaSectionsRequirement = "mediaSectionsRequirement",
+    PublishDataTrackResponse = "publishDataTrackResponse",
+    UnpublishDataTrackResponse = "unpublishDataTrackResponse",
+    DataTrackSubscriberHandles = "dataTrackSubscriberHandles"
+}
+/** @internal */
+export type SignalClientCallbacks = {
+    /** The transport was lost without the client asking for it. */
+    close: (reason: string) => void;
+    /** The join response arrived, before `join()` resolves. */
+    joined: (joinResponse: JoinResponse) => void;
+    answer: (sd: RTCSessionDescriptionInit, offerId: number, midToTrackId: {
+        [key: string]: string;
+    }) => void;
+    offer: (sd: RTCSessionDescriptionInit, offerId: number, midToTrackId: {
+        [key: string]: string;
+    }) => void;
+    /** The server sent an ICE candidate. */
+    trickle: (candidate: RTCIceCandidateInit, target: SignalTarget) => void;
+    participantUpdate: (updates: ParticipantInfo[]) => void;
+    localTrackPublished: (res: TrackPublishedResponse) => void;
+    localTrackUnpublished: (res: TrackUnpublishedResponse) => void;
+    localTrackSubscribed: (trackSid: string) => void;
+    speakersChanged: (speakers: SpeakerInfo[]) => void;
+    remoteMuteChanged: (trackSid: string, muted: boolean) => void;
+    roomUpdate: (room: Room) => void;
+    connectionQuality: (update: ConnectionQualityUpdate) => void;
+    streamStateUpdate: (update: StreamStateUpdate) => void;
+    subscribedQualityUpdate: (update: SubscribedQualityUpdate) => void;
+    subscriptionPermissionUpdate: (update: SubscriptionPermissionUpdate) => void;
+    subscriptionError: (res: SubscriptionResponse) => void;
+    /** A `refreshToken` message, or the new token carried by a `roomMoved` message. */
+    tokenRefresh: (token: string) => void;
+    leave: (leave: LeaveRequest) => void;
+    requestResponse: (response: RequestResponse) => void;
+    roomMoved: (res: RoomMovedResponse) => void;
+    mediaSectionsRequirement: (requirement: MediaSectionsRequirement) => void;
+    publishDataTrackResponse: (res: PublishDataTrackResponse) => void;
+    unpublishDataTrackResponse: (res: UnpublishDataTrackResponse) => void;
+    dataTrackSubscriberHandles: (handles: DataTrackSubscriberHandles) => void;
+};
+declare const SignalClient_base: new () => TypedEmitter<SignalClientCallbacks>;
+/** @internal */
+export declare class SignalClient extends SignalClient_base {
     requestQueue: AsyncQueue;
     queuedRequests: Array<() => Promise<void>>;
     useJSON: boolean;
@@ -36,49 +106,38 @@ export declare class SignalClient {
     rtt: number;
     /** simulate signaling latency by delaying messages */
     signalLatency?: number;
-    onClose?: (reason: string) => void;
-    onAnswer?: (sd: RTCSessionDescriptionInit, offerId: number, midToTrackId: {
-        [key: string]: string;
-    }) => void;
-    onOffer?: (sd: RTCSessionDescriptionInit, offerId: number, midToTrackId: {
-        [key: string]: string;
-    }) => void;
-    onTrickle?: (sd: RTCIceCandidateInit, target: SignalTarget) => void;
-    onParticipantUpdate?: (updates: ParticipantInfo[]) => void;
-    onLocalTrackPublished?: (res: TrackPublishedResponse) => void;
-    onNegotiateRequested?: () => void;
-    onSpeakersChanged?: (res: SpeakerInfo[]) => void;
-    onRemoteMuteChanged?: (trackSid: string, muted: boolean) => void;
-    onRoomUpdate?: (room: Room) => void;
-    onConnectionQuality?: (update: ConnectionQualityUpdate) => void;
-    onStreamStateUpdate?: (update: StreamStateUpdate) => void;
-    onSubscribedQualityUpdate?: (update: SubscribedQualityUpdate) => void;
-    onSubscriptionPermissionUpdate?: (update: SubscriptionPermissionUpdate) => void;
-    onSubscriptionError?: (update: SubscriptionResponse) => void;
-    onLocalTrackUnpublished?: (res: TrackUnpublishedResponse) => void;
-    onTokenRefresh?: (token: string) => void;
-    onLeave?: (leave: LeaveRequest) => void;
-    onRequestResponse?: (response: RequestResponse) => void;
-    onLocalTrackSubscribed?: (trackSid: string) => void;
-    onRoomMoved?: (res: RoomMovedResponse) => void;
-    onMediaSectionsRequirement?: (requirement: MediaSectionsRequirement) => void;
-    onPublishDataTrackResponse?: (event: PublishDataTrackResponse) => void;
-    onUnPublishDataTrackResponse?: (event: UnpublishDataTrackResponse) => void;
-    onDataTrackSubscriberHandles?: (event: DataTrackSubscriberHandles) => void;
-    onJoined?: (event: JoinResponse) => void;
     connectOptions?: ConnectOpts;
     ws?: WebSocketStream;
     get currentState(): SignalConnectionState;
     get isDisconnected(): boolean;
+    /** Runtime lifecycle state, finer grained than the public {@link currentState} projection. */
+    private get lifecycleState();
+    /** Id of the current connection attempt and of the transport it owns. */
+    private get attemptId();
+    /**
+     * Applies a lifecycle input and reports whether it moved the machine
+     */
+    private sendLifecycleInput;
+    /**
+     * Waits out a close that is already in flight. Establishing a session while one is tearing down
+     * would race it for the transport — the teardown can close the socket the new attempt just
+     * opened.
+     */
+    private settleInFlightClose;
     private get isEstablishingConnection();
     private getNextRequestId;
     private options?;
     private pingTimeout;
     private pingTimeoutDuration;
+    /**
+     * server `timestamp` of the last pong processed, the server replays missed updates from it on a resume.
+     * A string because protobuf-es decodes int64 as a string where `BigInt` is not supported.
+     */
+    private lastPongTimestamp;
     private pingIntervalDuration;
     private pingInterval;
     private closingLock;
-    private state;
+    private machine;
     private connectionLock;
     private log;
     private loggerContextCb?;
@@ -87,13 +146,17 @@ export declare class SignalClient {
     private useV0SignalPath;
     constructor(useJSON?: boolean, loggerOptions?: LoggerOptions);
     private get logContext();
-    join(url: string, token: string, opts: SignalOptions, abortSignal?: AbortSignal, useV0Path?: boolean, publisherOffer?: SessionDescription): Promise<JoinResponse>;
+    join(url: string, token: string, opts: SignalOptions, abortSignal?: AbortSignal, useV0Path?: boolean, publisherOffer?: SessionDescription, addTrackRequests?: AddTrackRequest[]): Promise<JoinResponse>;
     reconnect(url: string, token: string, sid?: string, reason?: ReconnectReason): Promise<ReconnectResponse | undefined>;
     private connect;
-    startReadingLoop(signalReader: ReadableStreamDefaultReader<string | ArrayBuffer>, firstMessage?: SignalResponse): Promise<void>;
-    /** @internal */
-    resetCallbacks: () => void;
+    startReadingLoop(signalReader: ReadableStreamDefaultReader<string | ArrayBuffer>): Promise<void>;
     close(updateState?: boolean, reason?: string): Promise<void>;
+    /**
+     * Releases the transport and everything tied to it, without touching the lifecycle state. Used
+     * both by {@link close} and by paths that replace the transport under a live lifecycle (a new
+     * attempt, or an unexpected close that leaves the client in `offline`).
+     */
+    private teardownTransport;
     sendOffer(offer: RTCSessionDescriptionInit, offerId: number): void;
     sendAnswer(answer: RTCSessionDescriptionInit, offerId: number): Promise<void>;
     sendIceCandidate(candidate: RTCIceCandidateInit, target: SignalTarget): Promise<void>;
@@ -115,8 +178,13 @@ export declare class SignalClient {
     private sendRequest;
     private handleSignalResponse;
     setReconnected(): void;
+    /**
+     * Handles a transport we lost without asking to. The client goes to `offline` rather than
+     * `closed`: whether this session gets resumed, restarted or given up on is the engine's call.
+     */
     private handleOnClose;
     private handleWSError;
+    private recordPong;
     /**
      * Resets the ping timeout and starts a new timeout.
      * Call this after receiving a pong message

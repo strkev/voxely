@@ -34,6 +34,11 @@ export default class RpcClientManager extends RpcClientManager_base {
     handleIncomingRpcAck(requestId: string): void;
     /** @internal */
     handleParticipantDisconnected(participantIdentity: string): void;
+    /**
+     * No ack or response can arrive once the local participant has left the room.
+     * @internal
+     */
+    handleRoomDisconnected(): void;
 }
 export {};
 //# sourceMappingURL=RpcClientManager.d.ts.map

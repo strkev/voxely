@@ -5,7 +5,8 @@ import type { NonSharedUint8Array } from '../../type-polyfills/non-shared-typed-
 import { type CryptorCallbacks } from '../events';
 import type { KeyProviderOptions } from '../types';
 import type { ParticipantKeyHandler } from './ParticipantKeyHandler';
-export declare const encryptionEnabledMap: Map<string, boolean>;
+/** Sets whether local media is encrypted. */
+export declare function setLocalEncryptionEnabled(enabled: boolean | undefined): void;
 export interface FrameCryptorConstructor {
     new (opts?: unknown): BaseFrameCryptor;
 }
@@ -29,6 +30,7 @@ export declare class FrameCryptor extends BaseFrameCryptor {
     private sendCounts;
     private participantIdentity;
     private trackId;
+    private encrypted;
     private keys;
     private videoCodec?;
     private rtpMap;
@@ -40,6 +42,17 @@ export declare class FrameCryptor extends BaseFrameCryptor {
     private detectedCodec?;
     private currentTransform?;
     /**
+     * The encoded streams this cryptor was last set up with, retained beyond the
+     * lifetime of {@link currentTransform}.
+     *
+     * The main thread transfers a receiver's encoded streams to the worker once and
+     * cannot transfer them again (a transferred stream is locked), and
+     * `createEncodedStreams()` may only be called once per receiver. So when a
+     * transceiver is reused, or when a pipe dies underneath us, re-establishing the
+     * transform is only possible from here. See {@link ensureTransform}.
+     */
+    private retainedStreams?;
+    /**
      * Whether the subscribed track advertises packet trailer features.
      * When false, we skip the per-frame trailer extraction path entirely
      * on decode to avoid unnecessary work on tracks that don't use it.
@@ -47,14 +60,10 @@ export declare class FrameCryptor extends BaseFrameCryptor {
     private hasFrameMetadata;
     private frameMetadataOpts?;
     private frameMetadataFrameId;
-    /**
-     * Throttling mechanism for decryption errors to prevent memory leaks
-     */
-    private lastErrorTimestamp;
-    private errorCounts;
-    private readonly ERROR_THROTTLE_MS;
-    private readonly MAX_ERRORS_PER_MINUTE;
-    private readonly ERROR_WINDOW_MS;
+    private errorLimiter;
+    private undecryptedTrackTimeout?;
+    /** grace period for a teardown or a resubscribe to land before we report a stalled track */
+    private readonly UNDECRYPTED_TRACK_GRACE_MS;
     /**
      * Tracks (participant, trackId, payloadType) tuples for which we've already logged a NALU
      * fallback, so a persistent bad state doesn't flood the console (Firefox doesn't filter debug).
@@ -63,6 +72,7 @@ export declare class FrameCryptor extends BaseFrameCryptor {
     constructor(opts: {
         keys: ParticipantKeyHandler;
         participantIdentity: string;
+        trackId?: string;
         keyProviderOptions: KeyProviderOptions;
         sifTrailer?: NonSharedUint8Array;
     });
@@ -75,9 +85,40 @@ export declare class FrameCryptor extends BaseFrameCryptor {
      */
     setParticipant(id: string, keys: ParticipantKeyHandler): void;
     unsetParticipant(): void;
+    /**
+     * Sets whether the received track is encrypted, from the track's own publication.
+     */
+    setEncrypted(encrypted: boolean | undefined): void;
     isEnabled(): boolean | undefined;
     getParticipantIdentity(): string | undefined;
     getTrackId(): string | undefined;
+    /**
+     * Re-point this cryptor at a new trackId, keeping its (already transferred)
+     * encoded streams. Used when a transceiver is reused for a new track.
+     */
+    setTrackId(trackId: string): void;
+    hasActiveTransform(): boolean;
+    /**
+     * A track that is subscribed and known to be encrypted, but has no transform to
+     * decrypt it, will never produce a decodable frame again. That state used to be
+     * completely silent (a black tile and endless PLIs), so report it.
+     *
+     * Deferred, because on teardown the encoded streams routinely close before the
+     * 'removeTransform' message arrives -- checking immediately would cry wolf on
+     * every unsubscribe.
+     *
+     * Only meaningful while decoding: a sender's pipe closing on unpublish is
+     * routine and has no 'removeTransform' equivalent to quiet it down.
+     */
+    private scheduleUndecryptedTrackWatchdog;
+    /**
+     * Re-establish the transform if it is gone while we still own the encoded
+     * streams, e.g. after a pipe died on its own (the swallowed
+     * 'Destination stream closed') or when a reused transceiver never got a new
+     * pipeline. Without this the frames pile up in a readable nobody reads and the
+     * decoder starves, which shows up as a permanently black tile.
+     */
+    ensureTransform(): boolean;
     /**
      * Update the video codec used by the mediaStreamTrack
      * @param codec
@@ -95,18 +136,8 @@ export declare class FrameCryptor extends BaseFrameCryptor {
      */
     setHasFrameMetadata(hasFrameMetadata: boolean): void;
     setFrameMetadataOpts(frameMetadata?: FrameMetadataPublishOptions): void;
-    setupTransform(operation: 'encode' | 'decode', readable: ReadableStream<RTCEncodedVideoFrame | RTCEncodedAudioFrame>, writable: WritableStream<RTCEncodedVideoFrame | RTCEncodedAudioFrame>, trackId: string, isReuse: boolean, codec?: VideoCodec, frameMetadata?: FrameMetadataPublishOptions): void;
+    setupTransform(operation: 'encode' | 'decode', readable: ReadableStream<RTCEncodedVideoFrame | RTCEncodedAudioFrame>, writable: WritableStream<RTCEncodedVideoFrame | RTCEncodedAudioFrame>, trackId: string, codec?: VideoCodec, frameMetadata?: FrameMetadataPublishOptions): boolean;
     setSifTrailer(trailer: NonSharedUint8Array): void;
-    /**
-     * Checks if we should emit an error based on throttling rules to prevent memory leaks
-     * @param errorKey - unique key identifying the error context
-     * @returns true if the error should be emitted, false otherwise
-     */
-    private shouldEmitError;
-    /**
-     * Emits a throttled error to prevent memory leaks from repeated decryption failures
-     * @param error - the CryptorError to emit
-     */
     private emitThrottledError;
     /**
      * Function that will be injected in a stream and will encrypt the given encoded frames.

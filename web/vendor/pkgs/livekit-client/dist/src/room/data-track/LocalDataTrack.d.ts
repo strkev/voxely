@@ -44,7 +44,7 @@ export default class LocalDataTrack implements ILocalTrack, IDataTrack {
      * - The track has been unpublished by the local participant or SFU
      * - The room is no longer connected
      */
-    tryPush(frame: DataTrackFrame): Promise<import("@livekit/throws-transformer/throws").Throws<void, DataTrackPushFrameError<import("./outgoing/errors").DataTrackPushFrameErrorReason.TrackUnpublished> | DataTrackPushFrameError<import("./outgoing/errors").DataTrackPushFrameErrorReason.Dropped>>>;
+    tryPush(frame: DataTrackFrame): Promise<import("../../utils/throws").Throws<void, DataTrackPushFrameError<import("./outgoing/errors").DataTrackPushFrameErrorReason.TrackUnpublished> | DataTrackPushFrameError<import("./outgoing/errors").DataTrackPushFrameErrorReason.Dropped>>>;
     /**
      * When called, waits for all in flight packets to be sent before resolving.
      *

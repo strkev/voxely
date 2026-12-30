@@ -13,13 +13,19 @@ declare abstract class BaseStreamReader<T extends BaseStreamInfo> {
     /** @internal */
     protected validateBytesReceived(doneReceiving?: boolean): void;
     constructor(info: T, stream: ReadableStream<DataStream_Chunk>, totalByteSize?: number);
-    protected abstract handleChunkReceived(chunk: DataStream_Chunk): void;
+    /**
+     * Counts a chunk's bytes against `totalByteSize` and reports progress. Chunk ordering and
+     * de-duplication happen upstream in the manager's `ensureOrderedChunks`, so every chunk reaching
+     * here is new and in order.
+     */
+    protected handleChunkReceived(chunk: DataStream_Chunk): void;
+    /**
+     * @param progress - progress of the stream between 0 and 1. Undefined for streams of unknown size
+     */
     onProgress?: (progress: number | undefined) => void;
     abstract readAll(opts?: BaseStreamReaderReadAllOpts): Promise<string | Array<Uint8Array>>;
 }
 export declare class ByteStreamReader extends BaseStreamReader<ByteStreamInfo> {
-    protected handleChunkReceived(chunk: DataStream_Chunk): void;
-    onProgress?: (progress: number | undefined) => void;
     signal?: AbortSignal;
     [Symbol.asyncIterator](): {
         next: () => Promise<IteratorResult<Uint8Array>>;
@@ -36,25 +42,19 @@ export declare class ByteStreamReader extends BaseStreamReader<ByteStreamInfo> {
     readAll(opts?: BaseStreamReaderReadAllOpts): Promise<Array<Uint8Array>>;
 }
 /**
- * A class to read chunks from a ReadableStream and provide them in a structured format.
+ * A class to read chunks from a ReadableStream and decode them as UTF-8 text.
+ *
+ * NOTE: chunk-level `version` (resending a chunk at an already-received `chunkIndex` to supersede
+ * it) is not supported. The reader used to rebuild the whole string from a per-index chunk map and
+ * yield it as `TextStreamChunk.collected`, which made superseding work; 5d4a6346 (#1410, text auto
+ * chunking) changed the iterator to yield each chunk's text as it arrives, and a streaming reader
+ * cannot retract text it has already handed to the consumer. No sender emits a versioned chunk.
  */
 export declare class TextStreamReader extends BaseStreamReader<TextStreamInfo> {
-    private receivedChunks;
     signal?: AbortSignal;
     /**
-     * A TextStreamReader instance can be used as an AsyncIterator that returns the entire string
-     * that has been received up to the current point in time.
-     */
-    constructor(info: TextStreamInfo, stream: ReadableStream<DataStream_Chunk>, totalChunkCount?: number);
-    protected handleChunkReceived(chunk: DataStream_Chunk): void;
-    /**
-     * @param progress - progress of the stream between 0 and 1. Undefined for streams of unknown size
-     */
-    onProgress?: (progress: number | undefined) => void;
-    /**
      * Async iterator implementation to allow usage of `for await...of` syntax.
-     * Yields structured chunks from the stream.
-     *
+     * Yields each chunk's decoded text as it arrives - a delta, not the string accumulated so far.
      */
     [Symbol.asyncIterator](): {
         next: () => Promise<IteratorResult<string>>;

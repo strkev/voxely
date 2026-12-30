@@ -1,10 +1,10 @@
-import { ChatMessage as ChatMessageModel, ClientInfo, ClientInfo_Capability, DisconnectReason, Transcription as TranscriptionModel } from '@livekit/protocol';
-import { type Throws } from '@livekit/throws-transformer/throws';
+import { ChatMessage as ChatMessageModel, ClientInfo, ClientInfo_Capability, ClientInfo_SDK, DisconnectReason, Transcription as TranscriptionModel } from '@livekit/protocol';
 import type { NonSharedUint8Array } from '../type-polyfills/non-shared-typed-arrays';
 import TypedPromise from '../utils/TypedPromise';
-import type { BrowserDetails } from '../utils/browserParser';
+import { type BrowserDetails } from '../utils/browserParser';
+import { type Throws } from '../utils/throws';
 import { type ConnectionError } from './errors';
-import type LocalParticipant from './participant/LocalParticipant';
+import type { LocalParticipant } from './participant/LocalParticipant';
 import type Participant from './participant/Participant';
 import type RemoteParticipant from './participant/RemoteParticipant';
 import type LocalAudioTrack from './track/LocalAudioTrack';
@@ -46,6 +46,45 @@ export declare function isSVCCodec(codec?: string): boolean;
  * @internal
  */
 export declare function negotiateDependencyDescriptor(transceiver: RTCRtpTransceiver): boolean;
+/**
+ * VP9 and AV1 are published as SVC (a single RTP stream carrying every spatial layer)
+ * by default. They can instead be published as real, rid based simulcast — one
+ * independent stream per rid, each carrying a single spatial layer — when the caller
+ * opts in with `simulcast: true` and a single spatial layer scalability mode (`L1Tx`).
+ *
+ * The SFU has to be told about this: without an explicit
+ * `SimulcastCodec.videoLayerMode` it assumes `MULTIPLE_SPATIAL_LAYERS_PER_STREAM` for
+ * any SVC capable codec.
+ */
+export declare function isSVCSimulcast(codec?: string, options?: {
+    simulcast?: boolean;
+    scalabilityMode?: string;
+}): boolean;
+/**
+ * Whether the browser reads multiple encodings on an SVC capable codec as *legacy SVC*
+ * rather than as real simulcast.
+ *
+ * Before Chrome M113, supplying more than one encoding for VP9/AV1 selected SVC mode;
+ * only from M113 does libwebrtc treat such encodings as simulcast, and only when each
+ * one carries its own scalabilityMode. Safari (and anything WebKit based, i. e. every
+ * browser on iOS) still uses the old interpretation, as does React Native's libwebrtc.
+ * Announced at https://groups.google.com/g/discuss-webrtc/c/-QQ3pxrl-fw
+ *
+ * Where this is true the rids would not exist on the wire, so VP9/AV1 must be published
+ * as SVC no matter what the caller asked for.
+ */
+export declare function usesLegacySVCEncodings(): boolean;
+/**
+ * Whether the connected server honours `SimulcastCodec.videoLayerMode`, i. e. whether
+ * VP9/AV1 can be published as rid based simulcast. An unknown version is treated as
+ * unsupported so the publish falls back to SVC.
+ */
+export declare function isSVCSimulcastSupportedByServer(serverVersion?: string): boolean;
+/**
+ * Whether the connected server handles stopped publisher transceivers. An unknown protocol is
+ * treated as unsupported, so the transceivers stay inactive as before.
+ */
+export declare function isStopTransceiverSupportedByServer(serverProtocol?: number): boolean;
 export declare function supportsSetSinkId(elm?: HTMLMediaElement): boolean;
 /**
  * Checks whether or not setting an audio output via {@link Room#setActiveDevice}
@@ -53,20 +92,53 @@ export declare function supportsSetSinkId(elm?: HTMLMediaElement): boolean;
  */
 export declare function supportsAudioOutputSelection(): boolean;
 export declare function isBrowserSupported(): boolean;
-export declare function isFireFox(): boolean;
-export declare function isChromiumBased(): boolean;
+/** Firefox on Gecko. Firefox on iOS runs WebKit, see {@link isSafariBased}. */
+export declare function isFireFox(browser?: BrowserDetails | undefined): boolean;
+/** Chrome on Chromium. Chrome on iOS runs WebKit, see {@link isSafariBased}. */
+export declare function isChromiumBased(browser?: BrowserDetails | undefined): boolean;
 export declare function isScriptTransformSupportedForWorker(): boolean;
-export declare function isSafari(): boolean;
-export declare function isSafariBased(): boolean;
+export declare function isSafariBased(browser?: BrowserDetails | undefined): boolean;
+/**
+ * iPadOS has sent the desktop Macintosh user agent by default since iPadOS 13, so `getBrowser()`
+ * reports `os: 'macOS'` there and every `os === 'iOS'` check misses it. macOS Safari implements no
+ * touch events at all (`TouchEvent` undefined, `maxTouchPoints` 0) regardless of any touchscreen
+ * attached, so touch capability separates the two. Measured on an iPad 6 / iPadOS 17
+ * (`maxTouchPoints` 5) against macOS Safari 26.4 (`maxTouchPoints` 0).
+ *
+ * Deliberately a separate helper rather than a fix in `browserParser`: iPadOS spoofs the Mac
+ * version too, so reporting `os: 'iOS'` there would leave `osVersion` at `10.15.7` and silently
+ * break {@link isSafari17Based} and {@link isSafariSvcApi}, which compare it.
+ */
+export declare function isIPadOS(): boolean;
+/**
+ * iPhone, iPad and iOS-hosted browsers — everything running the Apple camera capture pipeline,
+ * including iPads that present themselves as a Mac.
+ */
+export declare function isAppleMobile(): boolean;
 export declare function isSafari17Based(): boolean;
-export declare function isSafariSvcApi(browser?: BrowserDetails): boolean;
+/**
+ * WebKit before 12 ends the track on `replaceTrack(null)`, see
+ * https://bugs.webkit.org/show_bug.cgi?id=184911. WebKit 12 also first exposed the
+ * `RTCPeerConnectionIceEvent` constructor, so its presence proves the fix, also in web views that
+ * send no version. Other engines are not affected, and React Native may lack the global.
+ */
+export declare function supportsPauseUpstream(): boolean;
+/**
+ * WebKit 18.4 changed the legacy SVC API and requires `scaleResolutionDownBy` on each encoding.
+ */
+export declare function isSafariSvcApi(): boolean;
 export declare function isMobile(): boolean;
-export declare function isE2EESimulcastSupported(): boolean | undefined;
+/**
+ * WebKit before 17.2 cannot encrypt simulcast layers, see
+ * https://bugs.webkit.org/show_bug.cgi?id=257803.
+ */
+export declare function isE2EESimulcastSupported(): boolean;
 export declare function isWeb(): boolean;
 export declare function isReactNative(): boolean;
 export declare function isCloud(serverUrl: URL): boolean;
 export declare function extractProjectFromUrl(serverUrl: URL): string | null;
 export declare function getReactNativeOs(): string | undefined;
+export declare function getReactNativeOsVersion(): string | undefined;
 export declare function getDevicePixelRatio(): number;
 /**
  * @param v1 - The first version string to compare.
@@ -76,6 +148,11 @@ export declare function getDevicePixelRatio(): number;
  *   - -1 if v1 is less than v2
  *   - 0 if v1 and v2 are equal
  */
+/**
+ * A random version 4 UUID. `crypto.randomUUID` is missing in Safari before 15.4, so this falls
+ * back to `crypto.getRandomValues`.
+ */
+export declare function randomUUID(): string;
 export declare function compareVersions(v1: string, v2: string): number;
 export declare const getResizeObserver: () => ResizeObserver;
 export declare const getIntersectionObserver: () => IntersectionObserver;
@@ -83,11 +160,37 @@ export interface ObservableMediaElement extends HTMLMediaElement {
     handleResize: (entry: ResizeObserverEntry) => void;
     handleVisibilityChanged: (entry: IntersectionObserverEntry) => void;
 }
+/** @hidden */
+export type WrapperSdkInfo = {
+    /** The `ClientInfo.SDK` enum name of the wrapping SDK, e.g. `'UNITY_WEB'` */
+    sdk: keyof typeof ClientInfo_SDK;
+    /** The wrapping SDK's own version */
+    version: string;
+};
+/**
+ * For LiveKit SDKs built on top of livekit-client (e.g. Unity WebGL).
+ * Reports the wrapper as the client SDK to the server, and moves livekit-client's
+ * own version to `ClientInfo.other_sdks`. Pass `undefined` to reset.
+ * Meant for wrapper SDKs, not for apps.
+ * @hidden
+ */
+export declare function setWrapperSdkInfo(info: WrapperSdkInfo | undefined): void;
 export declare function getClientInfo(capabilities?: ClientInfo_Capability[]): ClientInfo;
 export declare function getEmptyVideoStreamTrack(): MediaStreamTrack;
 export declare function createDummyVideoStreamTrack(width?: number, height?: number, enabled?: boolean, paintContent?: boolean): MediaStreamTrack;
+/**
+ * Returns a silent audio track, cloned off a shared `AudioContext` created on first use. Hand the
+ * clone back to `releaseEmptyAudioStreamTrack` rather than stopping it, so the context can close.
+ * A clone that is only stopped stays counted as outstanding, which holds the shared context open
+ * for the lifetime of the page.
+ */
 export declare function getEmptyAudioStreamTrack(): MediaStreamTrack;
-export declare function getStereoAudioStreamTrack(): MediaStreamTrack;
+/**
+ * Stops a track obtained from `getEmptyAudioStreamTrack` and closes the shared `AudioContext`
+ * backing it once every track it handed out has been released. Does nothing for a track this
+ * module never handed out, or one that has been released already.
+ */
+export declare function releaseEmptyAudioStreamTrack(track: MediaStreamTrack): Promise<void>;
 /** An object that represents a serialized version of a `new Promise((resolve, reject) => {})`
  * constructor. Wait for a promise resolution with `await future.promise` and explicitly resolve or
  * reject the inner promise with `future.resolve(...)` or `future.reject(...)`.
@@ -139,6 +242,22 @@ export declare function isAudioCodec(maybeCodec: string): maybeCodec is AudioCod
 export declare function isVideoCodec(maybeCodec: string): maybeCodec is VideoCodec;
 export declare function unwrapConstraint(constraint: ConstrainDOMString): string;
 export declare function unwrapConstraint(constraint: ConstrainULong): number;
+/**
+ * The getUserMedia rejections that no softer constraint can recover from, because the user or the
+ * document refused capture outright. Retrying one of these would put a second prompt in front of
+ * someone who already said no. The last two names are legacy spellings still reported by older
+ * engines. Matched by `name` rather than with `instanceof`, because these are not reliably distinct
+ * constructors across environments. happy-dom, which the tests run under, aliases them to `Event`.
+ */
+export declare function isPermissionDeniedError(e: unknown): boolean;
+/** Records that `e` is the rejection getUserMedia itself produced. */
+export declare function markDeviceAcquisitionFailure(e: unknown): void;
+/**
+ * Whether a track restart failed at getUserMedia rather than in the work that adopts the new track.
+ * Recorded on the side rather than by wrapping, because callers of `restartTrack` match on the
+ * rejection's own name.
+ */
+export declare function isDeviceAcquisitionFailure(e: unknown): boolean;
 export declare function toWebsocketUrl(url: string): string;
 export declare function toHttpUrl(url: string): string;
 export declare function extractTranscriptionSegments(transcription: TranscriptionModel, firstReceivedTimesMap: Map<string, number>): TranscriptionSegment[];
@@ -175,6 +294,21 @@ export declare function encodeBase64(bytes: Uint8Array): string;
 export declare function decodeBase64(base64: string): Uint8Array;
 export declare function extractMaxAgeFromRequestHeaders(headers: Headers): number | undefined;
 export declare function isCompressionStreamSupported(): boolean;
+/**
+ * Whether this runtime can compress AND decompress the `deflate-raw` format, which is a stricter
+ * requirement than {@link isCompressionStreamSupported}: Chromium 80-102 included
+ * `CompressionStream` supporting only `gzip` / `deflate`, and `deflate-raw` was added in Chromium
+ * 103 (Firefox 113, Safari 16.4).
+ */
+export declare function isDeflateRawCompressionSupported(): boolean;
+/**
+ * Clears the memoized {@link isDeflateRawCompressionSupported} probe result. A runtime doesn't
+ * gain or lose compression formats while it is running, so this only exists for tests that swap
+ * the global `CompressionStream` / `DecompressionStream`.
+ *
+ * @internal
+ */
+export declare function resetDeflateRawCompressionSupportCache(): void;
 export declare function isPublisherOfferWithJoinSupported(): boolean;
 export declare function extractTrackSid(mediaTrack: MediaStreamTrack, stream: MediaStream): Track.SID | undefined;
 //# sourceMappingURL=utils.d.ts.map

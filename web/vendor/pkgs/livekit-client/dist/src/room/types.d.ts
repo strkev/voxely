@@ -78,12 +78,17 @@ export type DataPublishOptions = {
 export type LiveKitReactNativeInfo = {
     platform: 'ios' | 'android' | 'windows' | 'macos' | 'web' | 'native';
     devicePixelRatio: number;
+    osVersion?: string;
 };
 export type SimulationScenario = 'signal-reconnect' | 'speaker' | 'node-failure' | 'server-leave' | 'migration' | 'resume-reconnect' | 'force-tcp' | 'force-tls' | 'full-reconnect' | 'subscriber-bandwidth' | 'disconnect-signal-on-resume' | 'disconnect-signal-on-resume-no-messages' | 'leave-full-reconnect' | 'fail-on-v1-path';
 export type LoggerOptions = {
     loggerName?: string;
     loggerContextCb?: () => Record<string, unknown>;
 };
+/**
+ * @deprecated Register a text stream handler for the `lk.transcription` topic instead, via
+ * `room.registerTextStreamHandler('lk.transcription', handler)`.
+ */
 export interface TranscriptionSegment {
     id: string;
     text: string;

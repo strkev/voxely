@@ -46,7 +46,8 @@ export default class Participant extends Participant_base {
     permissions?: ParticipantPermission;
     protected _kind: ParticipantKind;
     private _connectionQuality;
-    protected audioContext?: AudioContext;
+    /** @internal */
+    audioContext?: AudioContext;
     protected log: StructuredLogger;
     protected loggerOptions?: LoggerOptions;
     protected activeFuture?: Future<void, Error>;
@@ -83,6 +84,12 @@ export default class Participant extends Participant_base {
     get isLocal(): boolean;
     /** when participant joined the room */
     get joinedAt(): Date | undefined;
+    /**
+     * @internal
+     * Whether `info` belongs to an older session of this identity than the stored one.
+     * Uses the same order as the server: `joinedAt`, then `joinedAtMs` when both are set, then sid.
+     */
+    isOlderSession(info: ParticipantInfo): boolean;
     /** @internal */
     updateInfo(info: ParticipantInfo): boolean;
     /**
@@ -107,7 +114,7 @@ export default class Participant extends Participant_base {
     /**
      * @internal
      */
-    setAudioContext(ctx: AudioContext | undefined): void;
+    setAudioContext(ctx: AudioContext | undefined): Promise<void>;
     protected addTrackPublication(publication: TrackPublication): void;
 }
 export type ParticipantEventCallbacks = {
@@ -126,6 +133,7 @@ export type ParticipantEventCallbacks = {
     participantNameChanged: (name: string) => void;
     dataReceived: (payload: NonSharedUint8Array, kind: DataPacket_Kind, encryptionType?: Encryption_Type) => void;
     sipDTMFReceived: (dtmf: SipDTMF) => void;
+    /** @deprecated Use a text stream handler for the `lk.transcription` topic instead. */
     transcriptionReceived: (transcription: TranscriptionSegment[], publication?: TrackPublication) => void;
     isSpeakingChanged: (speaking: boolean) => void;
     connectionQualityChanged: (connectionQuality: ConnectionQuality) => void;

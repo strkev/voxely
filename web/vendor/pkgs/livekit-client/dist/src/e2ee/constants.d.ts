@@ -9,6 +9,11 @@ export declare const UNENCRYPTED_BYTES: {
 };
 export declare const IV_LENGTH = 12;
 export declare const E2EE_FLAG = "lk_e2ee";
+/**
+ * trackId a receiver's/sender's encoded stream pipeline was last set up for.
+ * Needed to recover the right cryptor when a transceiver gets reused.
+ */
+export declare const E2EE_TRACK_ID = "lk_e2ee_track_id";
 export declare const SALT = "LKFrameEncryptionKey";
 export declare const KEY_PROVIDER_DEFAULTS: KeyProviderOptions;
 export declare const MAX_SIF_COUNT = 100;

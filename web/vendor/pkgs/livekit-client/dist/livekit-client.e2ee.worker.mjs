@@ -1,3 +1,50 @@
+function _arrayLikeToArray(r, a) {
+  (null == a || a > r.length) && (a = r.length);
+  for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e];
+  return n;
+}
+function _iterableToArrayLimit(r, t) {
+  var e = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"];
+  if (Array.isArray(r) && (null == e || e === ("undefined" != typeof Symbol && [][Symbol.iterator]) || e === []["@@iterator"])) return r;
+  if (null != e) {
+    var l,
+      n,
+      i,
+      a,
+      u = [],
+      o = true,
+      f = false;
+    try {
+      if (i = (e = e.call(r)).next, 0 === t) {
+        if (Object(e) !== e) return;
+        o = !1;
+      } else for (; !(o = (l = i.call(e)).done) && (u.push(l.value), u.length !== t); o = !0);
+    } catch (r) {
+      f = true, n = r;
+    } finally {
+      try {
+        if (!o && null != e.return && (a = e.return(), Object(a) !== a)) return;
+      } finally {
+        if (f) throw n;
+      }
+    }
+    return u;
+  }
+}
+function _nonIterableRest() {
+  throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
+}
+function _slicedToArray(r, e) {
+  return _iterableToArrayLimit(r, e) || _unsupportedIterableToArray(r, e) || _nonIterableRest();
+}
+function _unsupportedIterableToArray(r, a) {
+  if (r) {
+    if ("string" == typeof r) return _arrayLikeToArray(r, a);
+    var t = {}.toString.call(r).slice(8, -1);
+    return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0;
+  }
+}
+
 /******************************************************************************
 Copyright (c) Microsoft Corporation.
 
@@ -29,6 +76,10 @@ typeof SuppressedError === "function" ? SuppressedError : function (error, suppr
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 };
+
+function getDefaultExportFromCjs (x) {
+	return x && x.__esModule && Object.prototype.hasOwnProperty.call(x, 'default') ? x['default'] : x;
+}
 
 var loglevel$1 = {exports: {}};
 
@@ -355,6 +406,7 @@ function requireLoglevel() {
 }
 
 var loglevelExports = requireLoglevel();
+var log = /*@__PURE__*/getDefaultExportFromCjs(loglevelExports);
 
 var LogLevel;
 (function (LogLevel) {
@@ -381,13 +433,12 @@ var LoggerNames;
   LoggerNames["DataTracks"] = "livekit-data-tracks";
   LoggerNames["Region"] = "livekit-region";
   LoggerNames["ICE"] = "livekit-ice";
+  LoggerNames["Stats"] = "livekit-stats";
 })(LoggerNames || (LoggerNames = {}));
-let livekitLogger = loglevelExports.getLogger(LoggerNames.Default);
-Object.values(LoggerNames).map(name => loglevelExports.getLogger(name));
+let livekitLogger = log.getLogger(LoggerNames.Default);
+Object.values(LoggerNames).map(name => log.getLogger(name));
 livekitLogger.setDefaultLevel(LogLevel.info);
 /**
- * @internal
- *
  * Get a named logger. When `ctxFn` is supplied, every log call
  * automatically:
  * 1. prepends a `[key=value ...]` prefix derived from `ctxFn()` to the
@@ -398,7 +449,7 @@ livekitLogger.setDefaultLevel(LogLevel.info);
  *    receive the full metadata unchanged.
  */
 function getLogger(name, ctxFn) {
-  const logger = loglevelExports.getLogger(name);
+  const logger = log.getLogger(name);
   logger.setDefaultLevel(livekitLogger.getLevel());
   if (!ctxFn) {
     return logger;
@@ -422,7 +473,14 @@ function wrapWithContext(base, ctxFn) {
   proxy.error = wrap('error');
   return proxy;
 }
-const workerLogger = loglevelExports.getLogger(LoggerNames.E2EE);
+const workerLogger = log.getLogger(LoggerNames.E2EE);
+const workerLogLevelListeners = new Set();
+const originalWorkerSetLevel = workerLogger.setLevel.bind(workerLogger);
+workerLogger.setLevel = (level, persist) => {
+  originalWorkerSetLevel(level, persist);
+  const numeric = workerLogger.getLevel();
+  workerLogLevelListeners.forEach(cb => cb(numeric));
+};
 
 var e = Object.defineProperty;
 var h = (i, s, t) => s in i ? e(i, s, {
@@ -1446,55 +1504,6 @@ function isScalarZeroValue(type, value) {
     default:
       return value == 0;
     // Loose comparison matches 0n, 0 and "0"
-  }
-}
-
-function _arrayLikeToArray(r, a) {
-  (null == a || a > r.length) && (a = r.length);
-  for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e];
-  return n;
-}
-function _arrayWithHoles(r) {
-  if (Array.isArray(r)) return r;
-}
-function _iterableToArrayLimit(r, l) {
-  var t = null == r ? null : "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"];
-  if (null != t) {
-    var e,
-      n,
-      i,
-      u,
-      a = [],
-      f = true,
-      o = false;
-    try {
-      if (i = (t = t.call(r)).next, 0 === l) {
-        if (Object(t) !== t) return;
-        f = !1;
-      } else for (; !(f = (e = i.call(t)).done) && (a.push(e.value), a.length !== l); f = !0);
-    } catch (r) {
-      o = true, n = r;
-    } finally {
-      try {
-        if (!f && null != t.return && (u = t.return(), Object(u) !== u)) return;
-      } finally {
-        if (o) throw n;
-      }
-    }
-    return a;
-  }
-}
-function _nonIterableRest() {
-  throw new TypeError("Invalid attempt to destructure non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method.");
-}
-function _slicedToArray(r, e) {
-  return _arrayWithHoles(r) || _iterableToArrayLimit(r, e) || _unsupportedIterableToArray(r, e) || _nonIterableRest();
-}
-function _unsupportedIterableToArray(r, a) {
-  if (r) {
-    if ("string" == typeof r) return _arrayLikeToArray(r, a);
-    var t = {}.toString.call(r).slice(8, -1);
-    return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0;
   }
 }
 
@@ -4104,217 +4113,92 @@ var CryptorEvent;
   CryptorEvent["Error"] = "cryptorError";
 })(CryptorEvent || (CryptorEvent = {}));
 
-function isVideoFrame(frame) {
-  return 'type' in frame;
-}
-function importKey(keyBytes_1) {
-  return __awaiter(this, arguments, void 0, function (keyBytes) {
-    let algorithm = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {
-      name: ENCRYPTION_ALGORITHM
-    };
-    let usage = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : 'encrypt';
-    return function* () {
-      // https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/importKey
-      return crypto.subtle.importKey('raw', keyBytes, algorithm, false, usage === 'derive' ? ['deriveBits', 'deriveKey'] : ['encrypt', 'decrypt']);
-    }();
-  });
-}
-function getAlgoOptions(algorithmName, salt) {
-  const textEncoder = new TextEncoder();
-  const encodedSalt = textEncoder.encode(salt);
-  switch (algorithmName) {
-    case 'HKDF':
-      return {
-        name: 'HKDF',
-        salt: encodedSalt,
-        hash: 'SHA-256',
-        info: new ArrayBuffer(128)
-      };
-    case 'PBKDF2':
-      {
-        return {
-          name: 'PBKDF2',
-          salt: encodedSalt,
-          hash: 'SHA-256',
-          iterations: 100000
-        };
-      }
-    default:
-      throw new Error("algorithm ".concat(algorithmName, " is currently unsupported"));
+var _a, _b;
+class TypedPromise extends (_b = Promise) {
+  // eslint-disable-next-line @typescript-eslint/no-useless-constructor
+  constructor(executor) {
+    super(executor);
+  }
+  catch(onrejected) {
+    return super.catch(onrejected);
+  }
+  static reject(reason) {
+    return super.reject(reason);
+  }
+  static all(values) {
+    return super.all(values);
+  }
+  static race(values) {
+    return super.race(values);
   }
 }
-/**
- * Derives a set of keys from the master key.
- * See https://tools.ietf.org/html/draft-omara-sframe-00#section-4.3.1
- */
-function deriveKeys(material, options) {
-  return __awaiter(this, void 0, void 0, function* () {
-    const algorithmOptions = getAlgoOptions(material.algorithm.name, options.ratchetSalt);
-    // https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey#HKDF
-    // https://developer.mozilla.org/en-US/docs/Web/API/HkdfParams
-    const encryptionKey = yield crypto.subtle.deriveKey(algorithmOptions, material, {
-      name: ENCRYPTION_ALGORITHM,
-      length: options.keySize
-    }, false, ['encrypt', 'decrypt']);
-    return {
-      material,
-      encryptionKey
-    };
-  });
-}
-/**
- * Ratchets a key. See
- * https://tools.ietf.org/html/draft-omara-sframe-00#section-4.3.5.1
- */
-function ratchet(material, salt) {
-  return __awaiter(this, void 0, void 0, function* () {
-    const algorithmOptions = getAlgoOptions(material.algorithm.name, salt);
-    // https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveBits
-    return crypto.subtle.deriveBits(algorithmOptions, material, 256);
-  });
-}
-function needsRbspUnescaping(frameData) {
-  for (var i = 0; i < frameData.length - 3; i++) {
-    if (frameData[i] == 0 && frameData[i + 1] == 0 && frameData[i + 2] == 3) return true;
-  }
-  return false;
-}
-function parseRbsp(stream) {
-  const dataOut = [];
-  var length = stream.length;
-  for (var i = 0; i < stream.length;) {
-    // Be careful about over/underflow here. byte_length_ - 3 can underflow, and
-    // i + 3 can overflow, but byte_length_ - i can't, because i < byte_length_
-    // above, and that expression will produce the number of bytes left in
-    // the stream including the byte at i.
-    if (length - i >= 3 && !stream[i] && !stream[i + 1] && stream[i + 2] == 3) {
-      // Two rbsp bytes.
-      dataOut.push(stream[i++]);
-      dataOut.push(stream[i++]);
-      // Skip the emulation byte.
-      i++;
-    } else {
-      // Single rbsp byte.
-      dataOut.push(stream[i++]);
-    }
-  }
-  return new Uint8Array(dataOut);
-}
-const kZerosInStartSequence = 2;
-const kEmulationByte = 3;
-function writeRbsp(data_in) {
-  const dataOut = [];
-  var numConsecutiveZeros = 0;
-  for (var i = 0; i < data_in.length; ++i) {
-    var byte = data_in[i];
-    if (byte <= kEmulationByte && numConsecutiveZeros >= kZerosInStartSequence) {
-      // Need to escape.
-      dataOut.push(kEmulationByte);
-      numConsecutiveZeros = 0;
-    }
-    dataOut.push(byte);
-    if (byte == 0) {
-      ++numConsecutiveZeros;
-    } else {
-      numConsecutiveZeros = 0;
-    }
-  }
-  return new Uint8Array(dataOut);
-}
+_a = TypedPromise;
+TypedPromise.resolve = value => {
+  return Reflect.get(_b, "resolve", _a).call(_a, value);
+};
 
-class DataCryptor {
-  static makeIV(timestamp) {
-    const iv = new ArrayBuffer(12);
-    const ivView = new DataView(iv);
-    const randomBytes = crypto.getRandomValues(new Uint32Array(1));
-    ivView.setUint32(0, randomBytes[0]);
-    ivView.setUint32(4, timestamp);
-    ivView.setUint32(8, timestamp - DataCryptor.sendCount % 0xffff);
-    DataCryptor.sendCount++;
-    return iv;
+// tiny, simplified version of https://github.com/lancedikson/bowser/blob/master/src/parser-browsers.js
+// reduced to only differentiate Chrome(ium) based browsers / Firefox / Safari
+const commonVersionIdentifier = /version\/(\d+(\.?_?\d+)+)/i;
+let browserDetails;
+function getBrowser(userAgent) {
+  let force = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : true;
+  if (typeof navigator === 'undefined') {
+    return;
   }
-  static encrypt(data, keys) {
-    return __awaiter(this, void 0, void 0, function* () {
-      const iv = DataCryptor.makeIV(performance.now());
-      const keySet = yield keys.getKeySet();
-      if (!keySet) {
-        throw new Error('No key set found');
-      }
-      const cipherText = yield crypto.subtle.encrypt({
-        name: ENCRYPTION_ALGORITHM,
-        iv
-      }, keySet.encryptionKey, new Uint8Array(data));
-      return {
-        payload: new Uint8Array(cipherText),
-        iv: new Uint8Array(iv),
-        keyIndex: keys.getCurrentKeyIndex()
-      };
+  const ua = (navigator.userAgent).toLowerCase();
+  if (browserDetails === undefined || force) {
+    const browser = browsersList.find(_ref => {
+      let test = _ref.test;
+      return test.test(ua);
     });
+    browserDetails = browser === null || browser === void 0 ? void 0 : browser.describe(ua);
   }
-  static decrypt(data_1, iv_1, keys_1) {
-    return __awaiter(this, arguments, void 0, function (data, iv, keys) {
-      let keyIndex = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : 0;
-      let initialMaterial = arguments.length > 4 ? arguments[4] : undefined;
-      let ratchetOpts = arguments.length > 5 && arguments[5] !== undefined ? arguments[5] : {
-        ratchetCount: 0
-      };
-      return function* () {
-        const keySet = yield keys.getKeySet(keyIndex);
-        if (!keySet) {
-          throw new Error('No key set found');
-        }
-        try {
-          const plainText = yield crypto.subtle.decrypt({
-            name: ENCRYPTION_ALGORITHM,
-            iv
-          }, keySet.encryptionKey, new Uint8Array(data));
-          return {
-            payload: new Uint8Array(plainText)
-          };
-        } catch (error) {
-          if (keys.keyProviderOptions.ratchetWindowSize > 0) {
-            if (ratchetOpts.ratchetCount < keys.keyProviderOptions.ratchetWindowSize) {
-              workerLogger.debug("DataCryptor: ratcheting key attempt ".concat(ratchetOpts.ratchetCount, " of ").concat(keys.keyProviderOptions.ratchetWindowSize, ", for data packet"));
-              let ratchetedKeySet;
-              let ratchetResult;
-              if ((initialMaterial !== null && initialMaterial !== void 0 ? initialMaterial : keySet) === keys.getKeySet(keyIndex)) {
-                // only ratchet if the currently set key is still the same as the one used to decrypt this frame
-                // if not, it might be that a different frame has already ratcheted and we try with that one first
-                ratchetResult = yield keys.ratchetKey(keyIndex, false);
-                ratchetedKeySet = yield deriveKeys(ratchetResult.cryptoKey, keys.keyProviderOptions);
-              }
-              const decryptedData = yield DataCryptor.decrypt(data, iv, keys, keyIndex, initialMaterial, {
-                ratchetCount: ratchetOpts.ratchetCount + 1,
-                encryptionKey: ratchetedKeySet === null || ratchetedKeySet === void 0 ? void 0 : ratchetedKeySet.encryptionKey
-              });
-              if (decryptedData && ratchetedKeySet) {
-                // before updating the keys, make sure that the keySet used for this frame is still the same as the currently set key
-                // if it's not, a new key might have been set already, which we don't want to override
-                if ((initialMaterial !== null && initialMaterial !== void 0 ? initialMaterial : keySet) === keys.getKeySet(keyIndex)) {
-                  keys.setKeySet(ratchetedKeySet, keyIndex, ratchetResult);
-                  // decryption was successful, set the new key index to reflect the ratcheted key set
-                  keys.setCurrentKeyIndex(keyIndex);
-                }
-              }
-              return decryptedData;
-            } else {
-              /**
-               * Because we only set a new key once decryption has been successful,
-               * we can be sure that we don't need to reset the key to the initial material at this point
-               * as the key has not been updated on the keyHandler instance
-               */
-              workerLogger.warn('DataCryptor: maximum ratchet attempts exceeded');
-              throw new CryptorError("DataCryptor: valid key missing for participant ".concat(keys.participantIdentity), CryptorErrorReason.InvalidKey, keys.participantIdentity);
-            }
-          } else {
-            throw new CryptorError("DataCryptor: Decryption failed: ".concat(error.message), CryptorErrorReason.InvalidKey, keys.participantIdentity);
-          }
-        }
-      }();
-    });
-  }
+  return browserDetails;
 }
-DataCryptor.sendCount = 0;
+const browsersList = [{
+  test: /firefox|iceweasel|fxios/i,
+  describe(ua) {
+    const browser = {
+      name: 'Firefox',
+      version: getMatch(/(?:firefox|iceweasel|fxios)[\s/](\d+(\.?_?\d+)+)/i, ua),
+      os: ua.toLowerCase().includes('fxios') ? 'iOS' : undefined,
+      osVersion: getOSVersion(ua)
+    };
+    return browser;
+  }
+}, {
+  test: /chrom|crios|crmo/i,
+  describe(ua) {
+    const browser = {
+      name: 'Chrome',
+      version: getMatch(/(?:chrome|chromium|crios|crmo)\/(\d+(\.?_?\d+)+)/i, ua),
+      os: ua.toLowerCase().includes('crios') ? 'iOS' : undefined,
+      osVersion: getOSVersion(ua)
+    };
+    return browser;
+  }
+}, /* Safari */
+{
+  test: /safari|applewebkit/i,
+  describe(ua) {
+    const browser = {
+      name: 'Safari',
+      version: getMatch(commonVersionIdentifier, ua),
+      os: ua.includes('mobile/') ? 'iOS' : 'macOS',
+      osVersion: getOSVersion(ua)
+    };
+    return browser;
+  }
+}];
+function getMatch(exp, ua) {
+  let id = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : 1;
+  const match = ua.match(exp);
+  return match && match.length >= id && match[id] || '';
+}
+function getOSVersion(ua) {
+  return ua.includes('mac os') ? getMatch(/\(.+?(\d+_\d+(:?_\d+)?)/, ua, 1).replace(/_/g, '.') : undefined;
+}
 
 var events = {exports: {}};
 
@@ -4703,96 +4587,6 @@ function requireEvents() {
 
 var eventsExports = requireEvents();
 
-var _a, _b;
-class TypedPromise extends (_b = Promise) {
-  // eslint-disable-next-line @typescript-eslint/no-useless-constructor
-  constructor(executor) {
-    super(executor);
-  }
-  catch(onrejected) {
-    return super.catch(onrejected);
-  }
-  static reject(reason) {
-    return super.reject(reason);
-  }
-  static all(values) {
-    return super.all(values);
-  }
-  static race(values) {
-    return super.race(values);
-  }
-}
-_a = TypedPromise;
-TypedPromise.resolve = value => {
-  return Reflect.get(_b, "resolve", _a).call(_a, value);
-};
-
-// tiny, simplified version of https://github.com/lancedikson/bowser/blob/master/src/parser-browsers.js
-// reduced to only differentiate Chrome(ium) based browsers / Firefox / Safari
-const commonVersionIdentifier = /version\/(\d+(\.?_?\d+)+)/i;
-let browserDetails;
-/**
- * @internal
- */
-function getBrowser(userAgent) {
-  let force = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : true;
-  if (typeof navigator === 'undefined') {
-    return;
-  }
-  const ua = (navigator.userAgent).toLowerCase();
-  if (browserDetails === undefined || force) {
-    const browser = browsersList.find(_ref => {
-      let test = _ref.test;
-      return test.test(ua);
-    });
-    browserDetails = browser === null || browser === void 0 ? void 0 : browser.describe(ua);
-  }
-  return browserDetails;
-}
-const browsersList = [{
-  test: /firefox|iceweasel|fxios/i,
-  describe(ua) {
-    const browser = {
-      name: 'Firefox',
-      version: getMatch(/(?:firefox|iceweasel|fxios)[\s/](\d+(\.?_?\d+)+)/i, ua),
-      os: ua.toLowerCase().includes('fxios') ? 'iOS' : undefined,
-      osVersion: getOSVersion(ua)
-    };
-    return browser;
-  }
-}, {
-  test: /chrom|crios|crmo/i,
-  describe(ua) {
-    const browser = {
-      name: 'Chrome',
-      version: getMatch(/(?:chrome|chromium|crios|crmo)\/(\d+(\.?_?\d+)+)/i, ua),
-      os: ua.toLowerCase().includes('crios') ? 'iOS' : undefined,
-      osVersion: getOSVersion(ua)
-    };
-    return browser;
-  }
-}, /* Safari */
-{
-  test: /safari|applewebkit/i,
-  describe(ua) {
-    const browser = {
-      name: 'Safari',
-      version: getMatch(commonVersionIdentifier, ua),
-      os: ua.includes('mobile/') ? 'iOS' : 'macOS',
-      osVersion: getOSVersion(ua)
-    };
-    return browser;
-  }
-}];
-function getMatch(exp, ua) {
-  let id = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : 1;
-  const match = ua.match(exp);
-  return match && match.length >= id && match[id] || '';
-}
-function getOSVersion(ua) {
-  return ua.includes('mac os') ? getMatch(/\(.+?(\d+_\d+(:?_\d+)?)/, ua, 1).replace(/_/g, '.') : undefined;
-}
-
 /**
  * Events are the primary way LiveKit notifies your application of changes.
  *
@@ -4866,7 +4660,7 @@ var RoomEvent;
    * When a [[RemoteParticipant]] leaves *after* the local
    * participant has joined.
    *
-   * args: ([[RemoteParticipant]])
+   * args: ([[RemoteParticipant]], [[DisconnectReason]] | undefined)
    */
   RoomEvent["ParticipantDisconnected"] = "participantDisconnected";
   /**
@@ -4994,7 +4788,7 @@ var RoomEvent;
    * Data packets provides the ability to use LiveKit to send/receive arbitrary payloads.
    * All participants in the room will receive the messages sent to the room.
    *
-   * args: (payload: NonSharedUint8Array, participant: [[Participant]], kind: [[DataPacket_Kind]], topic?: string)
+   * args: (payload: NonSharedUint8Array, participant: [[Participant]] | undefined, kind: [[DataPacket_Kind]], topic?: string, encryptionType?: Encryption_Type, participantIdentity?: string)
    */
   RoomEvent["DataReceived"] = "dataReceived";
   /**
@@ -5006,6 +4800,8 @@ var RoomEvent;
   /**
    * Transcription received from a participant's track.
    * @beta
+   * @deprecated Register a text stream handler for the `lk.transcription` topic instead, via
+   * `room.registerTextStreamHandler('lk.transcription', handler)`.
    */
   RoomEvent["TranscriptionReceived"] = "transcriptionReceived";
   /**
@@ -5236,6 +5032,8 @@ var ParticipantEvent;
   /**
    * Transcription received from this participant as data source.
    * @beta
+   * @deprecated Register a text stream handler for the `lk.transcription` topic instead, via
+   * `room.registerTextStreamHandler('lk.transcription', handler)`.
    */
   ParticipantEvent["TranscriptionReceived"] = "transcriptionReceived";
   /**
@@ -5352,6 +5150,7 @@ var EngineEvent;
   EngineEvent["Joined"] = "joined";
   EngineEvent["TokenRefreshed"] = "tokenRefreshed";
   EngineEvent["ServerRegionsReported"] = "serverRegionsReported";
+  EngineEvent["RequestSubscribedCodecRefresh"] = "requestSubscribedCodecRefresh";
 })(EngineEvent || (EngineEvent = {}));
 var TrackEvent;
 (function (TrackEvent) {
@@ -5424,6 +5223,8 @@ var TrackEvent;
   TrackEvent["AudioTrackFeatureUpdate"] = "audioTrackFeatureUpdate";
   /**
    * @beta
+   * @deprecated Register a text stream handler for the `lk.transcription` topic instead, via
+   * `room.registerTextStreamHandler('lk.transcription', handler)`.
    */
   TrackEvent["TranscriptionReceived"] = "transcriptionReceived";
   /**
@@ -5436,39 +5237,172 @@ var TrackEvent;
   TrackEvent["PreConnectBufferFlushed"] = "preConnectBufferFlushed";
 })(TrackEvent || (TrackEvent = {}));
 
-class VideoPreset {
-  constructor(widthOrOptions, height, maxBitrate, maxFramerate, priority) {
-    if (typeof widthOrOptions === 'object') {
-      this.width = widthOrOptions.width;
-      this.height = widthOrOptions.height;
-      this.aspectRatio = widthOrOptions.aspectRatio;
-      this.encoding = {
-        maxBitrate: widthOrOptions.maxBitrate,
-        maxFramerate: widthOrOptions.maxFramerate,
-        priority: widthOrOptions.priority
-      };
-    } else if (height !== undefined && maxBitrate !== undefined) {
-      this.width = widthOrOptions;
-      this.height = height;
-      this.aspectRatio = widthOrOptions / height;
-      this.encoding = {
-        maxBitrate,
-        maxFramerate,
-        priority
-      };
-    } else {
-      throw new TypeError('Unsupported options: provide at least width, height and maxBitrate');
+function compact(summary) {
+  const compacted = {};
+  for (const _ref of Object.entries(summary)) {
+    var _ref2 = _slicedToArray(_ref, 2);
+    const key = _ref2[0];
+    const value = _ref2[1];
+    if (value !== undefined) {
+      compacted[key] = value;
     }
   }
-  get resolution() {
-    return {
-      width: this.width,
-      height: this.height,
-      frameRate: this.encoding.maxFramerate,
-      aspectRatio: this.aspectRatio
-    };
-  }
+  return compacted;
 }
+function resolution(width, height) {
+  return width && height ? "".concat(width, "x").concat(height) : undefined;
+}
+/** keeps the derived durations readable; reported values are logged as they are */
+function round(seconds) {
+  return Math.round(seconds * 10000) / 10000;
+}
+/**
+ * Average time media spent in the jitter buffer, in s. Both counters are
+ * cumulative, so this is the average over the lifetime of the stream.
+ */
+function jitterBuffer(stat) {
+  const delay = stat.jitterBufferDelay;
+  const emitted = stat.jitterBufferEmittedCount;
+  return delay !== undefined && emitted ? round(delay / emitted) : undefined;
+}
+/**
+ * Playout delay in s. Video receive reports it directly, the audio path keeps it
+ * in the linked `media-playout` stats summed over the samples played out. Pairs
+ * with `RemoteTrack.setPlayoutDelay`.
+ */
+function playoutDelay(stat, playout) {
+  if (stat.playoutDelay !== undefined) {
+    return round(stat.playoutDelay);
+  }
+  const total = playout === null || playout === void 0 ? void 0 : playout.totalPlayoutDelay;
+  const samples = playout === null || playout === void 0 ? void 0 : playout.totalSamplesCount;
+  return total !== undefined && samples ? round(total / samples) : undefined;
+}
+/**
+ * Picks the interesting fields out of a `getStats()` report and groups them by
+ * RTP stream, so a stats dump can be read without unfolding the raw report.
+ */
+function summarizeStatsReport(report) {
+  var _a, _b;
+  const byId = new Map();
+  const candidatePairs = [];
+  const inbound = [];
+  const outbound = [];
+  let transport;
+  report.forEach(stat => byId.set(stat.id, stat));
+  const codecOf = stat => {
+    var _a;
+    return stat.codecId ? (_a = byId.get(stat.codecId)) === null || _a === void 0 ? void 0 : _a.mimeType : undefined;
+  };
+  const relatedOf = (stat, key) => stat[key] ? byId.get(stat[key]) : undefined;
+  report.forEach(stat => {
+    switch (stat.type) {
+      case 'inbound-rtp':
+        {
+          const playout = relatedOf(stat, 'playoutId');
+          inbound.push(compact({
+            kind: stat.kind,
+            ssrc: stat.ssrc,
+            mid: stat.mid,
+            // matches `streamTrackID` in the track's own log context
+            trackId: stat.trackIdentifier,
+            codec: codecOf(stat),
+            decoder: stat.decoderImplementation,
+            resolution: resolution(stat.frameWidth, stat.frameHeight),
+            fps: stat.framesPerSecond,
+            bytesReceived: stat.bytesReceived,
+            packetsReceived: stat.packetsReceived,
+            packetsLost: stat.packetsLost,
+            packetsDiscarded: stat.packetsDiscarded,
+            // frames received without frames decoded is a decode failure
+            framesReceived: stat.framesReceived,
+            framesDecoded: stat.framesDecoded,
+            framesDropped: stat.framesDropped,
+            keyFramesDecoded: stat.keyFramesDecoded,
+            freezeCount: stat.freezeCount,
+            totalFreezesDuration: stat.totalFreezesDuration,
+            pauseCount: stat.pauseCount,
+            nackCount: stat.nackCount,
+            pliCount: stat.pliCount,
+            firCount: stat.firCount,
+            jitter: stat.jitter,
+            jitterBuffer: jitterBuffer(stat),
+            playoutDelay: playoutDelay(stat, playout),
+            audioLevel: stat.audioLevel,
+            totalSamplesReceived: stat.totalSamplesReceived,
+            concealedSamples: stat.concealedSamples
+          }));
+          break;
+        }
+      case 'outbound-rtp':
+        {
+          const remote = relatedOf(stat, 'remoteId');
+          const source = relatedOf(stat, 'mediaSourceId');
+          outbound.push(compact({
+            kind: stat.kind,
+            ssrc: stat.ssrc,
+            mid: stat.mid,
+            rid: stat.rid,
+            trackId: source === null || source === void 0 ? void 0 : source.trackIdentifier,
+            active: stat.active,
+            codec: codecOf(stat),
+            encoder: stat.encoderImplementation,
+            resolution: resolution(stat.frameWidth, stat.frameHeight),
+            fps: stat.framesPerSecond,
+            // what the source produces, to tell a stalled capture from a stalled encoder
+            captureResolution: resolution(source === null || source === void 0 ? void 0 : source.width, source === null || source === void 0 ? void 0 : source.height),
+            captureFps: source === null || source === void 0 ? void 0 : source.framesPerSecond,
+            audioLevel: source === null || source === void 0 ? void 0 : source.audioLevel,
+            targetBitrate: stat.targetBitrate,
+            bytesSent: stat.bytesSent,
+            packetsSent: stat.packetsSent,
+            retransmittedPacketsSent: stat.retransmittedPacketsSent,
+            framesEncoded: stat.framesEncoded,
+            keyFramesEncoded: stat.keyFramesEncoded,
+            limitedBy: stat.qualityLimitationReason === 'none' ? undefined : stat.qualityLimitationReason,
+            nackCount: stat.nackCount,
+            pliCount: stat.pliCount,
+            firCount: stat.firCount,
+            // loss, jitter and RTT are only known from what the remote reports
+            remotePacketsLost: remote === null || remote === void 0 ? void 0 : remote.packetsLost,
+            remoteFractionLost: remote === null || remote === void 0 ? void 0 : remote.fractionLost,
+            remoteJitter: remote === null || remote === void 0 ? void 0 : remote.jitter,
+            remoteRoundTripTime: remote === null || remote === void 0 ? void 0 : remote.roundTripTime
+          }));
+          break;
+        }
+      case 'transport':
+        transport = stat;
+        break;
+      case 'candidate-pair':
+        candidatePairs.push(stat);
+        break;
+    }
+  });
+  const selectedPairId = transport === null || transport === void 0 ? void 0 : transport.selectedCandidatePairId;
+  const pair = (_b = (_a = selectedPairId ? byId.get(selectedPairId) : undefined) !== null && _a !== void 0 ? _a : candidatePairs.find(candidate => candidate.selected)) !== null && _b !== void 0 ? _b : candidatePairs.find(candidate => candidate.nominated);
+  const local = (pair === null || pair === void 0 ? void 0 : pair.localCandidateId) ? byId.get(pair.localCandidateId) : undefined;
+  const remote = (pair === null || pair === void 0 ? void 0 : pair.remoteCandidateId) ? byId.get(pair.remoteCandidateId) : undefined;
+  const connection = compact({
+    ice: transport === null || transport === void 0 ? void 0 : transport.iceState,
+    dtls: transport === null || transport === void 0 ? void 0 : transport.dtlsState,
+    route: local && remote ? "".concat(local.candidateType, "/").concat(local.protocol, " -> ").concat(remote.candidateType) : undefined,
+    network: local === null || local === void 0 ? void 0 : local.networkType,
+    currentRoundTripTime: pair === null || pair === void 0 ? void 0 : pair.currentRoundTripTime,
+    // the send bandwidth estimate; no RTP stream reports it
+    availableOutgoingBitrate: pair === null || pair === void 0 ? void 0 : pair.availableOutgoingBitrate,
+    availableIncomingBitrate: pair === null || pair === void 0 ? void 0 : pair.availableIncomingBitrate,
+    bytesSent: pair === null || pair === void 0 ? void 0 : pair.bytesSent,
+    bytesReceived: pair === null || pair === void 0 ? void 0 : pair.bytesReceived,
+    candidatePairChanges: transport === null || transport === void 0 ? void 0 : transport.selectedCandidatePairChanges
+  });
+  return {
+    connection: Object.keys(connection).length > 0 ? connection : undefined,
+    outbound: outbound.length > 0 ? outbound : undefined,
+    inbound: inbound.length > 0 ? inbound : undefined
+  };
+}
+
 const videoCodecs = ['vp8', 'h264', 'vp9', 'av1', 'h265'];
 var BackupCodecPolicy;
 (function (BackupCodecPolicy) {
@@ -5500,45 +5434,6 @@ var AudioPresets;
     maxBitrate: 128000
   };
 })(AudioPresets || (AudioPresets = {}));
-/**
- * Sane presets for video resolution/encoding
- */
-({
-  h90: new VideoPreset(160, 90, 90000, 20),
-  h180: new VideoPreset(320, 180, 160000, 20),
-  h216: new VideoPreset(384, 216, 180000, 20),
-  h360: new VideoPreset(640, 360, 450000, 20),
-  h540: new VideoPreset(960, 540, 800000, 25),
-  h720: new VideoPreset(1280, 720, 1700000, 30),
-  h1080: new VideoPreset(1920, 1080, 3000000, 30),
-  h1440: new VideoPreset(2560, 1440, 5000000, 30),
-  h2160: new VideoPreset(3840, 2160, 8000000, 30)
-});
-/**
- * Four by three presets
- */
-({
-  h120: new VideoPreset(160, 120, 70000, 20),
-  h180: new VideoPreset(240, 180, 125000, 20),
-  h240: new VideoPreset(320, 240, 140000, 20),
-  h360: new VideoPreset(480, 360, 330000, 20),
-  h480: new VideoPreset(640, 480, 500000, 20),
-  h540: new VideoPreset(720, 540, 600000, 25),
-  h720: new VideoPreset(960, 720, 1300000, 30),
-  h1080: new VideoPreset(1440, 1080, 2300000, 30),
-  h1440: new VideoPreset(1920, 1440, 3800000, 30)
-});
-({
-  h360fps3: new VideoPreset(640, 360, 200000, 3, 'medium'),
-  h360fps15: new VideoPreset(640, 360, 400000, 15, 'medium'),
-  h720fps5: new VideoPreset(1280, 720, 800000, 5, 'medium'),
-  h720fps15: new VideoPreset(1280, 720, 1500000, 15, 'medium'),
-  h720fps30: new VideoPreset(1280, 720, 2000000, 30, 'medium'),
-  h1080fps15: new VideoPreset(1920, 1080, 2500000, 15, 'medium'),
-  h1080fps30: new VideoPreset(1920, 1080, 5000000, 30, 'medium'),
-  // original resolution, without resizing
-  original: new VideoPreset(0, 0, 7000000, 30, 'medium')
-});
 
 function mimeTypeToVideoCodecString(mimeType) {
   return mimeType.split('/')[1].toLowerCase();
@@ -5604,6 +5499,7 @@ class Track extends eventsExports.EventEmitter {
     this._streamState = Track.StreamState.Active;
     this.isInBackground = false;
     this._currentBitrate = 0;
+    this.finalStatsLogged = false;
     this.log = livekitLogger;
     this.appVisibilityChangedListener = () => {
       if (this.backgroundTimeout) {
@@ -5752,6 +5648,24 @@ class Track extends eventsExports.EventEmitter {
       cancelAnimationFrame(this.timeSyncHandle);
       this.timeSyncHandle = undefined;
     }
+    this.logFinalStats();
+  }
+  /**
+   * Dumps the raw stats of the track as it ends, once: a track that stops
+   * between two of the room's stats dumps is gone by the time the next one runs.
+   */
+  logFinalStats() {
+    if (this.finalStatsLogged) {
+      return;
+    }
+    this.finalStatsLogged = true;
+    this.getRTCStatsReport().then(report => {
+      if (report) {
+        this.log.info('final track stats', summarizeStatsReport(report));
+      }
+    }).catch(error => this.log.debug('could not collect final track stats', {
+      error
+    }));
   }
   /** @internal */
   updateLoggerOptions(loggerOptions) {
@@ -5821,7 +5735,7 @@ function attachToElement(track, element) {
     });
     mediaStream.addTrack(track);
   }
-  if (!isSafari() || !(element instanceof HTMLVideoElement)) {
+  if (!isSafariBased() || !(element instanceof HTMLVideoElement)) {
     // when in low power mode (applies to both macOS and iOS), Safari will show a play/pause overlay
     // when a video starts that has the `autoplay` attribute is set.
     // we work around this by _not_ setting the autoplay attribute on safari and instead call `setTimeout(() => el.play(),0)` further down
@@ -5835,7 +5749,7 @@ function attachToElement(track, element) {
   // avoid flicker
   if (element.srcObject !== mediaStream) {
     element.srcObject = mediaStream;
-    if ((isSafari() || isFireFox()) && element instanceof HTMLVideoElement) {
+    if ((isSafariBased() || isFireFox()) && element instanceof HTMLVideoElement) {
       // Firefox also has a timing issue where video doesn't actually get attached unless
       // performed out-of-band
       // Safari 15 has a bug where in certain layouts, video element renders
@@ -5858,6 +5772,13 @@ function attachToElement(track, element) {
 function detachTrack(track, element) {
   if (element.srcObject instanceof MediaStream) {
     const mediaStream = element.srcObject;
+    if (track.kind === 'audio' && isChromiumBased()) {
+      // Release the stream before removing an audio track from it. When an element stops playing,
+      // Chrome silences only the tracks still in its stream, so a removed remote audio track keeps
+      // playing while another remote audio element in the page plays. Firefox and Safari stop it.
+      // https://issues.chromium.org/issues/41336384
+      element.srcObject = null;
+    }
     mediaStream.removeTrack(track);
     if (mediaStream.getTracks().length > 0) {
       element.srcObject = mediaStream;
@@ -5958,23 +5879,316 @@ function detachTrack(track, element) {
   Track.streamStateFromProto = streamStateFromProto;
 })(Track || (Track = {}));
 
+/** Firefox on Gecko. Firefox on iOS runs WebKit, see {@link isSafariBased}. */
 function isFireFox() {
-  var _a;
-  return ((_a = getBrowser()) === null || _a === void 0 ? void 0 : _a.name) === 'Firefox';
+  let browser = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : getBrowser();
+  return (browser === null || browser === void 0 ? void 0 : browser.name) === 'Firefox' && browser.os !== 'iOS';
 }
-function isSafari() {
-  var _a;
-  return ((_a = getBrowser()) === null || _a === void 0 ? void 0 : _a.name) === 'Safari';
+/** Chrome on Chromium. Chrome on iOS runs WebKit, see {@link isSafariBased}. */
+function isChromiumBased() {
+  let browser = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : getBrowser();
+  return (browser === null || browser === void 0 ? void 0 : browser.name) === 'Chrome' && browser.os !== 'iOS';
+}
+function isSafariBased() {
+  let browser = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : getBrowser();
+  return (browser === null || browser === void 0 ? void 0 : browser.name) === 'Safari' || (browser === null || browser === void 0 ? void 0 : browser.os) === 'iOS';
 }
 function isWeb() {
   return typeof document !== 'undefined';
+}
+
+function getErrorDescription(error, errorCategory) {
+  if (error instanceof Error) {
+    if (error.name && error.message) {
+      return "".concat(error.name, ": ").concat(error.message);
+    }
+    return error.name;
+  }
+  return "Encountered unknown ".concat(errorCategory, " error: ").concat(String(error));
+}
+
+function isVideoFrame(frame) {
+  return 'type' in frame;
+}
+function importKey(keyBytes_1) {
+  return __awaiter(this, arguments, void 0, function (keyBytes) {
+    let algorithm = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : {
+      name: ENCRYPTION_ALGORITHM
+    };
+    let usage = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : 'encrypt';
+    return function* () {
+      // https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/importKey
+      return crypto.subtle.importKey('raw', keyBytes, algorithm, false, usage === 'derive' ? ['deriveBits', 'deriveKey'] : ['encrypt', 'decrypt']);
+    }();
+  });
+}
+function getAlgoOptions(algorithmName, salt) {
+  const textEncoder = new TextEncoder();
+  const encodedSalt = textEncoder.encode(salt);
+  switch (algorithmName) {
+    case 'HKDF':
+      return {
+        name: 'HKDF',
+        salt: encodedSalt,
+        hash: 'SHA-256',
+        info: new ArrayBuffer(128)
+      };
+    case 'PBKDF2':
+      {
+        return {
+          name: 'PBKDF2',
+          salt: encodedSalt,
+          hash: 'SHA-256',
+          iterations: 100000
+        };
+      }
+    default:
+      throw new Error("algorithm ".concat(algorithmName, " is currently unsupported"));
+  }
+}
+/**
+ * Derives a set of keys from the master key.
+ * See https://tools.ietf.org/html/draft-omara-sframe-00#section-4.3.1
+ */
+function deriveKeys(material, options) {
+  return __awaiter(this, void 0, void 0, function* () {
+    const algorithmOptions = getAlgoOptions(material.algorithm.name, options.ratchetSalt);
+    // https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey#HKDF
+    // https://developer.mozilla.org/en-US/docs/Web/API/HkdfParams
+    const encryptionKey = yield crypto.subtle.deriveKey(algorithmOptions, material, {
+      name: ENCRYPTION_ALGORITHM,
+      length: options.keySize
+    }, false, ['encrypt', 'decrypt']);
+    return {
+      material,
+      encryptionKey
+    };
+  });
+}
+/**
+ * Ratchets a key. See
+ * https://tools.ietf.org/html/draft-omara-sframe-00#section-4.3.5.1
+ */
+function ratchet(material, salt) {
+  return __awaiter(this, void 0, void 0, function* () {
+    const algorithmOptions = getAlgoOptions(material.algorithm.name, salt);
+    // https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveBits
+    return crypto.subtle.deriveBits(algorithmOptions, material, 256);
+  });
+}
+function needsRbspUnescaping(frameData) {
+  for (var i = 0; i < frameData.length - 3; i++) {
+    if (frameData[i] == 0 && frameData[i + 1] == 0 && frameData[i + 2] == 3) return true;
+  }
+  return false;
+}
+function parseRbsp(stream) {
+  const dataOut = [];
+  var length = stream.length;
+  for (var i = 0; i < stream.length;) {
+    // Be careful about over/underflow here. byte_length_ - 3 can underflow, and
+    // i + 3 can overflow, but byte_length_ - i can't, because i < byte_length_
+    // above, and that expression will produce the number of bytes left in
+    // the stream including the byte at i.
+    if (length - i >= 3 && !stream[i] && !stream[i + 1] && stream[i + 2] == 3) {
+      // Two rbsp bytes.
+      dataOut.push(stream[i++]);
+      dataOut.push(stream[i++]);
+      // Skip the emulation byte.
+      i++;
+    } else {
+      // Single rbsp byte.
+      dataOut.push(stream[i++]);
+    }
+  }
+  return new Uint8Array(dataOut);
+}
+const kZerosInStartSequence = 2;
+const kEmulationByte = 3;
+/**
+ * Inserts an emulation prevention byte before every byte <= 3 that follows two zeros.
+ * Returns `dataIn` itself when nothing needs escaping, which is the case for almost
+ * every encrypted frame. Callers must not mutate the result in place.
+ */
+function writeRbsp(dataIn) {
+  // Indices of the bytes that need an emulation byte in front of them.
+  const escapes = [];
+  let numConsecutiveZeros = 0;
+  for (let i = 0; i < dataIn.length; ++i) {
+    const byte = dataIn[i];
+    if (byte <= kEmulationByte && numConsecutiveZeros >= kZerosInStartSequence) {
+      escapes.push(i);
+      numConsecutiveZeros = 0;
+    }
+    numConsecutiveZeros = byte === 0 ? numConsecutiveZeros + 1 : 0;
+  }
+  if (escapes.length === 0) {
+    return dataIn;
+  }
+  const dataOut = new Uint8Array(dataIn.length + escapes.length);
+  let from = 0;
+  for (let k = 0; k < escapes.length; ++k) {
+    // Shifted by k for the emulation bytes already written.
+    dataOut.set(dataIn.subarray(from, escapes[k]), from + k);
+    dataOut[escapes[k] + k] = kEmulationByte;
+    from = escapes[k];
+  }
+  dataOut.set(dataIn.subarray(from), from + escapes.length);
+  return dataOut;
+}
+
+class DataCryptor {
+  static makeIV(timestamp) {
+    const iv = new ArrayBuffer(12);
+    const ivView = new DataView(iv);
+    const randomBytes = crypto.getRandomValues(new Uint32Array(1));
+    ivView.setUint32(0, randomBytes[0]);
+    ivView.setUint32(4, timestamp);
+    ivView.setUint32(8, timestamp - DataCryptor.sendCount % 0xffff);
+    DataCryptor.sendCount++;
+    return iv;
+  }
+  static encrypt(data, keys) {
+    return __awaiter(this, void 0, void 0, function* () {
+      const iv = DataCryptor.makeIV(performance.now());
+      const keySet = yield keys.getKeySet();
+      if (!keySet) {
+        throw new Error('No key set found');
+      }
+      const cipherText = yield crypto.subtle.encrypt({
+        name: ENCRYPTION_ALGORITHM,
+        iv
+      }, keySet.encryptionKey, new Uint8Array(data));
+      return {
+        payload: new Uint8Array(cipherText),
+        iv: new Uint8Array(iv),
+        keyIndex: keys.getCurrentKeyIndex()
+      };
+    });
+  }
+  static decrypt(data_1, iv_1, keys_1) {
+    return __awaiter(this, arguments, void 0, function (data, iv, keys) {
+      let keyIndex = arguments.length > 3 && arguments[3] !== undefined ? arguments[3] : 0;
+      let initialMaterial = arguments.length > 4 ? arguments[4] : undefined;
+      let ratchetOpts = arguments.length > 5 && arguments[5] !== undefined ? arguments[5] : {
+        ratchetCount: 0
+      };
+      return function* () {
+        var _a;
+        const keySet = yield keys.getKeySet(keyIndex);
+        if (!keySet) {
+          throw new Error('No key set found');
+        }
+        try {
+          const plainText = yield crypto.subtle.decrypt({
+            name: ENCRYPTION_ALGORITHM,
+            iv
+          }, (_a = ratchetOpts.encryptionKey) !== null && _a !== void 0 ? _a : keySet.encryptionKey, new Uint8Array(data));
+          return {
+            payload: new Uint8Array(plainText)
+          };
+        } catch (error) {
+          if (keys.keyProviderOptions.ratchetWindowSize > 0) {
+            if (ratchetOpts.ratchetCount < keys.keyProviderOptions.ratchetWindowSize) {
+              workerLogger.debug("DataCryptor: ratcheting key attempt ".concat(ratchetOpts.ratchetCount, " of ").concat(keys.keyProviderOptions.ratchetWindowSize, ", for data packet"));
+              let ratchetedKeySet;
+              let ratchetResult;
+              if ((initialMaterial !== null && initialMaterial !== void 0 ? initialMaterial : keySet) === keys.getKeySet(keyIndex)) {
+                // only ratchet if the currently set key is still the same as the one used to decrypt this frame
+                // if not, it might be that a different frame has already ratcheted and we try with that one first
+                ratchetResult = yield keys.ratchetKey(keyIndex, false);
+                ratchetedKeySet = yield deriveKeys(ratchetResult.cryptoKey, keys.keyProviderOptions);
+              }
+              const decryptedData = yield DataCryptor.decrypt(data, iv, keys, keyIndex, initialMaterial !== null && initialMaterial !== void 0 ? initialMaterial : keySet, {
+                ratchetCount: ratchetOpts.ratchetCount + 1,
+                encryptionKey: ratchetedKeySet === null || ratchetedKeySet === void 0 ? void 0 : ratchetedKeySet.encryptionKey
+              });
+              if (decryptedData && ratchetedKeySet) {
+                // before updating the keys, make sure that the keySet used for this frame is still the same as the currently set key
+                // if it's not, a new key might have been set already, which we don't want to override
+                if ((initialMaterial !== null && initialMaterial !== void 0 ? initialMaterial : keySet) === keys.getKeySet(keyIndex)) {
+                  keys.setKeySet(ratchetedKeySet, keyIndex, ratchetResult);
+                  // decryption was successful, set the new key index to reflect the ratcheted key set
+                  keys.setCurrentKeyIndex(keyIndex);
+                }
+              }
+              return decryptedData;
+            } else {
+              /**
+               * Because we only set a new key once decryption has been successful,
+               * we can be sure that we don't need to reset the key to the initial material at this point
+               * as the key has not been updated on the keyHandler instance
+               */
+              workerLogger.warn('DataCryptor: maximum ratchet attempts exceeded');
+              throw new CryptorError("DataCryptor: valid key missing for participant ".concat(keys.participantIdentity), CryptorErrorReason.InvalidKey, keys.participantIdentity);
+            }
+          } else {
+            throw new CryptorError("DataCryptor: Decryption failed: ".concat(getErrorDescription(error, 'decryption')), CryptorErrorReason.InvalidKey, keys.participantIdentity);
+          }
+        }
+      }();
+    });
+  }
+}
+DataCryptor.sendCount = 0;
+
+/**
+ * Per-key rate limiter for repeated errors. Prevents log/emit floods and the
+ * unbounded map growth that a per-event log would cause when a broken key
+ * keeps producing failures.
+ */
+class ErrorRateLimiter {
+  constructor() {
+    let throttleMs = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : 1000;
+    let windowMs = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : 60000;
+    let maxPerWindow = arguments.length > 2 && arguments[2] !== undefined ? arguments[2] : 5;
+    this.throttleMs = throttleMs;
+    this.windowMs = windowMs;
+    this.maxPerWindow = maxPerWindow;
+    this.lastAt = new Map();
+    this.counts = new Map();
+  }
+  reset() {
+    this.lastAt.clear();
+    this.counts.clear();
+  }
+  countFor(key) {
+    var _a;
+    return (_a = this.counts.get(key)) !== null && _a !== void 0 ? _a : 0;
+  }
+  /**
+   * Returns true if the caller should emit for this key. Invokes `onSuppress`
+   * exactly once per window when the per-window limit is first crossed.
+   */
+  shouldEmit(key, onSuppress) {
+    var _a, _b;
+    const now = Date.now();
+    const last = (_a = this.lastAt.get(key)) !== null && _a !== void 0 ? _a : 0;
+    const count = (_b = this.counts.get(key)) !== null && _b !== void 0 ? _b : 0;
+    if (now - last > this.windowMs) {
+      this.counts.set(key, 0);
+      this.lastAt.set(key, now);
+      return true;
+    }
+    if (now - last < this.throttleMs) return false;
+    if (count >= this.maxPerWindow) {
+      if (count === this.maxPerWindow) {
+        onSuppress === null || onSuppress === void 0 ? void 0 : onSuppress();
+        this.counts.set(key, count + 1);
+      }
+      return false;
+    }
+    this.lastAt.set(key, now);
+    this.counts.set(key, count + 1);
+    return true;
+  }
 }
 
 function hasFrameMetadataPublishOptions(options) {
   return !!((options === null || options === void 0 ? void 0 : options.timestamp) || (options === null || options === void 0 ? void 0 : options.frameId));
 }
 
-const PACKET_TRAILER_MAGIC = Uint8Array.from(['L'.charCodeAt(0), 'K'.charCodeAt(0), 'T'.charCodeAt(0), 'S'.charCodeAt(0)]);
+const PACKET_TRAILER_MAGIC = /* @__PURE__ */Uint8Array.from(['L'.charCodeAt(0), 'K'.charCodeAt(0), 'T'.charCodeAt(0), 'S'.charCodeAt(0)]);
 const PACKET_TRAILER_TIMESTAMP_TAG = 0x01;
 const PACKET_TRAILER_FRAME_ID_TAG = 0x02;
 const PACKET_TRAILER_USER_DATA_TAG = 0x03;
@@ -6330,8 +6544,14 @@ function isH265SliceNALU(naluType) {
  * @returns Detected codec type
  */
 function detectCodecFromNALUs(data, naluIndices) {
+  // h264 runs to completion first. Several non-slice h264 NALUs read as h265 slice types
+  // (AUD 0x09 -> STSA_N, SEI 0x06 -> TSA_R), so interleaving the two checks lets one of
+  // those outrank the real h264 slice that follows it. The reverse cannot happen: h265
+  // header bytes are even at nuh_layer_id 0, so they never mask to an h264 slice type.
   for (const naluIndex of naluIndices) {
     if (isH264SliceNALU(parseH264NALUType(data[naluIndex]))) return 'h264';
+  }
+  for (const naluIndex of naluIndices) {
     if (isH265SliceNALU(parseH265NALUType(data[naluIndex]))) return 'h265';
   }
   return 'unknown';
@@ -6358,6 +6578,34 @@ function findSliceNALUUnencryptedBytes(data, naluIndices, codec) {
     }
   }
   return null;
+}
+/**
+ * Read pic_parameter_set_id from an H.264 IDR slice NALU, the way a WebRTC receiver does before
+ * its decrypt transform runs. An h265 NALU header byte is even, so it never reads as an IDR here.
+ * @param nalu Bytes from the NALU header on
+ * @returns The PPS id, or null if `nalu` is not an IDR slice or ends inside the field
+ */
+function parseH264IdrPpsId(nalu) {
+  if (parseH264NALUType(nalu[0]) !== H264NALUType.SLICE_IDR) {
+    return null;
+  }
+  // first_mb_in_slice, slice_type and pic_parameter_set_id are the first three ue(v) fields.
+  // 16 bytes hold all three.
+  const rbsp = parseRbsp(nalu.subarray(1, 17));
+  const bitLength = rbsp.length * 8;
+  let bit = 0;
+  const readBit = () => rbsp[bit >> 3] >> 7 - (bit++ & 7) & 1;
+  const readUe = () => {
+    let zeros = 0;
+    while (readBit() === 0 && bit < bitLength) zeros++;
+    let value = 1;
+    for (let i = 0; i < zeros; i++) value = value * 2 + readBit();
+    return value - 1;
+  };
+  readUe();
+  readUe();
+  const ppsId = readUe();
+  return bit <= bitLength ? ppsId : null;
 }
 /**
  * Find all NALU start indices in a byte stream
@@ -6409,12 +6657,21 @@ function findNALUIndices(stream) {
 /**
  * Process NALU data for frame encryption, detecting codec and finding unencrypted bytes
  * @param data Frame data
- * @param knownCodec Known codec from other sources (optional)
+ * @param knownCodec Codec from other sources, used only when the bytes are inconclusive (optional)
  * @returns NALU processing result
  */
 function processNALUsForEncryption(data, knownCodec) {
   const naluIndices = findNALUIndices(data);
-  const detectedCodec = knownCodec !== null && knownCodec !== void 0 ? knownCodec : detectCodecFromNALUs(data, naluIndices);
+  // The bytes outrank knownCodec, which can be the codec the client asked for rather than the
+  // one that was negotiated. Parsing the wrong one mis-slices without raising anything: the
+  // offset lands before the real slice header, so the header itself gets encrypted.
+  // That holds in one direction only. An h264 access unit carrying no slice NALU but carrying
+  // an AUD or SEI that reads as an h265 slice now slices there instead of throwing. No real
+  // WebRTC access unit can reach it, because every one of them carries a type 1 or 5 slice.
+  let detectedCodec = detectCodecFromNALUs(data, naluIndices);
+  if (detectedCodec === 'unknown') {
+    detectedCodec = knownCodec !== null && knownCodec !== void 0 ? knownCodec : 'unknown';
+  }
   if (detectedCodec === 'unknown') {
     return {
       unencryptedBytes: 0,
@@ -6431,6 +6688,44 @@ function processNALUsForEncryption(data, knownCodec) {
     detectedCodec,
     requiresNALUProcessing: true
   };
+}
+/**
+ * Rewrite every 3-byte Annex B start code (00 00 01) in `data` to the 4-byte form (00 00 00 01).
+ *
+ * WebRTC's H.264/H.265 depacketizer always reconstructs NALUs with 4-byte start codes, regardless
+ * of what the encoder emitted. Some encoders (e.g. Intel Quick Sync) emit 3-byte start codes, so
+ * the unencrypted header a receiver sees would differ from what the sender authenticated as
+ * AES-GCM additionalData. Normalizing on the sender makes both sides agree.
+ *
+ * Returns `data` unchanged (same instance) when it contains no 3-byte start codes.
+ */
+function normalizeAnnexBStartCodes(data) {
+  const shortStartCodes = [];
+  for (let i = 0; i + 2 < data.length;) {
+    if (data[i + 2] === 0) {
+      i += 1;
+      continue;
+    }
+    if (data[i + 2] === 1 && data[i] === 0 && data[i + 1] === 0 && (i === 0 || data[i - 1] !== 0)) {
+      shortStartCodes.push(i);
+    }
+    // data[i + 2] is non-zero, so no start code can begin at i + 1 or i + 2 either.
+    i += 3;
+  }
+  if (shortStartCodes.length === 0) {
+    return data;
+  }
+  // The new array is zero-filled, so the one-byte gap left before each short start code becomes
+  // the inserted leading 00.
+  const result = new Uint8Array(data.length + shortStartCodes.length);
+  let from = 0;
+  for (let inserted = 0; inserted < shortStartCodes.length; inserted++) {
+    const to = shortStartCodes[inserted];
+    result.set(data.subarray(from, to), from + inserted);
+    from = to;
+  }
+  result.set(data.subarray(from), from + shortStartCodes.length);
+  return result;
 }
 
 /**
@@ -6476,7 +6771,16 @@ function identifySifPayload(data) {
   });
 }
 
-const encryptionEnabledMap = new Map();
+/**
+ * With one bit of the PPS id encrypted, each attempt matches with probability 1/2, so 16 attempts
+ * all miss with probability 2^-16. After the last attempt the frame goes out as it is.
+ */
+const MAX_PPS_ID_ENCRYPT_ATTEMPTS = 16;
+let localEncryptionEnabled;
+/** Sets whether local media is encrypted. */
+function setLocalEncryptionEnabled(enabled) {
+  localEncryptionEnabled = enabled;
+}
 class BaseFrameCryptor extends eventsExports.EventEmitter {
   encodeFunction(encodedFrame, controller) {
     throw Error('not implemented for subclass');
@@ -6500,19 +6804,15 @@ class FrameCryptor extends BaseFrameCryptor {
      */
     this.hasFrameMetadata = false;
     this.frameMetadataFrameId = 0;
-    /**
-     * Throttling mechanism for decryption errors to prevent memory leaks
-     */
-    this.lastErrorTimestamp = new Map();
-    this.errorCounts = new Map();
-    this.ERROR_THROTTLE_MS = 1000; // Emit error at most once per second
-    this.MAX_ERRORS_PER_MINUTE = 5; // Maximum errors to emit per minute per key
-    this.ERROR_WINDOW_MS = 60000; // 1 minute window
+    this.errorLimiter = new ErrorRateLimiter();
+    /** grace period for a teardown or a resubscribe to land before we report a stalled track */
+    this.UNDECRYPTED_TRACK_GRACE_MS = 2000;
     /**
      * Tracks (participant, trackId, payloadType) tuples for which we've already logged a NALU
      * fallback, so a persistent bad state doesn't flood the console (Firefox doesn't filter debug).
      */
     this.loggedNALUFallbacks = new Set();
+    this.trackId = opts.trackId;
     this.sendCounts = new Map();
     this.keys = opts.keys;
     this.participantIdentity = opts.participantIdentity;
@@ -6552,25 +6852,97 @@ class FrameCryptor extends BaseFrameCryptor {
   }
   unsetParticipant() {
     workerLogger.debug('unsetting participant', this.logContext);
-    if (this.currentTransform) {
-      this.currentTransform = undefined;
-    }
+    // NOTE: deliberately does not clear `currentTransform`. Nothing here cancels
+    // the pipe, so the transform really is still running and clearing it would
+    // desync our bookkeeping from reality -- which previously let a later
+    // resubscribe skip setup while frames kept flowing through a cryptor with no
+    // participant assigned.
+    clearTimeout(this.undecryptedTrackTimeout);
+    this.undecryptedTrackTimeout = undefined;
     this.participantIdentity = undefined;
-    this.lastErrorTimestamp = new Map();
-    this.errorCounts = new Map();
+    this.encrypted = undefined;
+    this.errorLimiter.reset();
+  }
+  /**
+   * Sets whether the received track is encrypted, from the track's own publication.
+   */
+  setEncrypted(encrypted) {
+    this.encrypted = encrypted;
   }
   isEnabled() {
-    if (this.participantIdentity) {
-      return encryptionEnabledMap.get(this.participantIdentity);
-    } else {
-      return undefined;
-    }
+    return this.participantIdentity ? this.encrypted : undefined;
   }
   getParticipantIdentity() {
     return this.participantIdentity;
   }
   getTrackId() {
     return this.trackId;
+  }
+  /**
+   * Re-point this cryptor at a new trackId, keeping its (already transferred)
+   * encoded streams. Used when a transceiver is reused for a new track.
+   */
+  setTrackId(trackId) {
+    if (this.trackId === trackId) {
+      return;
+    }
+    workerLogger.debug('re-pointing cryptor at new trackId', Object.assign(Object.assign({}, this.logContext), {
+      newTrackId: trackId
+    }));
+    this.trackId = trackId;
+  }
+  hasActiveTransform() {
+    return !!this.currentTransform;
+  }
+  /**
+   * A track that is subscribed and known to be encrypted, but has no transform to
+   * decrypt it, will never produce a decodable frame again. That state used to be
+   * completely silent (a black tile and endless PLIs), so report it.
+   *
+   * Deferred, because on teardown the encoded streams routinely close before the
+   * 'removeTransform' message arrives -- checking immediately would cry wolf on
+   * every unsubscribe.
+   *
+   * Only meaningful while decoding: a sender's pipe closing on unpublish is
+   * routine and has no 'removeTransform' equivalent to quiet it down.
+   */
+  scheduleUndecryptedTrackWatchdog(operation) {
+    clearTimeout(this.undecryptedTrackTimeout);
+    this.undecryptedTrackTimeout = undefined;
+    if (operation !== 'decode') {
+      return;
+    }
+    this.undecryptedTrackTimeout = setTimeout(() => {
+      if (this.currentTransform || !this.isEnabled()) {
+        return;
+      }
+      workerLogger.warn('encrypted track has no active decrypt transform', this.logContext);
+      this.emitThrottledError(new CryptorError("no active decrypt transform for encrypted track ".concat(this.trackId), CryptorErrorReason.InternalError, this.participantIdentity));
+    }, this.UNDECRYPTED_TRACK_GRACE_MS);
+  }
+  /**
+   * Re-establish the transform if it is gone while we still own the encoded
+   * streams, e.g. after a pipe died on its own (the swallowed
+   * 'Destination stream closed') or when a reused transceiver never got a new
+   * pipeline. Without this the frames pile up in a readable nobody reads and the
+   * decoder starves, which shows up as a permanently black tile.
+   */
+  ensureTransform() {
+    if (this.currentTransform) {
+      return true;
+    }
+    if (!this.retainedStreams || this.trackId === undefined) {
+      workerLogger.warn('no streams retained, cannot re-establish transform', this.logContext);
+      return false;
+    }
+    const _this$retainedStreams = this.retainedStreams,
+      readable = _this$retainedStreams.readable,
+      writable = _this$retainedStreams.writable,
+      operation = _this$retainedStreams.operation;
+    workerLogger.info('re-establishing transform', Object.assign(Object.assign({}, this.logContext), {
+      operation
+    }));
+    return this.setupTransform(operation, readable, writable, this.trackId);
   }
   /**
    * Update the video codec used by the mediaStreamTrack
@@ -6598,7 +6970,8 @@ class FrameCryptor extends BaseFrameCryptor {
     this.frameMetadataOpts = frameMetadata;
     this.frameMetadataFrameId = 0;
   }
-  setupTransform(operation, readable, writable, trackId, isReuse, codec, frameMetadata) {
+  setupTransform(operation, readable, writable, trackId, codec, frameMetadata) {
+    var _a;
     if (codec) {
       workerLogger.info('setting codec on cryptor to', {
         codec
@@ -6612,18 +6985,17 @@ class FrameCryptor extends BaseFrameCryptor {
       operation,
       passedTrackId: trackId,
       codec,
-      isReuse,
       hasCurrentTransform: !!this.currentTransform
     }, this.logContext));
-    // Always update trackId, even on reuse
     this.trackId = trackId;
-    // If we're reusing and have an active transform skip setup
-    if (isReuse && this.currentTransform && readable === this.currentTransform.readable && writable === this.currentTransform.writable) {
-      workerLogger.debug('reusing existing transform', Object.assign(Object.assign({}, this.logContext), {
-        trackId
-      }));
-      return;
-    }
+    // Retain the streams so we can rebuild the pipe later even if this cryptor
+    // gets detached from its participant in between (see `ensureTransform`).
+    this.retainedStreams = {
+      readable,
+      writable,
+      operation
+    };
+    clearTimeout(this.undecryptedTrackTimeout);
     const symbol = Symbol('transform');
     const transformFn = operation === 'encode' ? this.encodeFunction : this.decodeFunction;
     const transformStream = new TransformStream({
@@ -6637,26 +7009,43 @@ class FrameCryptor extends BaseFrameCryptor {
       trackId,
       symbol
     };
-    readable.pipeThrough(transformStream).pipeTo(writable).catch(e => {
-      if (e instanceof TypeError && e.message === 'Destination stream closed') {
-        // this can happen when subscriptions happen in quick successions, but doesn't influence functionality
-        workerLogger.debug('destination stream closed');
-      } else {
-        workerLogger.warn('transform error', Object.assign({
-          error: e
-        }, this.logContext));
-        this.emit(CryptorEvent.Error, e instanceof CryptorError ? e : new CryptorError(e.message, undefined, this.participantIdentity));
-      }
-    }).finally(() => {
-      var _a;
-      // Only clear currentTransform if it's still the same one we started
+    // pipeThrough/pipeTo throw synchronously on an already locked stream, which
+    // would bypass the .catch below and leave us with no transform at all.
+    try {
+      readable.pipeThrough(transformStream).pipeTo(writable).catch(e => {
+        if (e instanceof TypeError && e.message === 'Destination stream closed') {
+          // this can happen when subscriptions happen in quick successions, but doesn't influence functionality
+          workerLogger.debug('destination stream closed');
+        } else {
+          workerLogger.warn('transform error', Object.assign({
+            error: e
+          }, this.logContext));
+          this.emit(CryptorEvent.Error, e instanceof CryptorError ? e : new CryptorError(e.message, undefined, this.participantIdentity));
+        }
+      }).finally(() => {
+        var _a;
+        // Only clear currentTransform if it's still the same one we started
+        if (((_a = this.currentTransform) === null || _a === void 0 ? void 0 : _a.symbol) === symbol) {
+          workerLogger.debug('transform completed', Object.assign(Object.assign({}, this.logContext), {
+            trackId
+          }));
+          this.currentTransform = undefined;
+        }
+        // A pipe ending while the track is still assigned to a participant that
+        // publishes encrypted media means we have silently stopped decrypting.
+        this.scheduleUndecryptedTrackWatchdog(operation);
+      });
+    } catch (e) {
       if (((_a = this.currentTransform) === null || _a === void 0 ? void 0 : _a.symbol) === symbol) {
-        workerLogger.debug('transform completed', Object.assign(Object.assign({}, this.logContext), {
-          trackId
-        }));
         this.currentTransform = undefined;
       }
-    });
+      workerLogger.error('failed to set up transform', Object.assign({
+        error: e
+      }, this.logContext));
+      this.emit(CryptorEvent.Error, e instanceof CryptorError ? e : new CryptorError(e.message, CryptorErrorReason.InternalError, this.participantIdentity));
+      return false;
+    }
+    return true;
   }
   setSifTrailer(trailer) {
     workerLogger.debug('setting SIF trailer', Object.assign(Object.assign({}, this.logContext), {
@@ -6664,58 +7053,22 @@ class FrameCryptor extends BaseFrameCryptor {
     }));
     this.sifTrailer = trailer;
   }
-  /**
-   * Checks if we should emit an error based on throttling rules to prevent memory leaks
-   * @param errorKey - unique key identifying the error context
-   * @returns true if the error should be emitted, false otherwise
-   */
-  shouldEmitError(errorKey) {
-    var _a, _b;
-    const now = Date.now();
-    const lastErrorTime = (_a = this.lastErrorTimestamp.get(errorKey)) !== null && _a !== void 0 ? _a : 0;
-    const errorCount = (_b = this.errorCounts.get(errorKey)) !== null && _b !== void 0 ? _b : 0;
-    // Reset count if we're in a new time window
-    if (now - lastErrorTime > this.ERROR_WINDOW_MS) {
-      this.errorCounts.set(errorKey, 0);
-      this.lastErrorTimestamp.set(errorKey, now);
-      return true;
-    }
-    // Check if we've exceeded the throttle time
-    if (now - lastErrorTime < this.ERROR_THROTTLE_MS) {
-      return false;
-    }
-    // Check if we've exceeded the max errors per window
-    if (errorCount >= this.MAX_ERRORS_PER_MINUTE) {
-      // Only log a warning once when hitting the limit
-      if (errorCount === this.MAX_ERRORS_PER_MINUTE) {
-        workerLogger.warn("Suppressing further decryption errors for ".concat(this.participantIdentity), Object.assign(Object.assign({}, this.logContext), {
-          errorKey
-        }));
-        this.errorCounts.set(errorKey, errorCount + 1);
-      }
-      return false;
-    }
-    // Update tracking
-    this.lastErrorTimestamp.set(errorKey, now);
-    this.errorCounts.set(errorKey, errorCount + 1);
-    return true;
-  }
-  /**
-   * Emits a throttled error to prevent memory leaks from repeated decryption failures
-   * @param error - the CryptorError to emit
-   */
   emitThrottledError(error) {
-    var _a;
     const errorKey = "".concat(this.participantIdentity, "-").concat(error.reason, "-decrypt");
-    if (this.shouldEmitError(errorKey)) {
-      const errorCount = (_a = this.errorCounts.get(errorKey)) !== null && _a !== void 0 ? _a : 0;
-      if (errorCount > 1) {
-        workerLogger.debug("Decryption error (".concat(errorCount, " occurrences in window)"), Object.assign(Object.assign({}, this.logContext), {
-          reason: CryptorErrorReason[error.reason]
-        }));
-      }
-      this.emit(CryptorEvent.Error, error);
+    const emit = this.errorLimiter.shouldEmit(errorKey, () => {
+      workerLogger.warn("Suppressing further decryption errors for ".concat(this.participantIdentity), Object.assign(Object.assign({}, this.logContext), {
+        errorKey
+      }));
+    });
+    if (!emit) return false;
+    const count = this.errorLimiter.countFor(errorKey);
+    if (count > 1) {
+      workerLogger.debug("Decryption error (".concat(count, " occurrences in window)"), Object.assign(Object.assign({}, this.logContext), {
+        reason: CryptorErrorReason[error.reason]
+      }));
     }
+    this.emit(CryptorEvent.Error, error);
+    return true;
   }
   /**
    * Function that will be injected in a stream and will encrypt the given encoded frames.
@@ -6741,12 +7094,16 @@ class FrameCryptor extends BaseFrameCryptor {
    */
   encodeFunction(encodedFrame, controller) {
     return __awaiter(this, void 0, void 0, function* () {
-      var _a;
+      var _a, _b;
       // skip for encryption and packet trailer writes for empty dtx frames
       if (encodedFrame.data.byteLength === 0) {
         return controller.enqueue(encodedFrame);
       }
-      if (!this.isEnabled()) {
+      if (localEncryptionEnabled === undefined) {
+        this.emitThrottledError(new CryptorError("encryption state unknown for track ".concat(this.trackId, ", dropping frame"), CryptorErrorReason.InternalError, this.participantIdentity));
+        return;
+      }
+      if (!localEncryptionEnabled) {
         this.appendFrameMetadata(encodedFrame);
         return controller.enqueue(encodedFrame);
       }
@@ -6758,10 +7115,15 @@ class FrameCryptor extends BaseFrameCryptor {
       const encryptionKey = keySet.encryptionKey;
       const keyIndex = this.keys.getCurrentKeyIndex();
       if (encryptionKey) {
-        const iv = this.makeIV((_a = encodedFrame.getMetadata().synchronizationSource) !== null && _a !== void 0 ? _a : -1, encodedFrame.timestamp);
+        let iv = this.makeIV((_a = encodedFrame.getMetadata().synchronizationSource) !== null && _a !== void 0 ? _a : -1, encodedFrame.timestamp);
         let frameInfo = this.getUnencryptedBytes(encodedFrame);
         // Thіs is not encrypted and contains the VP8 payload descriptor or the Opus TOC byte.
-        const frameHeader = new Uint8Array(encodedFrame.data, 0, frameInfo.unencryptedBytes);
+        let frameHeader = new Uint8Array(encodedFrame.data, 0, frameInfo.unencryptedBytes);
+        if (frameInfo.requiresNALUProcessing) {
+          // The receiver's depacketizer rebuilds NALUs with 4-byte start codes, so authenticate (and
+          // send) the header in that form or decryption fails for encoders emitting 3-byte ones.
+          frameHeader = normalizeAnnexBStartCodes(frameHeader);
+        }
         // Frame trailer contains the R|IV_LENGTH and key index
         const frameTrailer = new Uint8Array(2);
         frameTrailer[0] = IV_LENGTH;
@@ -6774,11 +7136,34 @@ class FrameCryptor extends BaseFrameCryptor {
         // payload  |IV...(length = IV_LENGTH)|R|IV_LENGTH|KID |
         // ---------+-------------------------+-+---------+----
         try {
-          const cipherText = yield crypto.subtle.encrypt({
-            name: ENCRYPTION_ALGORITHM,
-            iv,
-            additionalData: new Uint8Array(encodedFrame.data, 0, frameHeader.byteLength)
-          }, encryptionKey, new Uint8Array(encodedFrame.data, frameInfo.unencryptedBytes));
+          // Chrome reads pic_parameter_set_id from an H.264 IDR slice before the decrypt transform,
+          // and drops the keyframe if the id names an unknown PPS. Some encoders put the id past the
+          // unencrypted bytes (#2180), so encrypt again with a fresh IV until the sent bits still
+          // read as the true id. The receiver takes the IV from the trailer, so it needs no change.
+          const sliceStart = frameInfo.unencryptedBytes - 2;
+          const ppsId = frameInfo.requiresNALUProcessing ? parseH264IdrPpsId(new Uint8Array(encodedFrame.data, sliceStart)) : null;
+          let cipherText;
+          for (let attempt = 1;; attempt++) {
+            cipherText = yield crypto.subtle.encrypt({
+              name: ENCRYPTION_ALGORITHM,
+              iv,
+              additionalData: frameHeader
+            }, encryptionKey, new Uint8Array(encodedFrame.data, frameInfo.unencryptedBytes));
+            if (ppsId === null || attempt === MAX_PPS_ID_ENCRYPT_ATTEMPTS) {
+              break;
+            }
+            // The slice as the receiver sees it: its 2 unencrypted bytes, then the escaped
+            // ciphertext. writeRbsp works byte by byte, so escaping the first 16 bytes gives the
+            // start of the escaped frame, and a retry costs only the encryption.
+            const escapedStart = writeRbsp(new Uint8Array(cipherText, 0, 16));
+            const sentSlice = new Uint8Array(2 + escapedStart.byteLength);
+            sentSlice.set(new Uint8Array(encodedFrame.data, sliceStart, 2));
+            sentSlice.set(escapedStart, 2);
+            if (parseH264IdrPpsId(sentSlice) === ppsId) {
+              break;
+            }
+            iv = this.makeIV((_b = encodedFrame.getMetadata().synchronizationSource) !== null && _b !== void 0 ? _b : -1, encodedFrame.timestamp);
+          }
           let newDataWithoutHeader = new Uint8Array(cipherText.byteLength + iv.byteLength + frameTrailer.byteLength);
           newDataWithoutHeader.set(new Uint8Array(cipherText)); // add ciphertext.
           newDataWithoutHeader.set(new Uint8Array(iv), cipherText.byteLength); // append IV.
@@ -6794,7 +7179,9 @@ class FrameCryptor extends BaseFrameCryptor {
           return controller.enqueue(encodedFrame);
         } catch (e) {
           // TODO: surface this to the app.
-          workerLogger.error(e);
+          workerLogger.error("error while encrypting", Object.assign(Object.assign({}, this.logContext), {
+            error: e
+          }));
         }
       } else {
         workerLogger.debug('failed to encrypt, emitting error', this.logContext);
@@ -6837,9 +7224,29 @@ class FrameCryptor extends BaseFrameCryptor {
           // best-effort: never break the media pipeline if trailer parsing fails
         }
       }
-      if (!this.isEnabled() ||
-      // skip for decryption for empty dtx frames
-      encodedFrame.data.byteLength === 0) {
+      // skip decryption for empty dtx frames
+      if (encodedFrame.data.byteLength === 0) {
+        return controller.enqueue(encodedFrame);
+      }
+      const encryptionEnabled = this.isEnabled();
+      if (encryptionEnabled === undefined) {
+        // Either way we drop: forwarding would hand ciphertext straight to the
+        // decoder, which renders as a black frame and logs nothing.
+        if (this.participantIdentity === undefined) {
+          // The pipe outlived its subscription. Expected on unsubscribe/disconnect:
+          // we deliberately leave the pipe running so a reused transceiver can be
+          // re-pointed at a new track, so in-flight frames still arrive here for a
+          // moment. Not worth reporting -- the watchdog covers a track that stays
+          // subscribed without a transform.
+          workerLogger.debug('dropping frame for unassigned cryptor', this.logContext);
+          return;
+        }
+        // A live subscription whose encryption state we were never told about.
+        this.emitThrottledError(new CryptorError("encryption state unknown for track ".concat(this.trackId, ", dropping frame"), CryptorErrorReason.InternalError, this.participantIdentity));
+        return;
+      }
+      if (!encryptionEnabled) {
+        // participant is known to publish unencrypted media
         return controller.enqueue(encodedFrame);
       }
       if (isFrameServerInjected(encodedFrame.data, this.sifTrailer)) {
@@ -6880,8 +7287,10 @@ class FrameCryptor extends BaseFrameCryptor {
         }
       } else {
         // emit an error if the key index is out of bounds but the key handler thinks we still have a valid key
-        workerLogger.warn("skipping decryption due to missing key at index ".concat(keyIndex));
-        this.emitThrottledError(new CryptorError("missing key at index ".concat(keyIndex, " for participant ").concat(this.participantIdentity), CryptorErrorReason.MissingKey, this.participantIdentity));
+        const emitted = this.emitThrottledError(new CryptorError("missing key at index ".concat(keyIndex, " for participant ").concat(this.participantIdentity), CryptorErrorReason.MissingKey, this.participantIdentity));
+        if (emitted) {
+          workerLogger.warn("skipping decryption due to missing key at index ".concat(keyIndex));
+        }
         this.keys.decryptionFailure(keyIndex);
       }
     });
@@ -6973,7 +7382,7 @@ class FrameCryptor extends BaseFrameCryptor {
               throw new CryptorError("valid key missing for participant ".concat(_this.participantIdentity), CryptorErrorReason.InvalidKey, _this.participantIdentity);
             }
           } else {
-            throw new CryptorError("Decryption failed: ".concat(error.message), CryptorErrorReason.InvalidKey, _this.participantIdentity);
+            throw new CryptorError("Decryption failed: ".concat(getErrorDescription(error, 'decryption')), CryptorErrorReason.InvalidKey, _this.participantIdentity);
           }
         }
       }();
@@ -7064,7 +7473,7 @@ class FrameCryptor extends BaseFrameCryptor {
         };
       }
     } catch (e) {
-      this.logNALUFallbackOnce(fallbackKey, payloadType, e);
+      this.logNALUFallbackOnce(fallbackKey, frame, payloadType, detectedCodec, e);
     }
     // Fallback to VP8 handling
     return {
@@ -7076,14 +7485,18 @@ class FrameCryptor extends BaseFrameCryptor {
    * Logs a NALU processing fallback at most once per (participant, trackId, payloadType) tuple,
    * so a persistent bad state doesn't flood the console (Firefox doesn't filter debug).
    */
-  logNALUFallbackOnce(fallbackKey, payloadType, error) {
+  logNALUFallbackOnce(fallbackKey, frame, payloadType, detectedCodec, error) {
     if (this.loggedNALUFallbacks.has(fallbackKey)) {
       return;
     }
     this.loggedNALUFallbacks.add(fallbackKey);
     workerLogger.warn('NALU processing failed, falling back to VP8 handling', Object.assign({
       error,
-      payloadType
+      payloadType,
+      detectedCodec,
+      frameType: frame.type,
+      byteLength: frame.data.byteLength,
+      firstBytes: Array.from(new Uint8Array(frame.data, 0, Math.min(16, frame.data.byteLength))).map(b => b.toString(16).padStart(2, '0')).join(' ')
     }, this.logContext));
   }
   /**
@@ -7302,7 +7715,11 @@ class ParticipantKeyHandler extends eventsExports.EventEmitter {
   }
 }
 
-const participantCryptors = [];
+// senders and receivers have separate cryptors
+const cryptorsByOperation = {
+  encode: [],
+  decode: []
+};
 const participantKeys = new Map();
 let sharedKeyHandler;
 let messageQueue = new AsyncQueue();
@@ -7311,16 +7728,52 @@ let useSharedKey = false;
 let sifTrailer;
 let keyProviderOptions = KEY_PROVIDER_DEFAULTS;
 let rtpMap = new Map();
+const dataDecryptErrorLimiter = new ErrorRateLimiter();
 workerLogger.setDefaultLevel('info');
+// Forward worker log calls to the main thread so they reach any
+// setLogExtension consumer installed there. The main-thread workerLogger
+// re-emits them, which invokes both the console and the extension.
+workerLogger.methodFactory = methodName => (msg, context) => {
+  const plainContext = Object.assign({}, context);
+  for (const _ref of Object.entries(plainContext)) {
+    var _ref2 = _slicedToArray(_ref, 2);
+    const key = _ref2[0];
+    const value = _ref2[1];
+    if (value instanceof Error) {
+      plainContext[key] = toPlainError(value);
+    }
+  }
+  postMessage({
+    kind: 'log',
+    data: {
+      level: methodName,
+      msg,
+      context: context && plainContext
+    }
+  });
+};
+/** Safari before version 17 cannot post an `Error` to the page, so the worker posts this. */
+function toPlainError(error) {
+  return error instanceof Error ? {
+    name: error.name,
+    message: error.message,
+    stack: error.stack
+  } : {
+    name: 'Error',
+    message: String(error)
+  };
+}
+workerLogger.setLevel(workerLogger.getLevel());
 onmessage = ev => {
   messageQueue.run(() => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
     const _ev$data = ev.data,
       kind = _ev$data.kind,
       data = _ev$data.data;
     switch (kind) {
       case 'init':
         workerLogger.setLevel(data.loglevel);
-        workerLogger.info('worker initialized');
+        workerLogger.info('e2ee worker initialized');
         keyProviderOptions = data.keyProviderOptions;
         useSharedKey = !!data.keyProviderOptions.sharedKey;
         // acknowledge init successful
@@ -7332,32 +7785,33 @@ onmessage = ev => {
         };
         postMessage(ackMsg);
         break;
+      case 'setLogLevel':
+        workerLogger.setLevel(data.level);
+        break;
       case 'enable':
-        setEncryptionEnabled(data.enabled, data.participantIdentity);
+        if (data.local) {
+          setLocalEncryptionEnabled(data.enabled);
+        }
         workerLogger.info("updated e2ee enabled status for ".concat(data.participantIdentity, " to ").concat(data.enabled));
         // acknowledge enable call successful
         postMessage(ev.data);
         break;
       case 'decode':
-        let cryptor = getTrackCryptor(data.participantIdentity, data.trackId);
+        let cryptor = getTrackCryptor(kind, data.participantIdentity, data.trackId);
+        cryptor.setEncrypted(data.encrypted);
         cryptor.setHasFrameMetadata(data.hasPacketTrailer);
-        cryptor.setupTransform(kind, data.readableStream, data.writableStream, data.trackId, data.isReuse, data.codec);
+        cryptor.setupTransform(kind, data.readableStream, data.writableStream, data.trackId, data.codec);
         break;
       case 'encode':
-        let pubCryptor = getTrackCryptor(data.participantIdentity, data.trackId);
+        let pubCryptor = getTrackCryptor(kind, data.participantIdentity, data.trackId);
         pubCryptor.setHasFrameMetadata(data.hasPacketTrailer);
-        pubCryptor.setupTransform(kind, data.readableStream, data.writableStream, data.trackId, data.isReuse, data.codec, data.packetTrailer);
+        pubCryptor.setupTransform(kind, data.readableStream, data.writableStream, data.trackId, data.codec, data.packetTrailer);
         break;
       case 'encryptDataRequest':
         const _yield$DataCryptor$en = yield DataCryptor.encrypt(data.payload, getParticipantKeyHandler(data.participantIdentity)),
           encryptedPayload = _yield$DataCryptor$en.payload,
           iv = _yield$DataCryptor$en.iv,
           keyIndex = _yield$DataCryptor$en.keyIndex;
-        console.log('encrypted payload', {
-          original: data.payload,
-          encrypted: encryptedPayload,
-          iv
-        });
         postMessage({
           kind: 'encryptDataResponse',
           data: {
@@ -7380,16 +7834,26 @@ onmessage = ev => {
             }
           });
         } catch (error) {
-          // Send error back to main thread with uuid so it can reject the corresponding promise
-          workerLogger.error('DataCryptor decryption failed', {
-            error,
-            participantIdentity: data.participantIdentity,
-            uuid: data.uuid
+          // Send error back to main thread with uuid so it can reject the corresponding promise.
+          // The error response must always be posted so the awaiting future resolves; only the
+          // log is throttled to avoid flooding when a broken key keeps producing failures.
+          const errorKey = "".concat(data.participantIdentity, "-datadecrypt");
+          const shouldLog = dataDecryptErrorLimiter.shouldEmit(errorKey, () => {
+            workerLogger.warn("Suppressing further data decryption errors for ".concat(data.participantIdentity), {
+              errorKey
+            });
           });
+          if (shouldLog) {
+            workerLogger.error('DataCryptor decryption failed', {
+              error,
+              participantIdentity: data.participantIdentity,
+              uuid: data.uuid
+            });
+          }
           postMessage({
             kind: 'error',
             data: {
-              error: error instanceof Error ? error : new Error(String(error)),
+              error: toPlainError(error),
               uuid: data.uuid // Include uuid to match with the pending request
             }
           });
@@ -7409,23 +7873,40 @@ onmessage = ev => {
         unsetCryptorParticipant(data.trackId, data.participantIdentity);
         break;
       case 'updateCodec':
-        const trackCryptor = getTrackCryptor(data.participantIdentity, data.trackId);
-        trackCryptor.setVideoCodec(data.codec);
+        const trackCryptor = getTrackCryptor((_a = data.operation) !== null && _a !== void 0 ? _a : 'decode', data.participantIdentity, data.trackId, data.previousTrackId);
+        if (data.codec) {
+          trackCryptor.setVideoCodec(data.codec);
+        }
         trackCryptor.setHasFrameMetadata(data.hasPacketTrailer);
+        if (data.operation !== 'encode') {
+          trackCryptor.setEncrypted(data.encrypted);
+        }
         workerLogger.info('updated codec', {
           participantIdentity: data.participantIdentity,
           trackId: data.trackId,
+          previousTrackId: data.previousTrackId,
           codec: data.codec,
           hasPacketTrailer: data.hasPacketTrailer
         });
+        // Sent on transceiver reuse, where the main thread cannot hand us a new
+        // pipeline. If the previous one died in the meantime we have to rebuild it
+        // here or no frame ever gets decrypted again.
+        if (data.previousTrackId !== undefined && !trackCryptor.ensureTransform()) {
+          workerLogger.error('could not re-establish transform for reused receiver', {
+            participantIdentity: data.participantIdentity,
+            trackId: data.trackId,
+            previousTrackId: data.previousTrackId
+          });
+        }
+        break;
+      case 'setEncrypted':
+        getTrackCryptor('decode', data.participantIdentity, data.trackId).setEncrypted(data.encrypted);
         break;
       case 'setRTPMap':
         // this is only used for the local participant
         rtpMap = data.map;
-        participantCryptors.forEach(cr => {
-          if (cr.getParticipantIdentity() === data.participantIdentity) {
-            cr.setRtpMap(data.map);
-          }
+        cryptorsByOperation.encode.forEach(cr => {
+          cr.setRtpMap(data.map);
         });
         break;
       case 'ratchetRequest':
@@ -7452,8 +7933,25 @@ function handleRatchetRequest(data) {
     }
   });
 }
-function getTrackCryptor(participantIdentity, trackId) {
+function getTrackCryptor(operation, participantIdentity, trackId, previousTrackId) {
+  const participantCryptors = cryptorsByOperation[operation];
   let cryptors = participantCryptors.filter(c => c.getTrackId() === trackId);
+  if (cryptors.length === 0 && previousTrackId !== undefined && previousTrackId !== trackId) {
+    // A reused transceiver carries a new trackId, but the cryptor that owns this
+    // receiver's encoded streams is still keyed on the old one. Re-point it instead
+    // of creating a fresh cryptor that has no pipeline (and leaving the old one
+    // piping frames with no participant assigned).
+    const previous = participantCryptors.filter(c => c.getTrackId() === previousTrackId);
+    if (previous.length > 0) {
+      workerLogger.info('reusing cryptor from previous trackId', {
+        participantIdentity,
+        trackId,
+        previousTrackId
+      });
+      previous[0].setTrackId(trackId);
+      cryptors = previous;
+    }
+  }
   if (cryptors.length > 1) {
     const debugInfo = cryptors.map(c => {
       return {
@@ -7473,8 +7971,10 @@ function getTrackCryptor(participantIdentity, trackId) {
     if (!keyProviderOptions) {
       throw Error('Missing keyProvider options');
     }
+    // Set the trackId now: a message before the transform (`setEncrypted`) must find this cryptor.
     cryptor = new FrameCryptor({
       participantIdentity,
+      trackId,
       keys: getParticipantKeyHandler(participantIdentity),
       keyProviderOptions,
       sifTrailer
@@ -7508,7 +8008,7 @@ function getSharedKeyHandler() {
   return sharedKeyHandler;
 }
 function unsetCryptorParticipant(trackId, participantIdentity) {
-  const cryptors = participantCryptors.filter(c => c.getParticipantIdentity() === participantIdentity && c.getTrackId() === trackId);
+  const cryptors = cryptorsByOperation.decode.filter(c => c.getParticipantIdentity() === participantIdentity && c.getTrackId() === trackId);
   if (cryptors.length > 1) {
     workerLogger.error('Found multiple cryptors for the same participant and trackID combination', {
       trackId,
@@ -7525,12 +8025,6 @@ function unsetCryptorParticipant(trackId, participantIdentity) {
     cryptor.unsetParticipant();
   }
 }
-function setEncryptionEnabled(enable, participantIdentity) {
-  workerLogger.debug("setting encryption enabled for all tracks of ".concat(participantIdentity), {
-    enable
-  });
-  encryptionEnabledMap.set(participantIdentity, enable);
-}
 function setSharedKey(key, index, updateCurrentKeyIndex) {
   return __awaiter(this, void 0, void 0, function* () {
     workerLogger.info('set shared key', {
@@ -7544,7 +8038,11 @@ function setupCryptorErrorEvents(cryptor) {
     const msg = {
       kind: 'error',
       data: {
-        error: new Error("".concat(CryptorErrorReason[error.reason], ": ").concat(error.message)),
+        error: {
+          name: 'Error',
+          message: "".concat(CryptorErrorReason[error.reason], ": ").concat(error.message),
+          stack: error.stack
+        },
         participantIdentity: error.participantIdentity
       }
     };
@@ -7564,7 +8062,7 @@ function emitRatchetedKeys(ratchetResult, participantIdentity, keyIndex) {
 }
 function handleSifTrailer(trailer) {
   sifTrailer = trailer;
-  participantCryptors.forEach(c => {
+  cryptorsByOperation.decode.forEach(c => {
     c.setSifTrailer(trailer);
   });
 }
@@ -7582,14 +8080,19 @@ if (self.RTCTransformEvent) {
       codec = options.codec,
       hasPacketTrailer = options.hasPacketTrailer;
     messageQueue.run(() => __awaiter(void 0, void 0, void 0, function* () {
-      const cryptor = getTrackCryptor(participantIdentity, trackId);
+      const cryptor = getTrackCryptor(kind, participantIdentity, trackId);
+      // A `setEncrypted` message can arrive before this event. It is newer than the options,
+      // so the options only fill in a state the cryptor does not know yet.
+      if (kind === 'decode' && cryptor.isEnabled() === undefined) {
+        cryptor.setEncrypted(options.encrypted);
+      }
       cryptor.setHasFrameMetadata(hasPacketTrailer);
       workerLogger.debug('onrtctransform setup', {
         participantIdentity,
         trackId,
         codec
       });
-      cryptor.setupTransform(kind, transformer.readable, transformer.writable, trackId, false, codec, kind === 'encode' ? options.packetTrailer : undefined);
+      cryptor.setupTransform(kind, transformer.readable, transformer.writable, trackId, codec, kind === 'encode' ? options.packetTrailer : undefined);
     }));
   };
 }

@@ -222,10 +222,13 @@ neue Version herunterladen, Änderungen lesen, Dateien ersetzen, dann
 cd web && find vendor/pkgs public/vendor public/fonts -type f | LC_ALL=C sort | xargs shasum -a 256 > vendor/CHECKSUMS
 ```
 
-Eine Datei weicht vom Original ab: In `livekit-client.esm.mjs` (2.22.0) fehlte beim Senden die
-Kennzeichnung verschlüsselter Datenpakete, dadurch lehnte der Empfänger jede Datei ab. Die Zeile
-(Kommentar „Voxely: backported“) stammt aus einer neueren LiveKit-Version, die sie schon enthält;
-`web/tests/livekit-data.test.ts` prüft das nach jedem Update.
+Eine Datei weicht vom Original ab: `livekit-client.esm.mjs` (2.26.3) kennzeichnet verschlüsselte
+Datenpakete beim Senden nicht, dadurch würde der Empfänger jede Datei ablehnen. Die ergänzte Zeile
+(Kommentar „Voxely: from upstream“) ist bei LiveKit schon eingebaut (livekit/client-sdk-js, PR 2362),
+aber noch nicht veröffentlicht. Beim nächsten Update prüfen, ob sie noch nötig ist.
+
+Nach einem LiveKit-Update `make test-web` und `make test-e2e` laufen lassen: Sie prüfen auch die
+Verschlüsselung und den Dateiversand mit der echten Bibliothek.
 
 ### CI / Releases
 

@@ -2,7 +2,11 @@ import { TokenSourceResponse } from '@livekit/protocol';
 import { TokenSourceConfigurable, type TokenSourceFetchOptions, TokenSourceFixed, type TokenSourceResponseObject } from './types';
 import { areTokenSourceFetchOptionsEqual, decodeTokenPayload } from './utils';
 /** A TokenSourceCached is a TokenSource which caches the last {@link TokenSourceResponseObject} value and returns it
- * until a) it expires or b) the {@link TokenSourceFetchOptions} provided to .fetch(...) change. */
+ * until a) it expires or b) the {@link TokenSourceFetchOptions} provided to .fetch(...) change.
+ *
+ * Options are compared by value (including the entries of `participantAttributes`), but the cache keeps a
+ * reference to the options object passed to the last successful fetch. Treat that object as immutable: to fetch
+ * with different options, pass a new object rather than changing the previous one in place. */
 declare abstract class TokenSourceCached extends TokenSourceConfigurable {
     private cachedFetchOptions;
     private cachedResponse;

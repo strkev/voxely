@@ -1,4 +1,4 @@
-import * as log from 'loglevel';
+import log from 'loglevel';
 export declare enum LogLevel {
     trace = 0,
     debug = 1,
@@ -21,7 +21,8 @@ export declare enum LoggerNames {
     E2EE = "lk-e2ee",
     DataTracks = "livekit-data-tracks",
     Region = "livekit-region",
-    ICE = "livekit-ice"
+    ICE = "livekit-ice",
+    Stats = "livekit-stats"
 }
 type LogLevelString = keyof typeof LogLevel;
 export type StructuredLogger = log.Logger & {
@@ -38,8 +39,6 @@ export type ContextProvider = () => object | undefined;
 declare const _default: StructuredLogger;
 export default _default;
 /**
- * @internal
- *
  * Get a named logger. When `ctxFn` is supplied, every log call
  * automatically:
  * 1. prepends a `[key=value ...]` prefix derived from `ctxFn()` to the
@@ -58,4 +57,8 @@ export type LogExtension = (level: LogLevel, msg: string, context?: object) => v
  */
 export declare function setLogExtension(extension: LogExtension, logger?: StructuredLogger): void;
 export declare const workerLogger: StructuredLogger;
+/** @internal Subscribe to workerLogger level changes (so E2EE workers can be kept in sync). */
+export declare function onWorkerLogLevelChanged(cb: (level: LogLevel) => void): () => void;
+/** @internal Test-only accessor: current number of workerLogger level listeners. */
+export declare function getWorkerLogLevelListenerCount(): number;
 //# sourceMappingURL=logger.d.ts.map

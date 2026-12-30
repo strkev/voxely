@@ -22,9 +22,15 @@ export default abstract class LocalTrack<TrackKind extends Track.Kind = Track.Ki
     protected muteLock: Mutex;
     protected pauseUpstreamLock: Mutex;
     protected processorElement?: HTMLMediaElement;
-    protected processor?: TrackProcessor<TrackKind, any>;
+    protected processor?: TrackProcessor<TrackKind, any> | undefined;
     protected audioContext?: AudioContext;
     protected manuallyStopped: boolean;
+    /**
+     * Counts the calls to `stop()`. `stop()` doesn't wait for the trackChangeLock, so an operation
+     * that holds the lock compares this after each await to find out that the track stopped.
+     * `manuallyStopped` can't tell it, because a queued restart resets it.
+     */
+    protected stopCount: number;
     protected localTrackRecorder: LocalTrackRecorder<typeof this> | undefined;
     protected trackChangeLock: Mutex;
     protected pendingDeviceChange: boolean;
@@ -41,6 +47,7 @@ export default abstract class LocalTrack<TrackKind extends Track.Kind = Track.Ki
     private _isUpstreamPaused;
     get isUpstreamPaused(): boolean;
     get isUserProvided(): boolean;
+    get isStopped(): boolean;
     get mediaStreamTrack(): MediaStreamTrack;
     get isLocal(): boolean;
     /**
@@ -49,6 +56,12 @@ export default abstract class LocalTrack<TrackKind extends Track.Kind = Track.Ki
      */
     getSourceTrackSettings(): MediaTrackSettings;
     private setMediaStreamTrack;
+    /**
+     * Hook invoked after the underlying MediaStreamTrack has been swapped and the processor has
+     * been restarted around it, so `processor.processedTrack` already holds the new track.
+     * Unlike `onSenderTrackSwapped` this also fires on the restart and unmute paths.
+     */
+    protected onMediaStreamTrackChanged(): Promise<void>;
     waitForDimensions(timeout?: number): Promise<Track.Dimensions>;
     setDeviceId(deviceId: ConstrainDOMString): Promise<boolean>;
     abstract restartTrack(constraints?: unknown): Promise<void>;
@@ -95,16 +108,29 @@ export default abstract class LocalTrack<TrackKind extends Track.Kind = Track.Ki
      * Sets a processor on this track.
      * See https://github.com/livekit/track-processors-js for example usage
      *
+     * The processor lives on the track, so stopping the track destroys it. Unpublishing and
+     * disconnecting both stop the track by default, which means a processor has to be set again on
+     * the track published after a reconnect. See {@link TrackProcessor} for the full lifecycle,
+     * including what `stopLocalTrackOnUnpublish: false` changes.
+     *
      * @param processor
      * @param showProcessedStreamLocally
      * @returns
      */
     setProcessor(processor: TrackProcessor<TrackKind>, showProcessedStreamLocally?: boolean): Promise<void>;
+    /** Destroys a processor that never became the track's processor */
+    protected destroyUnusedProcessor(processor: TrackProcessor<TrackKind, any>): Promise<void>;
+    /**
+     * Returns the processor currently set on this track, or `undefined` if there is none. A track
+     * that was stopped by an unpublish or a disconnect has none. See {@link TrackProcessor}.
+     */
     getProcessor(): TrackProcessor<TrackKind, any> | undefined;
     /**
      * Stops the track processor
      * See https://github.com/livekit/track-processors-js for example usage
      *
+     * Only needed to remove a processor from a track that stays published. Unpublishing or
+     * disconnecting already destroys it. See {@link TrackProcessor}.
      */
     stopProcessor(keepElement?: boolean): Promise<void>;
     /**

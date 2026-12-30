@@ -1,8 +1,7 @@
 import { ClientInfo_Capability, type ParticipantInfo } from '@livekit/protocol';
 import type { SignalClient } from '../../api/SignalClient';
 import { DeferrableMap } from '../../utils/deferrable-map';
-import RemoteDataTrack from '../data-track/RemoteDataTrack';
-import type IncomingDataTrackManager from '../data-track/incoming/IncomingDataTrackManager';
+import type RemoteDataTrack from '../data-track/RemoteDataTrack';
 import RemoteTrackPublication from '../track/RemoteTrackPublication';
 import { Track } from '../track/Track';
 import type { AudioOutputOptions } from '../track/options';
@@ -21,6 +20,7 @@ export default class RemoteParticipant extends Participant {
      * // Wait for a data track which will be published soon:
      * const track = await remoteParticipant.dataTracks.getDeferred("data track name"); */
     dataTracks: DeferrableMap<RemoteDataTrack['info']['name'], RemoteDataTrack>;
+    /** @internal */
     signalClient: SignalClient;
     /** A version number indicating the set of features that the report participant's client supports.
      * @internal
@@ -38,7 +38,7 @@ export default class RemoteParticipant extends Participant {
     private volumeMap;
     private audioOutput?;
     /** @internal */
-    static fromParticipantInfo(signalClient: SignalClient, pi: ParticipantInfo, loggerOptions: LoggerOptions, manager: IncomingDataTrackManager): RemoteParticipant;
+    static fromParticipantInfo(signalClient: SignalClient, pi: ParticipantInfo, loggerOptions: LoggerOptions): RemoteParticipant;
     protected get logContext(): {
         remoteParticipantID: string;
         remoteParticipant: string;

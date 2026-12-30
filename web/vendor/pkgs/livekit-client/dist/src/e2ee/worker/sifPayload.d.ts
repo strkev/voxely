@@ -1,4 +1,4 @@
-import type { VideoCodec } from '../..';
+import type { VideoCodec } from '../../room/track/options';
 import type { NonSharedUint8Array } from '../../type-polyfills/non-shared-typed-arrays';
 export declare const VP8KeyFrame8x8: NonSharedUint8Array;
 export declare const H264KeyFrame2x2SPS: NonSharedUint8Array;

@@ -1,6 +1,6 @@
 import { SignalTarget } from '@livekit/protocol';
-import type { Throws } from '@livekit/throws-transformer/throws';
-import PCTransport from './PCTransport';
+import type { Throws } from '../utils/throws';
+import PCTransport, { type IceReconnectSignal, type IceSession } from './PCTransport';
 import { NegotiationError } from './errors';
 import type { LoggerOptions } from './types';
 export declare enum PCTransportState {
@@ -12,10 +12,19 @@ export declare enum PCTransportState {
     CLOSED = 5
 }
 type PCMode = 'subscriber-primary' | 'publisher-primary' | 'publisher-only';
+/** `PCTransport.getIceSession` of both transports, taken before an ICE restart */
+export type IceSessions = {
+    publisher: IceSession;
+    subscriber: IceSession;
+};
+export type PCTransportManagerOptions = {
+    rtcConfig?: RTCConfiguration;
+    peerConnectionTimeout?: number;
+};
 export declare class PCTransportManager {
     publisher: PCTransport;
     subscriber?: PCTransport;
-    peerConnectionTimeout: number;
+    readonly peerConnectionTimeout: number;
     get needsPublisher(): boolean;
     get needsSubscriber(): boolean;
     get currentState(): PCTransportState;
@@ -34,14 +43,32 @@ export declare class PCTransportManager {
     private loggerOptions;
     private _mode;
     get mode(): PCMode;
-    constructor(mode: PCMode, loggerOptions: LoggerOptions, rtcConfig?: RTCConfiguration);
+    constructor(mode: PCMode, loggerOptions: LoggerOptions, { rtcConfig, peerConnectionTimeout, }?: PCTransportManagerOptions);
     private get logContext();
     requirePublisher(require?: boolean): void;
     createAndSendPublisherOffer(options?: RTCOfferOptions): Promise<void>;
     setPublisherAnswer(sd: RTCSessionDescriptionInit, offerId: number): Promise<boolean>;
-    removeTrack(sender: RTCRtpSender): void | undefined;
+    removeTrack(sender: RTCRtpSender, stop?: boolean): void;
     close(): Promise<void>;
+    /**
+     * Restarts ICE on the transports that need it. Only the publisher: the server restarts the
+     * subscriber's ICE itself and follows with a fresh offer.
+     *
+     * The subscriber deliberately does NOT enter `restartingIce` here. Queueing its remote
+     * candidates would guard against candidates for a new generation arriving before the offer
+     * that introduces it, but the server does not send them in that order -- on a same-node
+     * resume it buffers them until the offer has gone out, and on a reconnect that lands on
+     * another node it withholds subscriber candidates until immediately before creating the
+     * offer. Setting the flag only risks withholding candidates during the window that decides
+     * whether the reconnect succeeded.
+     */
     triggerIceRestart(): Promise<void>;
+    getIceSessions(): Promise<IceSessions>;
+    /** Resolves once every required transport is on a newer ICE session, or after `timeout` ms */
+    waitForIceRestart(before: IceSessions, timeout: number): Promise<{
+        publisher?: IceReconnectSignal;
+        subscriber?: IceReconnectSignal;
+    }>;
     addIceCandidate(candidate: RTCIceCandidateInit, target: SignalTarget): Promise<void>;
     createSubscriberAnswerFromOffer(sd: RTCSessionDescriptionInit, offerId: number): Promise<RTCSessionDescriptionInit | undefined>;
     updateConfiguration(config: RTCConfiguration, iceRestart?: boolean): void;
@@ -49,7 +76,7 @@ export declare class PCTransportManager {
     negotiate(abortController: AbortController): Promise<Throws<void, NegotiationError | Error>>;
     addPublisherTransceiver(track: MediaStreamTrack, transceiverInit: RTCRtpTransceiverInit): RTCRtpTransceiver;
     addPublisherTransceiverOfKind(kind: 'audio' | 'video', transceiverInit: RTCRtpTransceiverInit): RTCRtpTransceiver;
-    getMidForReceiver(receiver: RTCRtpReceiver): string | null | undefined;
+    getTransceiverForReceiver(receiver: RTCRtpReceiver): RTCRtpTransceiver | undefined;
     getMaxPublisherMessageSize(): number | undefined;
     addPublisherTrack(track: MediaStreamTrack): RTCRtpSender;
     createPublisherDataChannel(label: string, dataChannelDict: RTCDataChannelInit): RTCDataChannel;

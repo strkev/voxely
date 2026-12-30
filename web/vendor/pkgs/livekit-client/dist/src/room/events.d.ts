@@ -70,7 +70,7 @@ export declare enum RoomEvent {
      * When a [[RemoteParticipant]] leaves *after* the local
      * participant has joined.
      *
-     * args: ([[RemoteParticipant]])
+     * args: ([[RemoteParticipant]], [[DisconnectReason]] | undefined)
      */
     ParticipantDisconnected = "participantDisconnected",
     /**
@@ -198,7 +198,7 @@ export declare enum RoomEvent {
      * Data packets provides the ability to use LiveKit to send/receive arbitrary payloads.
      * All participants in the room will receive the messages sent to the room.
      *
-     * args: (payload: NonSharedUint8Array, participant: [[Participant]], kind: [[DataPacket_Kind]], topic?: string)
+     * args: (payload: NonSharedUint8Array, participant: [[Participant]] | undefined, kind: [[DataPacket_Kind]], topic?: string, encryptionType?: Encryption_Type, participantIdentity?: string)
      */
     DataReceived = "dataReceived",
     /**
@@ -210,6 +210,8 @@ export declare enum RoomEvent {
     /**
      * Transcription received from a participant's track.
      * @beta
+     * @deprecated Register a text stream handler for the `lk.transcription` topic instead, via
+     * `room.registerTextStreamHandler('lk.transcription', handler)`.
      */
     TranscriptionReceived = "transcriptionReceived",
     /**
@@ -439,6 +441,8 @@ export declare enum ParticipantEvent {
     /**
      * Transcription received from this participant as data source.
      * @beta
+     * @deprecated Register a text stream handler for the `lk.transcription` topic instead, via
+     * `room.registerTextStreamHandler('lk.transcription', handler)`.
      */
     TranscriptionReceived = "transcriptionReceived",
     /**
@@ -551,7 +555,8 @@ export declare enum EngineEvent {
     DataTrackPacketReceived = "dataTrackPacketReceived",
     Joined = "joined",
     TokenRefreshed = "tokenRefreshed",
-    ServerRegionsReported = "serverRegionsReported"
+    ServerRegionsReported = "serverRegionsReported",
+    RequestSubscribedCodecRefresh = "requestSubscribedCodecRefresh"
 }
 export declare enum TrackEvent {
     Message = "message",
@@ -623,6 +628,8 @@ export declare enum TrackEvent {
     AudioTrackFeatureUpdate = "audioTrackFeatureUpdate",
     /**
      * @beta
+     * @deprecated Register a text stream handler for the `lk.transcription` topic instead, via
+     * `room.registerTextStreamHandler('lk.transcription', handler)`.
      */
     TranscriptionReceived = "transcriptionReceived",
     /**

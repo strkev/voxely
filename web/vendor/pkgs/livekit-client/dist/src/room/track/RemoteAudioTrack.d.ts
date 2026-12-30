@@ -10,6 +10,12 @@ export default class RemoteAudioTrack extends RemoteTrack<Track.Kind.Audio> {
     private gainNode?;
     private sourceNode?;
     private webAudioPluginNodes;
+    /**
+     * the nodes of the graph currently wired up, in order, so teardown can undo exactly the edges
+     * `connectWebAudio` created. Reading `webAudioPluginNodes` instead would miss the old plugins
+     * once `setWebAudioPlugins` has replaced them.
+     */
+    private connectedNodes;
     private sinkId?;
     constructor(mediaTrack: MediaStreamTrack, sid: string, receiver: RTCRtpReceiver, audioContext?: AudioContext, audioOutput?: AudioOutputOptions, loggerOptions?: LoggerOptions);
     /**

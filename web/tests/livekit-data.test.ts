@@ -7,8 +7,8 @@ import * as livekit from '../vendor/pkgs/livekit-client/dist/livekit-client.esm.
 /**
  * useFileTransfer only takes streams that arrived encrypted, and LiveKit tells
  * by the mark the sender puts on each packet. LiveKit 2.22.0 forgot that mark,
- * so every file was refused; vendor/ carries upstream's fix. This fails when
- * an update brings in a version without it.
+ * and so does 2.26.3: every file would be refused. vendor/ carries upstream's
+ * unreleased fix; this fails when an update drops it without bringing its own.
  */
 async function sent(encrypted: boolean) {
     const room = new livekit.Room();

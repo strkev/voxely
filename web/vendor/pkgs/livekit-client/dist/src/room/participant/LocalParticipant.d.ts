@@ -1,23 +1,45 @@
-import { Codec, ParticipantInfo } from '@livekit/protocol';
+import { AddTrackRequest, Codec, PacketTrailerFeature, ParticipantInfo, TrackInfo } from '@livekit/protocol';
 import type { InternalRoomOptions } from '../../options';
 import type { NonSharedUint8Array } from '../../type-polyfills/non-shared-typed-arrays';
-import TypedPromise from '../../utils/TypedPromise';
+import { type PreparePublicationOptions, PreparedPublicationState } from '../PreparedPublication';
 import type RTCEngine from '../RTCEngine';
-import type OutgoingDataStreamManager from '../data-stream/outgoing/OutgoingDataStreamManager';
-import type { TextStreamWriter } from '../data-stream/outgoing/StreamWriter';
-import LocalDataTrack from '../data-track/LocalDataTrack';
-import type OutgoingDataTrackManager from '../data-track/outgoing/OutgoingDataTrackManager';
-import type { DataTrackOptions } from '../data-track/outgoing/types';
-import { type PerformRpcParams, RpcClientManager, RpcError, type RpcInvocationData, RpcServerManager } from '../rpc';
+import type { CoreSlots } from '../extensions';
 import LocalTrack from '../track/LocalTrack';
 import LocalTrackPublication from '../track/LocalTrackPublication';
+import type LocalVideoTrack from '../track/LocalVideoTrack';
 import { Track } from '../track/Track';
-import type { AudioCaptureOptions, BackupVideoCodec, CreateLocalTracksOptions, ScreenShareCaptureOptions, TrackPublishOptions, VideoCaptureOptions } from '../track/options';
-import { type ByteStreamInfo, type ChatMessage, type DataPublishOptions, type SendBytesOptions, type SendFileOptions, type SendTextOptions, type StreamBytesOptions, type StreamTextOptions, type TextStreamInfo } from '../types';
+import type { AudioCaptureOptions, CreateLocalTracksOptions, ScreenShareCaptureOptions, TrackPublishOptions, VideoCaptureOptions } from '../track/options';
+import type { DataPublishOptions } from '../types';
 import Participant from './Participant';
 import type { ParticipantTrackPermission } from './ParticipantTrackPermission';
 import type RemoteParticipant from './RemoteParticipant';
-export default class LocalParticipant extends Participant {
+/**
+ * The video publish pipeline. The `video` extension sets it on the local participant; without it,
+ * publishing a video track throws.
+ * @experimental
+ */
+export interface VideoPublisher {
+    /** Computes a conservative, device-free initial video envelope. Unsupported configurations defer. */
+    prepareInitial?(format: {
+        width: number;
+        height: number;
+        frameRate?: number;
+    }, opts: TrackPublishOptions, req: AddTrackRequest): {
+        encodings: RTCRtpEncodingParameters[];
+        startBitrate: number;
+    } | undefined;
+    /**
+     * Chooses the codec, settles simulcast and SVC and fills `req` (dimensions, layers, codecs).
+     * Returns the encodings for the sender.
+     */
+    prepare(track: LocalVideoTrack, opts: TrackPublishOptions, req: AddTrackRequest): Promise<RTCRtpEncodingParameters[]>;
+    /** Runs once the sender exists: degradation preference and start bitrate. */
+    senderCreated(track: LocalVideoTrack, opts: TrackPublishOptions, encodings: RTCRtpEncodingParameters[] | undefined, req: AddTrackRequest): void;
+    /** The server may answer with another primary codec. Returns recomputed encodings when it did. */
+    serverCodecChanged(track: LocalVideoTrack, opts: TrackPublishOptions, info: TrackInfo, req: AddTrackRequest): RTCRtpEncodingParameters[] | undefined;
+    createScreenTracks(options?: ScreenShareCaptureOptions): Promise<LocalTrack[]>;
+}
+export declare class LocalParticipant extends Participant {
     audioTrackPublications: Map<string, LocalTrackPublication>;
     videoTrackPublications: Map<string, LocalTrackPublication>;
     /** map of track sid => all published tracks */
@@ -26,8 +48,16 @@ export default class LocalParticipant extends Participant {
     engine: RTCEngine;
     /** @internal */
     activeDeviceMap: Map<MediaDeviceKind, string>;
-    private pendingPublishing;
+    /** @internal */
+    pendingPublishing: Set<Track.Source>;
+    /**
+     * Set by the room: reserves a sender for a publication whose media is not attached yet, so it is
+     * announced without waiting for capture or for the connection. @internal
+     */
+    reservePublication?: (options: PreparePublicationOptions) => PreparedPublicationState | undefined;
     private pendingPublishPromises;
+    /** Tracks published before the signal connected, while their reservation is pending. */
+    private pendingReservations;
     private republishPromise;
     private cameraError;
     private microphoneError;
@@ -40,14 +70,13 @@ export default class LocalParticipant extends Participant {
     private signalConnectedFuture?;
     private activeAgentFuture?;
     private firstActiveAgent?;
-    private roomOutgoingDataStreamManager;
-    private roomOutgoingDataTrackManager;
-    private rpcClientManager;
-    private rpcServerManager;
     private pendingSignalRequests;
-    private enabledPublishVideoCodecs;
     /** @internal */
-    constructor(sid: string, identity: string, engine: RTCEngine, options: InternalRoomOptions, roomOutgoingDataStreamManager: OutgoingDataStreamManager, roomOutgoingDataTrackManager: OutgoingDataTrackManager, rpcClientManager: RpcClientManager, rpcServerManager: RpcServerManager);
+    enabledPublishVideoCodecs: Codec[];
+    /** The room's extension slots; the install result of an extension fills them. */
+    private readonly slots;
+    /** @internal */
+    constructor(sid: string, identity: string, engine: RTCEngine, options: InternalRoomOptions, slots?: Partial<CoreSlots>);
     get lastCameraError(): Error | undefined;
     get lastMicrophoneError(): Error | undefined;
     get isE2EEEnabled(): boolean;
@@ -85,49 +114,56 @@ export default class LocalParticipant extends Participant {
     setAttributes(attributes: Record<string, string>): Promise<void>;
     private requestMetadataUpdate;
     /**
-     * Enable or disable a participant's camera track.
-     *
-     * If a track has already published, it'll mute or unmute the track.
-     * Resolves with a `LocalTrackPublication` instance if successful and `undefined` otherwise
-     */
-    setCameraEnabled(enabled: boolean, options?: VideoCaptureOptions, publishOptions?: TrackPublishOptions): Promise<LocalTrackPublication | undefined>;
-    /**
      * Enable or disable a participant's microphone track.
      *
      * If a track has already published, it'll mute or unmute the track.
      * Resolves with a `LocalTrackPublication` instance if successful and `undefined` otherwise
      */
     setMicrophoneEnabled(enabled: boolean, options?: AudioCaptureOptions, publishOptions?: TrackPublishOptions): Promise<LocalTrackPublication | undefined>;
-    /**
-     * Start or stop sharing a participant's screen
-     * Resolves with a `LocalTrackPublication` instance if successful and `undefined` otherwise
-     */
-    setScreenShareEnabled(enabled: boolean, options?: ScreenShareCaptureOptions, publishOptions?: TrackPublishOptions): Promise<LocalTrackPublication | undefined>;
     /** @internal */
     setE2EEEnabled(enabled: boolean): Promise<void>;
     /**
      * Enable or disable publishing for a track by source. This serves as a simple
      * way to manage the common tracks (camera, mic, or screen share).
      * Resolves with LocalTrackPublication if successful and void otherwise
+     * @internal
      */
-    private setTrackEnabled;
-    /**
-     * Publish both camera and microphone at the same time. This is useful for
-     * displaying a single Permission Dialog box to the end user.
-     */
-    enableCameraAndMicrophone(): Promise<void>;
+    setTrackEnabled(source: Extract<Track.Source, Track.Source.Camera>, enabled: boolean, options?: VideoCaptureOptions, publishOptions?: TrackPublishOptions): Promise<LocalTrackPublication | undefined>;
+    setTrackEnabled(source: Extract<Track.Source, Track.Source.Microphone>, enabled: boolean, options?: AudioCaptureOptions, publishOptions?: TrackPublishOptions): Promise<LocalTrackPublication | undefined>;
+    setTrackEnabled(source: Extract<Track.Source, Track.Source.ScreenShare>, enabled: boolean, options?: ScreenShareCaptureOptions, publishOptions?: TrackPublishOptions): Promise<LocalTrackPublication | undefined>;
     /**
      * Create local camera and/or microphone tracks
      * @param options
      * @returns
      */
     createTracks(options?: CreateLocalTracksOptions): Promise<LocalTrack[]>;
+    /** @internal logger options for tracks this participant creates */
+    get trackLoggerOptions(): {
+        loggerName: string | undefined;
+        loggerContextCb: () => {
+            [x: string]: unknown;
+        };
+    };
+    private requireVideoPublisher;
+    /** Builds a room-owned, device-free publication plan. @internal */
+    preparePublication(input: PreparePublicationOptions, release: (prepared: PreparedPublicationState) => void): PreparedPublicationState;
+    /** The LocalTrack to publish for `track`, wrapping a MediaStreamTrack. Synchronous. */
+    private toLocalTrack;
+    /** The publish options for `track` and whether it publishes stereo. Synchronous. */
+    private publishOptionsFor;
     /**
-     * Creates a screen capture tracks with getDisplayMedia().
-     * A LocalVideoTrack is always created and returned.
-     * If { audio: true }, and the browser supports audio capture, a LocalAudioTrack is also created.
+     * Reserves the publication of a microphone or camera track that exists before the signal
+     * connects. The format comes from the track itself, so the reservation matches it exactly, and
+     * the reservation carries the track's own mute state. Returns undefined when the track cannot be
+     * reserved; it then publishes once the signal connects.
      */
-    createScreenTracks(options?: ScreenShareCaptureOptions): Promise<Array<LocalTrack>>;
+    private reserveTrack;
+    /**
+     * Gives up on a reservation that is not registered within 15 s, as any publication made before
+     * the signal connects does. Returns a function that turns the attachment's error into the
+     * timeout error when the limit ran out.
+     */
+    private limitRegistration;
     /**
      * Publish a new track to the room
      * @param track
@@ -146,13 +182,11 @@ export default class LocalParticipant extends Participant {
     private waitUntilEngineConnected;
     private hasPermissionsToPublish;
     private publish;
+    private publishImpl;
     private canPublishFrameMetadata;
-    private normalizeRequestedFrameMetadataOptions;
+    /** @internal */
+    normalizeRequestedFrameMetadataOptions(track: LocalTrack, opts: TrackPublishOptions): PacketTrailerFeature[];
     get isLocal(): boolean;
-    /** @internal
-     * publish additional codec to existing track
-     */
-    publishAdditionalCodecForTrack(track: LocalTrack | MediaStreamTrack, videoCodec: BackupVideoCodec, options?: TrackPublishOptions): Promise<void>;
     unpublishTrack(track: LocalTrack | MediaStreamTrack, stopOnUnpublish?: boolean): Promise<LocalTrackPublication | undefined>;
     unpublishTracks(tracks: LocalTrack[] | MediaStreamTrack[]): Promise<LocalTrackPublication[]>;
     republishAllTracks(options?: TrackPublishOptions, restartTracks?: boolean): Promise<void>;
@@ -171,72 +205,6 @@ export default class LocalParticipant extends Participant {
      * @param digit DTMF digit
      */
     publishDtmf(code: number, digit: string): Promise<void>;
-    /** @deprecated Consider migrating to {@link sendText} */
-    sendChatMessage(text: string, options?: SendTextOptions): Promise<ChatMessage>;
-    /** @deprecated Consider migrating to {@link sendText} */
-    editChatMessage(editText: string, originalMessage: ChatMessage): Promise<{
-        readonly message: string;
-        readonly editTimestamp: number;
-        readonly id: string;
-        readonly timestamp: number;
-        readonly attachedFiles?: Array<File>;
-    }>;
-    /**
-     * Sends the given string to participants in the room via the data channel.
-     * For longer messages, consider using {@link streamText} instead.
-     *
-     * @param text The text payload
-     * @param options.topic Topic identifier used to route the stream to appropriate handlers.
-     */
-    sendText(text: string, options?: SendTextOptions): Promise<TextStreamInfo>;
-    /**
-     * Creates a new TextStreamWriter which can be used to stream text incrementally
-     * to participants in the room via the data channel.
-     *
-     * @param options.topic Topic identifier used to route the stream to appropriate handlers.
-     *
-     * @internal
-     * @experimental CAUTION, might get removed in a minor release
-     */
-    streamText(options?: StreamTextOptions): Promise<TextStreamWriter>;
-    /** Send a File to all participants in the room via the data channel.
-     * @param file The File object payload
-     * @param options.topic Topic identifier used to route the stream to appropriate handlers.
-     * @param options.onProgress A callback function used to monitor the upload progress percentage.
-     */
-    sendFile(file: File, options?: SendFileOptions): Promise<{
-        id: string;
-    }>;
-    /**
-     * Sends the given bytes to participants in the room via the data channel.
-     * For files, consider using {@link sendFile}; for longer/incremental payloads, {@link streamBytes}.
-     *
-     * @param bytes The byte payload
-     * @param options.topic Topic identifier used to route the stream to appropriate handlers.
-     */
-    sendBytes(bytes: Uint8Array, options?: SendBytesOptions): Promise<ByteStreamInfo>;
-    /**
-     * Stream bytes incrementally to participants in the room via the data channel.
-     * For sending files, consider using {@link sendFile} instead.
-     *
-     * @param options.topic Topic identifier used to route the stream to appropriate handlers.
-     */
-    streamBytes(options?: StreamBytesOptions): Promise<import("../..").ByteStreamWriter>;
-    /**
-     * Initiate an RPC call to a remote participant
-     * @param params - Parameters for initiating the RPC call, see {@link PerformRpcParams}
-     * @returns A promise that resolves with the response payload or rejects with an error.
-     * @throws Error on failure. Details in `message`.
-     */
-    performRpc(params: PerformRpcParams): TypedPromise<string, RpcError>;
-    /**
-     * @deprecated use `room.registerRpcMethod` instead
-     */
-    registerRpcMethod(method: string, handler: (data: RpcInvocationData) => Promise<string>): void;
-    /**
-     * @deprecated use `room.unregisterRpcMethod` instead
-     */
-    unregisterRpcMethod(method: string): void;
     /**
      * Control who can subscribe to LocalParticipant's published tracks.
      *
@@ -271,16 +239,14 @@ export default class LocalParticipant extends Participant {
     private onTrackUpstreamResumed;
     private onTrackFeatureUpdate;
     private onTrackCpuConstrained;
-    private handleSubscribedQualityUpdate;
     private handleLocalTrackUnpublished;
     private handleTrackEnded;
+    /**
+     * @internal
+     */
+    private restartOnDefaultAudioDevice;
     private getPublicationForTrack;
     private waitForPendingPublicationOfSource;
-    /** Publishes a data track.
-     *
-     * Returns the published data track if successful. Use {@link LocalDataTrack#tryPush}
-     * to send data frames on the track.
-     */
-    publishDataTrack(options: DataTrackOptions): Promise<LocalDataTrack>;
 }
+export default LocalParticipant;
 //# sourceMappingURL=LocalParticipant.d.ts.map

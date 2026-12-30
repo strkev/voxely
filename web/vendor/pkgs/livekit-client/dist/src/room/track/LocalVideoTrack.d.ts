@@ -43,6 +43,13 @@ export default class LocalVideoTrack extends LocalTrack<Track.Kind.Video> {
     unmute(): Promise<typeof this>;
     protected setTrackMuted(muted: boolean): void;
     getSenderStats(): Promise<VideoSenderStats[]>;
+    /**
+     * Whether `codec` is being published as SVC (a single stream carrying all spatial
+     * layers) as opposed to rid based simulcast. VP9/AV1 are SVC unless the publisher
+     * opted into simulcast, in which case each rid is an independent stream and the
+     * layers can be enabled/disabled individually.
+     */
+    private isSvcPublish;
     setPublishingQuality(maxQuality: VideoQuality): void;
     restartTrack(options?: VideoCaptureOptions): Promise<void>;
     protected onSenderTrackSwapped(): Promise<void>;
@@ -54,6 +61,13 @@ export default class LocalVideoTrack extends LocalTrack<Track.Kind.Video> {
      */
     private refreshSenderEncodings;
     private applyEncodingsToSender;
+    /**
+     * Sets a processor on this track, and wires its processed track into the simulcast codecs.
+     *
+     * The processor is destroyed when the track is stopped, which unpublishing and disconnecting
+     * both do by default, so it has to be set again after reconnecting. See {@link TrackProcessor}
+     * for the full lifecycle.
+     */
     setProcessor(processor: TrackProcessor<Track.Kind.Video>, showProcessedStreamLocally?: boolean): Promise<void>;
     setDegradationPreference(preference: RTCDegradationPreference): Promise<void>;
     /**
@@ -69,6 +83,8 @@ export default class LocalVideoTrack extends LocalTrack<Track.Kind.Video> {
     private applyDegradationPreference;
     addSimulcastTrack(codec: VideoCodec, encodings?: RTCRtpEncodingParameters[]): SimulcastTrackInfo | undefined;
     setSimulcastTrackSender(codec: VideoCodec, sender: RTCRtpSender): Promise<void>;
+    /** @interal */
+    refreshSubscribedCodecs(): Promise<void | ("vp8" | "h264" | "vp9" | "av1" | "h265")[]>;
     /**
      * @internal
      * Sets codecs that should be publishing, returns new codecs that have not yet

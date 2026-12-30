@@ -3,24 +3,25 @@ import type TypedEventEmitter from 'typed-emitter';
 import type { SignalOptions } from '../api/SignalClient';
 import { SignalClient } from '../api/SignalClient';
 import type { BaseE2EEManager } from '../e2ee/E2eeManager';
+import type { FrameMetadataOptions } from '../frameMetadata/FrameMetadataManager';
 import type { InternalRoomOptions } from '../options';
 import type { NonSharedUint8Array } from '../type-polyfills/non-shared-typed-arrays';
 import PCTransport from './PCTransport';
 import { PCTransportManager } from './PCTransportManager';
+import { type PreparedPublicationState } from './PreparedPublication';
 import { DataChannelKind } from './data-channel/types';
-import { DataTrackInfo } from './data-track/types';
 import type LocalTrack from './track/LocalTrack';
 import type LocalTrackPublication from './track/LocalTrackPublication';
-import LocalVideoTrack from './track/LocalVideoTrack';
+import type LocalVideoTrack from './track/LocalVideoTrack';
 import type { SimulcastTrackInfo } from './track/LocalVideoTrack';
 import type RemoteTrackPublication from './track/RemoteTrackPublication';
-import type { Track } from './track/Track';
+import { Track } from './track/Track';
 import type { TrackPublishOptions, VideoCodec } from './track/options';
 export { DataChannelKind };
 declare const RTCEngine_base: new () => TypedEventEmitter<EngineEventCallbacks>;
-/** @internal */
 export default class RTCEngine extends RTCEngine_base {
     private options;
+    /** @internal */
     client: SignalClient;
     rtcConfig: RTCConfiguration;
     peerConnectionTimeout: number;
@@ -36,9 +37,13 @@ export default class RTCEngine extends RTCEngine_base {
     latestRemoteOfferId: number;
     /** @internal */
     e2eeManager: BaseE2EEManager | undefined;
+    /** @internal set by the room from the `frameMetadata` extension */
+    frameMetadataOptions: FrameMetadataOptions | undefined;
     get isClosed(): boolean;
     get isNewlyCreated(): boolean;
     get pendingReconnect(): boolean;
+    get serverVersion(): string | undefined;
+    get serverProtocol(): number | undefined;
     /**
      * Owns the data channels: the three flow-controlled publisher wrappers (engine-lifetime; the
      * RTCDataChannel handles underneath are attached/detached as peer connections come and go, with
@@ -52,6 +57,21 @@ export default class RTCEngine extends RTCEngine_base {
     private pcState;
     private _isClosed;
     private _isNewlyCreated;
+    /**
+     * The room's publications whose media is not attached yet. The JOIN carries the ones that exist
+     * when its offer is built; the engine registers the others as soon as the publisher is
+     * negotiated. @internal
+     */
+    preparedPublications: Iterable<PreparedPublicationState>;
+    private initialOfferId?;
+    /** AddTrack requests of the reservations that the current JOIN carries. */
+    private initialTrackRequests;
+    /**
+     * Whether the current connection can register prepared publications: undefined until the JOIN
+     * completes, then whether it is an offer-with-join connection without encryption.
+     */
+    private canReserve?;
+    private reservations;
     private pendingTrackResolvers;
     private url?;
     private token?;
@@ -60,11 +80,24 @@ export default class RTCEngine extends RTCEngine_base {
     private reconnectStart;
     private clientConfiguration?;
     private attemptingReconnect;
+    private reconnectAbortController?;
+    /**
+     * the attempt of a full reconnect on one region, handed out with `SignalRestarted`. Aborted when
+     * the next attempt begins, on the next region or in a later restart, and on close
+     */
+    private restartAttemptController?;
     private reconnectPolicy;
     private reconnectTimeout?;
     private participantSid?;
     /** keeps track of how often an initial join connection has been tried */
     private joinAttempts;
+    /**
+     * When the current join attempt began (`performance.now()`), taken at the top of `join` before
+     * the signal connection or the peer connections exist. Every attempt (a join retry, or the join
+     * inside a full restart) times itself from scratch. Consumed when the primary transport first
+     * connects, to hand the publisher its connection setup time; resumes never set it.
+     */
+    private joinStartedAt?;
     /** specifies how often an initial join connection is allowed to retry */
     private maxJoinAttempts;
     private closingLock;
@@ -83,6 +116,13 @@ export default class RTCEngine extends RTCEngine_base {
     private lostQualityTimeout?;
     /** timestamp (ms) the primary transport entered `CONNECTING`, used to bound how long we tolerate it */
     private transportConnectingSince?;
+    /**
+     * Abort handlers for the in-flight `negotiate()` calls, which a single central
+     * Closing/Restarting listener pair fans out to. Registering a listener pair per call instead
+     * accumulates them on the engine emitter and trips its max-listener warning under
+     * renegotiation bursts.
+     */
+    private pendingNegotiationAborts;
     constructor(options: InternalRoomOptions);
     /** @internal */
     get logContext(): {
@@ -97,14 +137,53 @@ export default class RTCEngine extends RTCEngine_base {
         joinResponse: JoinResponse;
         serverInfo: Partial<ServerInfo>;
     }>;
-    close(): Promise<void>;
+    /**
+     * @param reason why the session is ending, recorded by the signal lifecycle. Worth passing
+     * wherever the caller knows more than "someone called close" — the server's leave reason, or
+     * having given up on reconnecting.
+     */
+    close(reason?: string): Promise<void>;
     cleanupPeerConnections(): Promise<void>;
     cleanupLossyDataStats(): void;
-    cleanupClient(): Promise<void>;
+    cleanupClient(reason?: string): Promise<void>;
+    /**
+     * Registers the prepared publications that the JOIN did not carry: once the JOIN answer is
+     * applied, add a sender without a track for each, read its CID from a probe offer, send its
+     * AddTrack request and renegotiate. Before the JOIN completes this does nothing; the call after
+     * it registers the waiting ones. On a connection that cannot reserve, they publish as usual once
+     * their media attaches. Calls run one after another so a publication is never registered twice.
+     * @internal
+     */
+    reservePublications(): Promise<void>;
+    private reserveWaitingPublications;
+    /**
+     * Resolves true once the answer to the initial offer is applied, so the publisher has a local
+     * description that senders can be added to or removed from. Resolves false without an initial
+     * offer, or when no answer arrives within the peer connection timeout. @internal
+     */
+    initialOfferAnswered(): Promise<boolean>;
+    /**
+     * Adds a sender for each waiting publication that can be reserved, reads their CIDs from a probe
+     * offer and registers them through `register`. Returns the AddTrack requests of the reservations
+     * that succeeded.
+     */
+    private reserveSenders;
+    /** Adds a sendonly sender without a track for each waiting publication that can be reserved. */
+    private addReservedSenders;
+    /**
+     * Gives each reserved sender the CID that `sdp` shows for it and registers its AddTrack request
+     * through `register`. When that fails for a reservation, for example because the offer shows no
+     * CID for its sender, the sender is removed and the publication waits for capture.
+     */
+    private claimReservations;
     addTrack(req: AddTrackRequest): Promise<TrackInfo>;
+    /** Cancels only the waiter belonging to this publication. @internal */
+    cancelPendingTrack(cid: string): void;
+    private waitForTrackPublished;
     /**
      * Removes sender from PeerConnection, returning true if it was removed successfully
-     * and a negotiation is necessary
+     * and a negotiation is necessary. If the server supports it, it also stops the transceiver
+     * of sender.
      * @param sender
      * @returns
      */
@@ -115,6 +194,8 @@ export default class RTCEngine extends RTCEngine_base {
     setRegionStrategy(strategy: RegionStrategy | undefined): void;
     private configure;
     private setupSignalClientCallbacks;
+    /** Removes the listeners `setupSignalClientCallbacks()` adds. */
+    private removeSignalClientCallbacks;
     private makeRTCConfiguration;
     /**
      * Populate the publisher PC so its first offer carries the data channels + recvonly media
@@ -124,6 +205,12 @@ export default class RTCEngine extends RTCEngine_base {
      */
     private applyInitialPublisherLayout;
     private addMediaSections;
+    /**
+     * Whether to create the publisher data channels as negotiated (fixed SCTP stream IDs), which
+     * lets the server send on them without waiting for our DCEP OPEN. Only in single peer
+     * connection mode: with dual peer connections the server opens its own channels anyway.
+     */
+    private useNegotiatedDataChannels;
     private createDataChannels;
     private handleDataChannel;
     /** Normalizes an incoming data-channel message into bytes, or logs and returns undefined. */
@@ -160,8 +247,13 @@ export default class RTCEngine extends RTCEngine_base {
     private restartConnection;
     private resumeConnection;
     waitForPCInitialConnection(timeout?: number, abortController?: AbortController): Promise<void>;
+    /** a resume passes the ICE sessions from before the restart; a full reconnect starts fresh */
     private waitForPCReconnected;
-    waitForRestarted: () => Promise<void>;
+    /**
+     * resolves to whether the attempt `SignalRestarted` handed out restarted the connection. Call it
+     * while handling that event, before `Restarted` can fire
+     */
+    waitForRestarted: (restartAttempt: AbortSignal) => Promise<boolean>;
     /** @internal */
     publishRpcAck(destinationIdentity: string, requestId: string): Promise<void>;
     sendDataPacket(packet: DataPacket, 
@@ -193,7 +285,7 @@ export default class RTCEngine extends RTCEngine_base {
     negotiate(): Promise<void>;
     dataChannelForKind(kind: DataChannelKind, sub?: boolean): RTCDataChannel | undefined;
     /** @internal */
-    sendSyncState(remoteTracks: RemoteTrackPublication[], localTracks: LocalTrackPublication[], localDataTrackInfos: Array<DataTrackInfo>): void;
+    sendSyncState(remoteTracks: RemoteTrackPublication[], localTracks: LocalTrackPublication[], publishDataTracks: PublishDataTrackResponse[]): void;
     failNext(): void;
     failNextV1Path(): void;
     private onRtpMapAvailable;
@@ -214,7 +306,7 @@ export type EngineEventCallbacks = {
     restarting: () => void;
     restarted: () => void;
     signalResumed: () => void;
-    signalRestarted: (joinResp: JoinResponse) => void;
+    signalRestarted: (joinResp: JoinResponse, restartAttempt: AbortSignal) => void;
     closing: () => void;
     mediaTrackAdded: (track: MediaStreamTrack, streams: MediaStream, receiver: RTCRtpReceiver) => void;
     activeSpeakersUpdate: (speakers: Array<SpeakerInfo>) => void;
@@ -247,6 +339,7 @@ export type EngineEventCallbacks = {
     joined: (joinResponse: JoinResponse) => void;
     tokenRefreshed: (token: string) => void;
     serverRegionsReported: (regions: RegionSettings) => void;
+    requestSubscribedCodecRefresh: () => void;
 };
 export interface RegionStrategy {
     getNextUrl(abortSignal?: AbortSignal): Promise<string | null>;

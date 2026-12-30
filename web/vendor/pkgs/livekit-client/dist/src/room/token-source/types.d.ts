@@ -49,6 +49,9 @@ export type TokenSourceFetchOptions = {
     agentName?: string;
     agentMetadata?: string;
     deployment?: string;
+    /** The durable agent thread (an `AT_` id) the dispatched agent's call reads and writes, set as
+     * `RoomAgentDispatch.thread_id`. Leave unset for a call with no durable thread. */
+    threadId?: string;
 };
 /** A Configurable TokenSource is a token source that takes a
  * {@link TokenSourceFetchOptions} object as input and returns a deterministic

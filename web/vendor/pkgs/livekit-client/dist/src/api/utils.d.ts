@@ -4,5 +4,6 @@ export declare function createV0RtcUrl(url: string, searchParams: URLSearchParam
 export declare function createValidateUrl(rtcWsUrl: string): URL;
 export declare function ensureTrailingSlash(path: string): string;
 export declare function parseSignalResponse(value: ArrayBuffer | string): SignalResponse;
-export declare function getAbortReasonAsString(signal: AbortSignal | Error | unknown, defaultMessage?: string): any;
+export declare function getAbortReasonAsString(signal: AbortSignal | Error | unknown, defaultMessage?: string): string;
+export declare function getErrorDescription(error: unknown, errorCategory: string): string;
 //# sourceMappingURL=utils.d.ts.map

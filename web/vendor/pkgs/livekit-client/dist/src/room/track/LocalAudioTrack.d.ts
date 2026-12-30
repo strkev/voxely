@@ -9,6 +9,11 @@ export default class LocalAudioTrack extends LocalTrack<Track.Kind.Audio> {
     stopOnMute: boolean;
     private prevStats?;
     private isKrispNoiseFilterEnabled;
+    /**
+     * the processed track we currently have krisp feature listeners registered on. Tracked
+     * separately, as `processor.processedTrack` can be swapped out while we hold the listeners.
+     */
+    private observedProcessedTrack?;
     protected processor?: TrackProcessor<Track.Kind.Audio, AudioProcessorOptions> | undefined;
     /**
      * boolean indicating whether enhanced noise cancellation is currently being used on this track
@@ -30,12 +35,30 @@ export default class LocalAudioTrack extends LocalTrack<Track.Kind.Audio> {
     protected monitorSender: () => Promise<void>;
     private handleKrispNoiseFilterEnable;
     private handleKrispNoiseFilterDisable;
+    /**
+     * registers the krisp feature listeners on the given processed track, moving them over from
+     * a previously observed one. Passing `undefined` just removes the existing listeners.
+     */
+    private observeProcessedTrack;
+    /**
+     * Sets a processor on this track.
+     *
+     * The processor is destroyed when the track is stopped, and also when the audio context goes
+     * away, so a disconnect ends it on both counts and it has to be set again after reconnecting.
+     * See {@link TrackProcessor} for the full lifecycle.
+     */
     setProcessor(processor: TrackProcessor<Track.Kind.Audio, AudioProcessorOptions>): Promise<void>;
+    protected onMediaStreamTrackChanged(): Promise<void>;
+    protected internalStopProcessor(keepElement?: boolean): Promise<void>;
+    stop(): void;
     /**
      * @internal
      * @experimental
+     *
+     * A processor's nodes (`AudioWorkletNode`, ...) can't move between contexts, so the processor
+     * is rebuilt whenever the context changes and torn down when there is none left to run in.
      */
-    setAudioContext(audioContext: AudioContext | undefined): void;
+    setAudioContext(audioContext: AudioContext | undefined): Promise<void>;
     getSenderStats(): Promise<AudioSenderStats | undefined>;
     checkForSilence(): Promise<boolean>;
 }
