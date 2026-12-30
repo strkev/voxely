@@ -85,7 +85,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		isUserCode = false
 	} else if !isUserCode {
 		counts = true
-		writeError(w, http.StatusForbidden, "Ungültiger Einladungscode")
+		writeError(w, http.StatusForbidden, "Invalid invitation code")
 		return
 	}
 	name, ok := validate.Username(req.Name)
@@ -120,7 +120,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	if errors.Is(err, store.ErrInviteInvalid) {
 		counts = true
-		writeError(w, http.StatusForbidden, "Einladungscode ist ungültig, abgelaufen oder schon benutzt")
+		writeError(w, http.StatusForbidden, "This invitation code is invalid, expired or already used")
 		return
 	}
 	if errors.Is(err, store.ErrConflict) {
@@ -284,7 +284,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, u store.
 	if req.AvatarColor != nil {
 		c, ok := validate.Color(*req.AvatarColor)
 		if !ok {
-			writeError(w, http.StatusBadRequest, "Ungültiges Farbformat")
+			writeError(w, http.StatusBadRequest, "Invalid color")
 			return
 		}
 		upd.AvatarColor = &c

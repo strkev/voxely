@@ -22,6 +22,7 @@ type LiveKitRoomProps = Omit<HTMLAttributes<HTMLDivElement>, 'onError'> & {
     onConnected?: () => void;
     /** reason: a LiveKit DisconnectReason */
     onDisconnected?: (reason?: number) => void;
+    /** The connection could not be made (onDisconnected is not called then). */
     onError?: (err: Error) => void;
     children?: ComponentChildren;
 };
@@ -43,8 +44,13 @@ export function LiveKitRoom({
     const cb = useRef({ onConnected, onDisconnected, onError });
     cb.current = { onConnected, onDisconnected, onError };
 
+    const connected = useRef(false);
     useEffect(() => {
-        const onDisc = (reason?: number) => cb.current.onDisconnected?.(reason);
+        connected.current = false;
+        const onDisc = (reason?: number) => {
+            // A failed attempt ends in `Disconnected` too: that is onError's.
+            if (connected.current) cb.current.onDisconnected?.(reason);
+        };
         room.on(RoomEvent.Disconnected, onDisc);
         return () => {
             room.off(RoomEvent.Disconnected, onDisc);
@@ -58,6 +64,7 @@ export function LiveKitRoom({
             .connect(serverUrl, token)
             .then(async () => {
                 if (cancelled) return;
+                connected.current = true;
                 cb.current.onConnected?.();
                 try {
                     // Both at once = a single browser permission prompt.

@@ -145,7 +145,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     useThemeBackground(theme, !mini);
     const { buildRoom, devicesReady } = useRoomBuilder(hydrated, videoQuality, screenShareFps);
 
-    const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry, rejoin } =
+    const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry, connectFailed, rejoin } =
         useSecureRoom(roomId, mounted && hydrated && devicesReady && !!user, buildRoom);
     usePreventTabClose(!!livekitToken);
     const humanReadableRoomName = roomName || 'Room';
@@ -236,6 +236,16 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
         }
     }, [storeConfirmLeave, router, soundsEnabled, endCall]);
 
+    /** Leaves without asking: there is no call to lose yet. */
+    const leaveNow = useCallback(() => {
+        if (useAuthStore.getState().guestRoomId) {
+            void leaveAsGuest();
+            return;
+        }
+        endCall();
+        router.push('/dashboard');
+    }, [endCall, router]);
+
     // Minimised: close everything that belongs to the full room view.
     useEffect(() => {
         if (!mini) return;
@@ -305,6 +315,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 serverUrl={serverUrl}
                 data-lk-theme="default"
                 style={{ height: '100%', width: '100%', background: 'transparent', position: 'relative' }}
+                onError={connectFailed}
                 onDisconnected={reason => {
                     const auth = useAuthStore.getState();
                     if (auth.guestRoomId && reason === DisconnectReason.CLIENT_INITIATED) {
@@ -348,7 +359,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                     onIncomingFileTransfer={handleIncomingFile}
                     handleShowToast={handleShowToast}
                 />
-                <SecurityCheckOverlay />
+                <SecurityCheckOverlay onRetry={retry} onLeave={leaveNow} />
                 {/* Notices below the room's button row (centred on the room, not the window) */}
                 <div className="absolute top-12 left-1/2 -translate-x-1/2 z-(--z-room-notice) flex flex-col items-center gap-2 pointer-events-none">
                     <KeyChangeWarning />

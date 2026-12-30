@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from '@/lib/motion';
 import { Mascot } from '@/components/voxy';
 import { Lock } from '@/lib/icons';
+import { Button } from '@/components/ui/Button';
 import { useConnectionState } from '@/lib/livekit-react';
 import { ConnectionState } from 'livekit-client';
 import { useE2EEReady } from '@/components/room/EncryptionSidebar';
@@ -12,7 +13,10 @@ import { useE2EEReady } from '@/components/room/EncryptionSidebar';
  *
  * Place this INSIDE `<LiveKitRoom>` so that it has access to room context.
  */
-export function SecurityCheckOverlay() {
+/** Joining takes a second or two; after this long something is wrong. */
+const SLOW_AFTER_MS = 12_000;
+
+export function SecurityCheckOverlay({ onRetry, onLeave }: { onRetry: () => void; onLeave: () => void }) {
     const connectionState = useConnectionState();
 
     const isConnected = connectionState === ConnectionState.Connected;
@@ -28,6 +32,16 @@ export function SecurityCheckOverlay() {
             return () => clearTimeout(timer);
         }
     }, [isReady]);
+
+    // Keeps trying in the background, but offers a way out.
+    const [slow, setSlow] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    useEffect(() => {
+        setSlow(false);
+        if (isReady) return;
+        const timer = setTimeout(() => setSlow(true), SLOW_AFTER_MS);
+        return () => clearTimeout(timer);
+    }, [isReady, attempt]);
 
     return (
         <AnimatePresence>
@@ -86,6 +100,20 @@ export function SecurityCheckOverlay() {
                                 Voxy is establishing a private tunnel for your conversation.
                             </motion.p>
                         </div>
+
+                        {slow && !isReady && (
+                            <div role="alert" className="flex flex-col items-center gap-3 text-center">
+                                <p className="text-sm text-text-main max-w-[300px]">
+                                    {e2eeReady
+                                        ? 'This takes longer than usual. Your network may be blocking the call.'
+                                        : 'This takes longer than usual. Still waiting for the encryption key from someone in the room.'}
+                                </p>
+                                <div className="flex gap-3">
+                                    <Button size="md" variant="secondary" onClick={onLeave}>Leave</Button>
+                                    <Button size="md" onClick={() => { setAttempt(a => a + 1); onRetry(); }}>Try again</Button>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Progress bar */}
                         <div className="w-64 h-1.5 bg-tint-strong rounded-full overflow-hidden mt-2">

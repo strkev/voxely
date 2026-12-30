@@ -20,6 +20,8 @@ export interface SecureRoomState {
     roomName: string;
     error: RoomError | null;
     retry: () => void;
+    /** The media connection could not be made: ends the attempt with an error. */
+    connectFailed: () => void;
     /** Rejoins the room over the realtime hub: a new key exchange, media stays connected. */
     rejoin: () => void;
 }
@@ -143,6 +145,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
     }, [roomId, enabled, attempt]);
 
     const retry = useMemo(() => () => setAttempt(a => a + 1), []);
+    const connectFailed = useMemo(() => () => setError('connection'), []);
     const rejoin = useMemo(() => () => joinRef.current?.(), []);
-    return { room, keyManager, livekitToken, serverUrl, roomName, error, retry, rejoin };
+    return { room, keyManager, livekitToken, serverUrl, roomName, error, retry, connectFailed, rejoin };
 }
