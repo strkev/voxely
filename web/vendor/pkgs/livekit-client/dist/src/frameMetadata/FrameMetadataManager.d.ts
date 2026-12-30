@@ -1,4 +1,4 @@
-import type Room from '../room/Room';
+import type { CoreRoom } from '../room/CoreRoom';
 export interface FrameMetadataOptions {
     /**
      * Dedicated worker for extracting packet trailers off the main thread.
@@ -37,12 +37,15 @@ export declare class FrameMetadataManager {
     private workerPipelines;
     constructor(options?: FrameMetadataOptions);
     /** @internal */
-    setup(room: Room): void;
+    setup(room: CoreRoom): void;
     private setupReceiver;
     private setupPassthroughReceiver;
     private setupWorkerReceiver;
     private teardownTrack;
+    /** Drops the per-connection state. The worker stays, because the room can connect again. */
     private cleanup;
+    /** Terminates the worker. Called from `Room.dispose()`; the room cannot connect afterwards. */
+    dispose(): void;
     private onWorkerMessage;
     private onWorkerError;
 }

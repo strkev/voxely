@@ -1,5 +1,5 @@
-import { type Throws } from '@livekit/throws-transformer/throws';
 import type { NonSharedUint8Array } from '../../../type-polyfills/non-shared-typed-arrays';
+import { type Throws } from '../../../utils/throws';
 import { DataTrackDeserializeError, DataTrackDeserializeErrorReason } from './errors';
 import Serializable from './serializable';
 export declare enum DataTrackExtensionTag {

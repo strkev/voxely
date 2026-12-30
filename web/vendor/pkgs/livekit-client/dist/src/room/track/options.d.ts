@@ -67,7 +67,7 @@ export interface TrackPublishDefaults {
     simulcast?: boolean;
     /**
      * scalability mode for svc codecs, defaults to 'L3T3_KEY'.
-     * for svc codecs, simulcast is disabled.
+     * for svc codecs, simulcast is disabled if more than one spatial layer is used ('L2Tx' or 'L3Tx').
      */
     scalabilityMode?: ScalabilityMode;
     /**
@@ -131,10 +131,6 @@ export interface TrackPublishDefaults {
      * @experimental
      */
     frameMetadata?: FrameMetadataPublishOptions;
-    /**
-     * @deprecated Use {@link TrackPublishDefaults.frameMetadata} instead.
-     */
-    packetTrailer?: FrameMetadataPublishOptions;
 }
 /**
  * Options when publishing tracks
@@ -330,8 +326,6 @@ export declare const videoCodecs: readonly ["vp8", "h264", "vp9", "av1", "h265"]
 export type VideoCodec = (typeof videoCodecs)[number];
 export type BackupVideoCodec = (typeof backupVideoCodecs)[number];
 export declare function isBackupVideoCodec(codec: string): codec is BackupVideoCodec;
-/** @deprecated Use {@link isBackupVideoCodec} instead */
-export declare const isBackupCodec: typeof isBackupVideoCodec;
 export declare enum BackupCodecPolicy {
     PREFER_REGRESSION = 0,
     SIMULCAST = 1,

@@ -3,10 +3,10 @@ import type { SubscriptionError, TrackInfo, UpdateSubscription, UpdateTrackSetti
 import type TypedEventEmitter from 'typed-emitter';
 import type { LoggerOptions, TranscriptionSegment } from '../types';
 import LocalAudioTrack from './LocalAudioTrack';
-import LocalVideoTrack from './LocalVideoTrack';
+import type LocalVideoTrack from './LocalVideoTrack';
 import RemoteAudioTrack from './RemoteAudioTrack';
 import type RemoteTrack from './RemoteTrack';
-import RemoteVideoTrack from './RemoteVideoTrack';
+import type RemoteVideoTrack from './RemoteVideoTrack';
 import { Track } from './Track';
 declare const TrackPublication_base: new () => TypedEventEmitter<PublicationEventCallbacks>;
 export declare abstract class TrackPublication extends TrackPublication_base {
@@ -73,6 +73,7 @@ export type PublicationEventCallbacks = {
     unsubscribed: (track: RemoteTrack) => void;
     subscriptionStatusChanged: (status: TrackPublication.SubscriptionStatus, prevStatus: TrackPublication.SubscriptionStatus) => void;
     subscriptionFailed: (error: SubscriptionError) => void;
+    /** @deprecated Use a text stream handler for the `lk.transcription` topic instead. */
     transcriptionReceived: (transcription: TranscriptionSegment[]) => void;
     timeSyncUpdate: (timestamp: number) => void;
     cpuConstrained: (track: LocalVideoTrack) => void;

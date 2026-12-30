@@ -107,6 +107,13 @@ func Load(dbOnly bool) (*Config, error) {
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("DATABASE_URL is required"))
 	}
+	if c.PublicOrigin == "" {
+		if c.Domain != "" {
+			c.PublicOrigin = "https://" + c.Domain
+		} else {
+			c.PublicOrigin = "http://localhost:8080"
+		}
+	}
 	if dbOnly {
 		return c, errors.Join(errs...)
 	}
@@ -160,13 +167,6 @@ func Load(dbOnly bool) (*Config, error) {
 		}
 	}
 
-	if c.PublicOrigin == "" {
-		if c.Domain != "" {
-			c.PublicOrigin = "https://" + c.Domain
-		} else {
-			c.PublicOrigin = "http://localhost:8080"
-		}
-	}
 	u, err := url.Parse(c.PublicOrigin)
 	if err != nil || u.Scheme == "" || u.Host == "" || u.Path != "" {
 		errs = append(errs, errors.New("VOXELY_PUBLIC_ORIGIN must look like https://example.com (no path)"))

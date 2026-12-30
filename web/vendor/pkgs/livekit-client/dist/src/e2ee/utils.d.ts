@@ -26,6 +26,11 @@ export declare function createE2EEKey(): NonSharedUint8Array;
 export declare function ratchet(material: CryptoKey, salt: string): Promise<ArrayBuffer>;
 export declare function needsRbspUnescaping(frameData: NonSharedUint8Array): boolean;
 export declare function parseRbsp(stream: NonSharedUint8Array): NonSharedUint8Array;
-export declare function writeRbsp(data_in: NonSharedUint8Array): NonSharedUint8Array;
+/**
+ * Inserts an emulation prevention byte before every byte <= 3 that follows two zeros.
+ * Returns `dataIn` itself when nothing needs escaping, which is the case for almost
+ * every encrypted frame. Callers must not mutate the result in place.
+ */
+export declare function writeRbsp(dataIn: NonSharedUint8Array): NonSharedUint8Array;
 export declare function asEncryptablePacket(packet: DataPacket): EncryptedPacketPayload | undefined;
 //# sourceMappingURL=utils.d.ts.map

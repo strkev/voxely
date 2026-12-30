@@ -4,8 +4,7 @@
  */
 import { Component, render, type ComponentChildren } from 'preact';
 import { lazy, Suspense } from 'preact/compat';
-import { useEffect } from 'preact/hooks';
-import { usePathname, navigate } from '@/lib/router';
+import { Redirect, usePathname } from '@/lib/router';
 import { Header } from '@/components/ui/Header';
 import { AuthProvider } from '@/components/AuthProvider';
 import { ThemeProvider } from '@/components/ThemeProvider';
@@ -16,6 +15,9 @@ import GlobalError from '@/pages/error';
 import Home from '@/pages/home';
 import LoginPage from '@/pages/login';
 import RegisterPage from '@/pages/register';
+import GuestPage from '@/pages/guest';
+import ResetPage from '@/pages/reset';
+import { useAuthStore } from '@/store/useAuthStore';
 import { logger } from '@/lib/log';
 import { installErrorReporting } from '@/lib/error-report';
 import { CallHost, ROOM_RE } from '@/components/call/CallHost';
@@ -28,9 +30,17 @@ const AdminPage = lazy(() => import('@/pages/admin'));
 
 function Routes() {
     const path = usePathname();
+    const guestRoomId = useAuthStore(s => s.guestRoomId);
     // The call itself is rendered by <CallHost> so it survives navigation.
     if (ROOM_RE.test(path)) return null;
-    switch (path.replace(/\/$/, '') || '/') {
+    const page = path.replace(/\/$/, '') || '/';
+    // Guests have nothing but their call.
+    if (guestRoomId && page !== '/guest' && page !== '/reset') return <Redirect to={`/room/${guestRoomId}`} />;
+    switch (page) {
+        case '/guest':
+            return <GuestPage />;
+        case '/reset':
+            return <ResetPage />;
         case '/':
             return <Home />;
         case '/login':
@@ -42,13 +52,8 @@ function Routes() {
         case '/admin':
             return <AdminPage />;
         default:
-            return <NotFound />;
+            return <Redirect to="/" />;
     }
-}
-
-function NotFound() {
-    useEffect(() => navigate('/', true), []);
-    return null;
 }
 
 class ErrorBoundary extends Component<{ children: ComponentChildren }, { error: Error | null }> {

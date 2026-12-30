@@ -17,7 +17,7 @@ export declare const DataTrackSymbol: symbol;
 /** An interface representing a data track, either local or remote. */
 export interface IDataTrack extends ITrack {
     readonly typeSymbol: typeof DataTrackSymbol;
-    readonly info?: DataTrackInfo;
+    readonly info?: DataTrackInfo | undefined;
 }
 export declare function isDataTrack(subject: unknown): subject is IDataTrack;
 //# sourceMappingURL=track-interfaces.d.ts.map

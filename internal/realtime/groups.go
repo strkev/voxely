@@ -28,7 +28,7 @@ type groupPresence struct {
 	Participants []string `json:"participants"`
 }
 
-// GroupParticipants returns the users currently in a group room. Invisible
+// GroupParticipants returns the members currently in a group room. Invisible
 // users are left out: being invisible means not being revealed anywhere.
 func (h *Hub) GroupParticipants(roomID string) []string {
 	h.mu.Lock()
@@ -44,7 +44,7 @@ func (h *Hub) groupParticipantsLocked(roomID string) []string {
 	}
 	seen := map[string]bool{}
 	for _, m := range lr.members {
-		if seen[m.userID] {
+		if m.guest || seen[m.userID] {
 			continue
 		}
 		seen[m.userID] = true
@@ -109,9 +109,15 @@ func (h *Hub) groupBecameActive(ctx context.Context, roomID, roomName, joinerID,
 // RemoveFromRoom takes a user out of a live room (removed from a group, or
 // the group was deleted). The remaining members see them leave, and the
 // key leader rotates the room key, so nothing said afterwards can be read
-// with the old key.
+// with the old key. Their unused guest links stop working too: otherwise they
+// could come back as a guest.
 func (h *Hub) RemoveFromRoom(ctx context.Context, roomID, userID string) {
 	h.mu.Lock()
+	for k, l := range h.guestLinks {
+		if l.roomID == roomID && l.inviterID == userID {
+			delete(h.guestLinks, k)
+		}
+	}
 	var victims []*Conn
 	for c := range h.byUser[userID] {
 		if c.roomID == roomID {

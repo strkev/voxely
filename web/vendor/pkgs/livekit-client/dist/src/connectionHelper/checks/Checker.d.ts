@@ -1,7 +1,10 @@
 import type TypedEmitter from 'typed-emitter';
-import type { RoomConnectOptions, RoomOptions } from '../../options';
+import type { CoreRoomOptions, RoomConnectOptions, RoomOptions } from '../../options';
 import type RTCEngine from '../../room/RTCEngine';
-import Room from '../../room/Room';
+declare const createCheckRoom: (options?: CoreRoomOptions) => import("../..").CoreRoom & import("../..").DataStreamRoomApi & {
+    localParticipant: import("../..").DataStreamLocalParticipantApi & import("../..").VideoLocalParticipantApi;
+};
+type CheckRoom = ReturnType<typeof createCheckRoom>;
 type LogMessage = {
     level: 'info' | 'warning' | 'error';
     message: string;
@@ -30,7 +33,7 @@ declare const Checker_base: new () => TypedEmitter<CheckerCallbacks>;
 export declare abstract class Checker extends Checker_base {
     protected url: string;
     protected token: string;
-    room: Room;
+    room: CheckRoom;
     connectOptions?: RoomConnectOptions;
     status: CheckStatus;
     logs: Array<LogMessage>;
@@ -41,7 +44,7 @@ export declare abstract class Checker extends Checker_base {
     protected abstract perform(): Promise<void>;
     run(onComplete?: () => void): Promise<CheckInfo>;
     protected isSuccess(): boolean;
-    protected connect(url?: string): Promise<Room>;
+    protected connect(url?: string): Promise<CheckRoom>;
     protected disconnect(): Promise<void>;
     protected skip(): void;
     protected switchProtocol(protocol: 'udp' | 'tcp' | 'tls'): Promise<void>;

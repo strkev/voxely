@@ -106,12 +106,12 @@ func migrate(ctx context.Context) error {
 }
 
 func runAdmin(ctx context.Context, args []string) error {
-	_, st, closeFn, err := openStore(ctx, true)
+	cfg, st, closeFn, err := openStore(ctx, true)
 	if err != nil {
 		return err
 	}
 	defer closeFn()
-	return admin.Run(ctx, st, args, os.Stdout)
+	return admin.Run(ctx, st, cfg.PublicOrigin, args, os.Stdout)
 }
 
 func healthcheck(args []string) error {

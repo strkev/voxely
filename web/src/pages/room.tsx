@@ -6,6 +6,7 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 import { useWindowWidth, useThemeBackground, usePreventTabClose, useRightPanelLayout } from '@/hooks/useRoomHooks';
 import { useSecureRoom } from '@/hooks/useSecureRoom';
 import { useParams } from '@/lib/router';
+import { DisconnectReason } from 'livekit-client';
 import {
     LiveKitRoom,
     KeyManagerProvider,
@@ -42,6 +43,7 @@ import { MediaErrorNotice } from '@/components/room/MediaErrorNotice';
 import { EncryptionErrorNotice } from '@/components/room/EncryptionErrorNotice';
 import { SecurityCheckOverlay } from '@/components/room/SecurityCheckOverlay';
 import { useCallStore } from '@/store/useCallStore';
+import { leaveAsGuest } from '@/lib/guest';
 import { MiniCallChrome, useMiniFrame } from '@/components/call/MiniCall';
 
 
@@ -58,9 +60,10 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     const miniRef = useRef(mini);
     miniRef.current = mini;
     const frame = useMiniFrame(mini);
-    const { user, isLoading: authLoading } = useAuthStore(
+    const { user, isGuest, isLoading: authLoading } = useAuthStore(
         useShallow(s => ({
             user: s.user,
+            isGuest: !!s.guestRoomId,
             isLoading: s.isLoading
         }))
     );
@@ -133,14 +136,16 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     useEffect(() => {
         if (mounted && !authLoading && !user) {
             endCall();
-            router.push('/login?redirect=' + encodeURIComponent(window.location.pathname));
+            // A guest's visit ended: the guest page says why.
+            if (useAuthStore.getState().guestEnded) router.replace('/guest');
+            else router.push('/login?redirect=' + encodeURIComponent(window.location.pathname));
         }
     }, [mounted, authLoading, user, router]);
 
     useThemeBackground(theme, !mini);
     const { buildRoom, devicesReady } = useRoomBuilder(hydrated, videoQuality, screenShareFps);
 
-    const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry, rejoin } =
+    const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry, connectFailed, rejoin } =
         useSecureRoom(roomId, mounted && hydrated && devicesReady && !!user, buildRoom);
     usePreventTabClose(!!livekitToken);
     const humanReadableRoomName = roomName || 'Room';
@@ -206,7 +211,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     const roomPadding = rightPanelOpen && !rightPanel.full ? rightPanel.width : 0;
     // Desktop: the friends sidebar sits at the left (collapsible, like on the dashboard).
     const sidebarCollapsed = useFriendsStore(s => s.isSidebarCollapsed);
-    const sidebarWidth = windowWidth >= 640 ? (sidebarCollapsed ? 40 : 260) : 0;
+    const sidebarWidth = windowWidth >= 640 && !isGuest ? (sidebarCollapsed ? 40 : 260) : 0;
     const isCompact = windowWidth - roomPadding - sidebarWidth < 700;
 
 
@@ -221,11 +226,25 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
             // Delay the actual navigation by 400ms to allow the LiveKit disconnected 
             // 'leave' sound effect to finish playing before the page unmounts
             setTimeout(() => {
+                if (useAuthStore.getState().guestRoomId) {
+                    void leaveAsGuest();
+                    return;
+                }
                 endCall();
                 router.push(target);
             }, 400);
         }
     }, [storeConfirmLeave, router, soundsEnabled, endCall]);
+
+    /** Leaves without asking: there is no call to lose yet. */
+    const leaveNow = useCallback(() => {
+        if (useAuthStore.getState().guestRoomId) {
+            void leaveAsGuest();
+            return;
+        }
+        endCall();
+        router.push('/dashboard');
+    }, [endCall, router]);
 
     // Minimised: close everything that belongs to the full room view.
     useEffect(() => {
@@ -296,8 +315,21 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 serverUrl={serverUrl}
                 data-lk-theme="default"
                 style={{ height: '100%', width: '100%', background: 'transparent', position: 'relative' }}
-                onDisconnected={() => {
+                onError={connectFailed}
+                onDisconnected={reason => {
+                    const auth = useAuthStore.getState();
+                    if (auth.guestRoomId && reason === DisconnectReason.CLIENT_INITIATED) {
+                        // LiveKit hangs up when the page is about to unload. A reload must
+                        // not end a guest's only visit; if the page stays, connect again.
+                        setTimeout(retry, 3000);
+                        return;
+                    }
+                    if (auth.guestRoomId) {
+                        void leaveAsGuest();
+                        return;
+                    }
                     endCall();
+                    if (!auth.user) return; // signed out, or the guest visit ended
                     if (!miniRef.current) router.push('/dashboard');
                 }}
             >
@@ -327,7 +359,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                     onIncomingFileTransfer={handleIncomingFile}
                     handleShowToast={handleShowToast}
                 />
-                <SecurityCheckOverlay />
+                <SecurityCheckOverlay onRetry={retry} onLeave={leaveNow} />
                 {/* Notices below the room's button row (centred on the room, not the window) */}
                 <div className="absolute top-12 left-1/2 -translate-x-1/2 z-(--z-room-notice) flex flex-col items-center gap-2 pointer-events-none">
                     <KeyChangeWarning />
@@ -371,7 +403,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 )}
 
                 {/* Friends sidebar, desktop: docked at the left, collapses to a thin strip */}
-                <div className="hidden sm:block fixed left-0 top-(--header-height) bottom-0 z-(--z-panel) [&_.friends-sidebar]:!static [&_.friends-sidebar]:!h-full">
+                {!isGuest && <div className="hidden sm:block fixed left-0 top-(--header-height) bottom-0 z-(--z-panel) [&_.friends-sidebar]:!static [&_.friends-sidebar]:!h-full">
                     <FriendsSidebarWithPresence
                         roomId={roomId}
                         isRoomOpen={uiIsRoomOpen}
@@ -381,10 +413,10 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                         onCall={handleCallFriend}
                         callDisabledReason={callDisabledReason}
                     />
-                </div>
+                </div>}
 
                 {/* Friends Sidebar, phones — toggle overlay (inside LiveKitRoom for context) */}
-                {friendsSidebarOpen && (
+                {friendsSidebarOpen && !isGuest && (
                     <div className="sm:hidden">
                         {/* Invisible backdrop to capture outside clicks */}
                         <div

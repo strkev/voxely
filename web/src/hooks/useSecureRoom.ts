@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Room } from 'livekit-client';
 import { api } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
-import { getIdentity } from '@/lib/e2ee/identity';
+import { getGuestIdentity, getIdentity } from '@/lib/e2ee/identity';
+import { useAuthStore } from '@/store/useAuthStore';
 import { RoomKeyManager, type MemberInfo } from '@/lib/e2ee/room-keys';
 import { useUIStore } from '@/store/useUIStore';
 import { toast } from '@/lib/toast';
@@ -19,6 +20,8 @@ export interface SecureRoomState {
     roomName: string;
     error: RoomError | null;
     retry: () => void;
+    /** The media connection could not be made: ends the attempt with an error. */
+    connectFailed: () => void;
     /** Rejoins the room over the realtime hub: a new key exchange, media stays connected. */
     rejoin: () => void;
 }
@@ -73,7 +76,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
             setRoomName(info.data.room.name);
             useUIStore.getState().setRoomKind(info.data.room.kind);
 
-            const identity = await getIdentity();
+            const identity = await (useAuthStore.getState().guestRoomId ? getGuestIdentity() : getIdentity());
             if (cancelled) return;
 
             km = new RoomKeyManager(roomId, identity, (event, data) => realtime.emit(event, data));
@@ -142,6 +145,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
     }, [roomId, enabled, attempt]);
 
     const retry = useMemo(() => () => setAttempt(a => a + 1), []);
+    const connectFailed = useMemo(() => () => setError('connection'), []);
     const rejoin = useMemo(() => () => joinRef.current?.(), []);
-    return { room, keyManager, livekitToken, serverUrl, roomName, error, retry, rejoin };
+    return { room, keyManager, livekitToken, serverUrl, roomName, error, retry, connectFailed, rejoin };
 }

@@ -145,3 +145,19 @@ test('empty and overlong messages are refused before encrypting', async () => {
     await assert.rejects(alice.send('   '), /empty or too long/);
     await assert.rejects(alice.send('x'.repeat(2001)), /empty or too long/);
 });
+
+test('after a password reset: older messages stay closed, new ones can be read and written', async () => {
+    const alice = await as('alice');
+    const old = await alice.send('before the reset');
+    const fresh = await makeAccount(accounts.bob.userId);
+    Object.assign(server.users.get(fresh.userId)!, { ecdhPublic: fresh.ecdhPublic, signPublic: fresh.signPublic });
+    accounts.bob = fresh;
+    // A key for his old account keys is still there (someone started an epoch
+    // just then): he gets out of that himself.
+    const bob = await as('bob');
+    assert.equal(bob.current, true);
+    assert.equal((await bob.decrypt(old)).text, null);
+    const hello = await bob.send('back again');
+    assert.equal((await (await as('alice')).decrypt(hello)).text, 'back again');
+    assert.equal((await bob.decrypt(old)).text, null);
+});

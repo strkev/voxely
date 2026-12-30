@@ -1,6 +1,6 @@
-import type { Throws } from '@livekit/throws-transformer/throws';
 import type TypedEmitter from 'typed-emitter';
 import type { BaseE2EEManager } from '../../../e2ee/E2eeManager';
+import type { Throws } from '../../../utils/throws';
 import { Future } from '../../utils';
 import type { DataTrackFrameInternal } from '../frame';
 import { DataTrackHandle } from '../handle';
@@ -112,6 +112,7 @@ export default class OutgoingDataTrackManager extends OutgoingDataTrackManager_b
      *
      * This must be sent after a full reconnect in order for existing publications
      * to be recognized by the SFU. Each republished track will be assigned a new SID.
+     * Tracks the SFU rejects are unpublished.
      * @internal
      */
     sfuWillRepublishTracks(): void;

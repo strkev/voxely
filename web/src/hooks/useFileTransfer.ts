@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, useEffect } from 'react';
 import { Encryption_Type, type ByteStreamReader } from 'livekit-client';
-import { useRoomContext } from '@/lib/livekit-react';
+import { useKeyManager, useRoomContext } from '@/lib/livekit-react';
 
 import {
     MAX_FILE_SIZE,
@@ -24,6 +24,8 @@ const log = logger('file-transfer');
 
 export interface UseFileTransferOptions {
     onIncomingTransfer?: (transfer: FileTransferInfo) => void;
+    /** Groups: files belong to the group chat, which guests of the call do not get. */
+    membersOnly?: boolean;
 }
 
 /** Thrown inside a receive loop to stop storing a stream (it is drained). */
@@ -41,6 +43,10 @@ class Rejected extends Error {}
  */
 export function useFileTransfer(options?: UseFileTransferOptions) {
     const room = useRoomContext();
+    const km = useKeyManager();
+    const membersOnly = !!options?.membersOnly;
+    const membersOnlyRef = useRef(membersOnly);
+    membersOnlyRef.current = membersOnly;
     const onIncomingRef = useRef(options?.onIncomingTransfer);
     onIncomingRef.current = options?.onIncomingTransfer;
 
@@ -120,6 +126,9 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 log.warn('unencrypted file stream rejected from', identity);
             } else if (!participant) {
                 reject = 'Unknown sender';
+                visible = false;
+            } else if (membersOnlyRef.current && !km?.getSnapshot().members.some(m => m.userId === identity && !m.guest)) {
+                reject = 'Not a group member';
                 visible = false;
             } else if (activeIncoming.current.size >= MAX_INCOMING_TRANSFERS || fromSender >= MAX_INCOMING_PER_SENDER) {
                 log.warn('too many concurrent transfers, rejecting', transferId);
@@ -206,7 +215,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
         const handler = (reader: ByteStreamReader, from: { identity: string }) => void receive(reader, from);
         room.registerByteStreamHandler(FILE_STREAM_TOPIC, handler);
         return () => room.unregisterByteStreamHandler(FILE_STREAM_TOPIC);
-    }, [room, setTransfer, updateTransfer, completeWithBlob]);
+    }, [room, km, setTransfer, updateTransfer, completeWithBlob]);
 
     // Revoke blob URLs on unmount.
     useEffect(() => {
@@ -243,6 +252,12 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 throw new Error(`Blocked: file detected as ${dangerousType}`);
             }
             const sha256 = hashToBase64(await computeHash(fileData));
+            let destinationIdentities: string[] | undefined;
+            if (membersOnly) {
+                const members = km?.getSnapshot().members.filter(m => !m.guest).map(m => m.userId) ?? [];
+                // An empty list would mean everyone, so name at least ourselves.
+                destinationIdentities = [...new Set([...members, room.localParticipant.identity])];
+            }
             const safeFileName = sanitizeFileName(file.name);
             const transferId = generateTransferId();
             setTransfer({
@@ -258,6 +273,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                     mimeType: 'application/octet-stream',
                     totalSize: fileData.byteLength,
                     attributes: { sha256 },
+                    destinationIdentities,
                 });
                 for (let offset = 0; offset < fileData.byteLength; offset += SEND_SLICE_SIZE) {
                     await writer.write(fileData.subarray(offset, offset + SEND_SLICE_SIZE));
@@ -274,7 +290,7 @@ export function useFileTransfer(options?: UseFileTransferOptions) {
                 });
             }
         },
-        [room, setTransfer, updateTransfer, completeWithBlob],
+        [room, km, membersOnly, setTransfer, updateTransfer, completeWithBlob],
     );
 
     return {

@@ -1,7 +1,7 @@
 import './setup';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getAccountKeys, loginWithPassword, passwordChange, passwordProof, registerWithPassword } from '@/lib/e2ee/account';
+import { getAccountKeys, loginWithPassword, passwordChange, passwordProof, registerWithPassword, resetPassword } from '@/lib/e2ee/account';
 import { newDevice } from './setup';
 import { FakeServer } from './fake-server';
 import { flipBit } from './helpers';
@@ -108,4 +108,21 @@ test('legacy account: upgraded at login and gets account keys', async () => {
     newDevice();
     assert.ok((await loginWithPassword('bob', 'old-style password')).ok, 'next login uses the derived key');
     assert.equal((await getAccountKeys(old.id))?.ecdhPublic, keys.ecdhPublic);
+});
+
+test('password reset: new account keys, only the new password works', async () => {
+    const before = server.user('alice').ecdhPublic;
+    newDevice();
+    const r = await resetPassword('alice', 'yet another password');
+    assert.ok(r.ok);
+    const keys = await getAccountKeys(r.data.user.id);
+    assert.ok(keys);
+    assert.notEqual(keys.ecdhPublic, before);
+    assert.equal(server.user('alice').ecdhPublic, keys.ecdhPublic);
+    assert.ok(!server.seen().includes('yet another password'));
+
+    newDevice();
+    assert.equal((await loginWithPassword('alice', 'a new password')).ok, false);
+    assert.ok((await loginWithPassword('alice', 'yet another password')).ok);
+    assert.equal((await getAccountKeys(r.data.user.id))?.ecdhPublic, keys.ecdhPublic);
 });

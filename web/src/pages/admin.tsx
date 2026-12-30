@@ -12,12 +12,39 @@ import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/useAuthStore';
 import { ChevronLeft, ShieldCheck, Loader2 } from '@/lib/icons';
 import type { AdminUser, Overview } from '@/components/admin/types';
-import { bits, bytes, duration, pct } from '@/components/admin/format';
+import { bits, bytes, date, duration, pct } from '@/components/admin/format';
 import { CHART, Card, LineChart, Meter, Stat } from '@/components/admin/ui';
 import { UpdateCard } from '@/components/admin/UpdateCard';
 import { UsersCard } from '@/components/admin/UsersCard';
 import { ClientErrorsCard } from '@/components/admin/ClientErrorsCard';
-import { DeleteUserModal } from '@/components/admin/UserActions';
+import { DeleteUserModal, ResetPasswordModal } from '@/components/admin/UserActions';
+
+/** The days with guests as numbers, newest first. */
+function DayTable({ days }: { days: Overview['guests'] }) {
+    const rows = days.filter(d => d.invited || d.joined).reverse();
+    return (
+        <div className="mt-4 max-h-56 overflow-y-auto">
+            <table className="w-full text-sm tabular-nums">
+                <thead>
+                    <tr className="text-left text-xs text-text-muted">
+                        <th className="py-1.5 font-medium">Day</th>
+                        <th className="py-1.5 font-medium text-right">Invited</th>
+                        <th className="py-1.5 font-medium text-right">Joined</th>
+                    </tr>
+                </thead>
+                <tbody className="divide-y divide-line-subtle text-text-main">
+                    {rows.map(d => (
+                        <tr key={d.day}>
+                            <td className="py-1.5">{date(`${d.day}T00:00`)}</td>
+                            <td className="py-1.5 text-right">{d.invited}</td>
+                            <td className="py-1.5 text-right">{d.joined}</td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </div>
+    );
+}
 
 export default function AdminPage() {
     const { user, isAdmin, isLoading } = useAuthStore();
@@ -27,6 +54,7 @@ export default function AdminPage() {
     const [error, setError] = useState<string | null>(null);
     const [range, setRange] = useState<30 | 90 | 365>(90);
     const [deleting, setDeleting] = useState<AdminUser | null>(null);
+    const [resetting, setResetting] = useState<AdminUser | null>(null);
 
     useEffect(() => {
         if (isLoading) return;
@@ -62,6 +90,8 @@ export default function AdminPage() {
     const hist = data?.history ?? [];
     const histLabels = hist.map(s => new Date(s.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     const growth = (data?.growth ?? []).slice(-range);
+    const guests = (data?.guests ?? []).slice(-range);
+    const today = data?.guests.at(-1);
     const services = sys?.services.filter(s => s.detected) ?? [];
 
     return (
@@ -101,7 +131,7 @@ export default function AdminPage() {
                     <Card title="Right now" right={<span className="text-xs text-text-muted">updates every 10 s</span>}>
                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-5">
                             <Stat label="Online" value={data.realtime.onlineUsers} hint={`${data.realtime.connections} connections`} />
-                            <Stat label="In rooms" value={data.realtime.inRooms} />
+                            <Stat label="In rooms" value={data.realtime.inRooms} hint={data.realtime.guests ? `${data.realtime.guests} without an account` : undefined} />
                             <Stat label="Rooms in use" value={data.realtime.rooms} />
                             <Stat label="Ringing calls" value={data.realtime.ringingCalls} />
                             <Stat label="Active today" value={data.realtime.activeToday} hint="had the app open" />
@@ -203,13 +233,31 @@ export default function AdminPage() {
                                 bars={{ label: 'Registered', color: CHART.blue, values: growth.map(g => g.registered) }} />
                             <p className="text-xs text-text-muted mt-3">From the registration dates of existing accounts – deleted accounts do not appear here.</p>
                         </Card>
+                        <Card title="Guests per day" right={
+                            <span className="text-xs text-text-muted tabular-nums">today: {today?.invited ?? 0} invited, {today?.joined ?? 0} joined</span>
+                        }>
+                            {guests.length > 0 ? (
+                                <>
+                                    <LineChart labels={guests.map(g => g.day)} format={n => n.toFixed(0)}
+                                        series={[{ label: 'Joined', color: CHART.primary, values: guests.map(g => g.joined) }]}
+                                        bars={{ label: 'Invited', color: CHART.blue, values: guests.map(g => g.invited) }} />
+                                    <DayTable days={guests} />
+                                </>
+                            ) : (
+                                <p className="text-sm text-text-muted">Nobody without an account has been invited yet.</p>
+                            )}
+                            <p className="text-xs text-text-muted mt-3">
+                                Invited: guest links created. Joined: links that were used. Only these numbers are stored, no names.
+                            </p>
+                        </Card>
                     </div>
 
                     <ClientErrorsCard />
 
-                    <UsersCard users={users} me={user.id} onReload={loadUsers} onDelete={setDeleting} />
+                    <UsersCard users={users} me={user.id} onReload={loadUsers} onDelete={setDeleting} onReset={setResetting} />
                 </>
             )}
+            {resetting && <ResetPasswordModal user={resetting} onClose={() => setResetting(null)} />}
             {deleting && (
                 <DeleteUserModal user={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); loadUsers(); }} />
             )}

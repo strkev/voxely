@@ -25,12 +25,17 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
 * **Freunde, Anrufe, Einladungen:** Freundesliste mit Online-Status, Direktanrufe,
   Raumeinladungen. Freunde lassen sich auch anrufen, wenn sie offline sind (per Push).
   Eine Anrufliste zeigt verpasste Anrufe der letzten 30 Tage.
+* **Gäste ohne Konto:** Wer in einem Raum oder Anruf ist, kann per Link Gäste dazuholen. Jeder Link
+  gilt für eine Person, einmal und nur während des Anrufs. Gäste geben nur einen Namen an, auf dem
+  Server wird nichts über sie gespeichert. In Gruppen sind sie nur im Anruf, nicht im Gruppenchat. Das Admin-Panel zeigt nur die Anzahl pro Tag.
 * **Push-Benachrichtigungen (Web Push):** Anrufe, Raumeinladungen und Freundschaftsanfragen
   erreichen das Gerät auch bei geschlossener App. Der Inhalt wird für das Gerät verschlüsselt
   (RFC 8291), kein Fremddienst außer dem Push-Dienst des Browsers. Auf dem iPhone/iPad nur,
   wenn Voxely zum Home-Bildschirm hinzugefügt wurde (iOS 16.4+).
 * **Konto:** Passwort ändern (beendet alle anderen Sitzungen), angemeldete Geräte sehen und
-  einzeln abmelden.
+  einzeln abmelden. Passwort vergessen: Ein Admin erzeugt einen einmaligen Reset-Link (Admin-Panel oder
+  `voxely-admin users reset-password <name>`, 24 Stunden gültig). Frühere Gruppennachrichten sind
+  danach für dieses Konto nicht mehr lesbar, sie waren für das alte Passwort verschlüsselt.
 * **Einladungscodes von Nutzern:** Vom Admin freigeschaltete Nutzer erzeugen einmalig nutzbare,
   ablaufende Codes für Freunde; wer wen eingeladen hat, sieht der Admin mit `voxely-admin`.
 * **Medien:** WebRTC über LiveKit, Rauschunterdrückung, virtuelle Hintergründe (lokal, MediaPipe),
@@ -205,6 +210,7 @@ Beim ersten Start wird `.env.development` angelegt – dort ggf. `DATABASE_URL` 
 | `make` | Frontend + Binary für diesen Rechner (`bin/voxely`) |
 | `make test` | Go-Tests; Integrationstest mit `VOXELY_TEST_DATABASE_URL=postgres://…` (löscht diese DB!) |
 | `make test-web` | Frontend-Tests in Node: Verschlüsselung (Konto, Gruppenchat, Anruf-Schlüssel) gegen einen nachgebauten, auch böswilligen Server, Lautstärke-Ausgleich |
+| `make test-e2e` | Ganze Anrufe in echten Browsern: Ton, Gruppenchat, Dateien, Gäste, eingefrorener Tab, Lautstärke, Passwort-Reset, Medienserver weg. Braucht Chrome, `livekit-server` und `VOXELY_E2E_DATABASE_URL=postgres://…` (eigene Test-DB) |
 | `make check` | `go vet`, staticcheck, govulncheck, TypeScript-Typprüfung |
 | `make release` | Linux amd64/arm64-Binaries + `SHA256SUMS` in `bin/` |
 
@@ -218,10 +224,18 @@ neue Version herunterladen, Änderungen lesen, Dateien ersetzen, dann
 cd web && find vendor/pkgs public/vendor public/fonts -type f | LC_ALL=C sort | xargs shasum -a 256 > vendor/CHECKSUMS
 ```
 
+Eine Datei weicht vom Original ab: `livekit-client.esm.mjs` (2.26.3) kennzeichnet verschlüsselte
+Datenpakete beim Senden nicht, dadurch würde der Empfänger jede Datei ablehnen. Die ergänzte Zeile
+(Kommentar „Voxely: from upstream“) ist bei LiveKit schon eingebaut (livekit/client-sdk-js, PR 2362),
+aber noch nicht veröffentlicht. Beim nächsten Update prüfen, ob sie noch nötig ist.
+
+Nach einem LiveKit-Update `make test-web` und `make test-e2e` laufen lassen: Sie prüfen auch die
+Verschlüsselung und den Dateiversand mit der echten Bibliothek.
+
 ### CI / Releases
 
 * `ci.yml` – bei Push/PR: gepinnte Tools (Prüfsumme), Vendor-Prüfung, Build, Frontend-Tests, Typprüfung,
-  vet, staticcheck, govulncheck, Tests gegen PostgreSQL, shellcheck.
+  vet, staticcheck, govulncheck, Tests gegen PostgreSQL, Browser-Tests ganzer Anrufe, shellcheck.
 * `release.yml` – bei Tag `v*`: Binaries, `voxely-deploy.tar.gz`, `SHA256SUMS`, Build-Attestierung.
 * `deploy.yml` – manuell, siehe oben.
 * Dependabot öffnet nur Pull Requests (Go-Module, Actions); gemergt wird von Hand. Auto-Merge

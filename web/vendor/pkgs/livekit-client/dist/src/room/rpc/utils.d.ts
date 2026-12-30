@@ -75,6 +75,7 @@ export declare class RpcError extends Error {
         readonly RECIPIENT_DISCONNECTED: 1503;
         readonly RESPONSE_PAYLOAD_TOO_LARGE: 1504;
         readonly SEND_FAILED: 1505;
+        readonly CONNECTION_CLOSED: 1506;
         readonly UNSUPPORTED_METHOD: 1400;
         readonly RECIPIENT_NOT_FOUND: 1401;
         readonly REQUEST_PAYLOAD_TOO_LARGE: 1402;

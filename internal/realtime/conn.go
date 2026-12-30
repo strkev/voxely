@@ -21,10 +21,12 @@ const (
 	recheckEvery  = time.Minute // logout/deletion via `voxely-admin` takes effect within a minute
 )
 
-// Conn is one authenticated WebSocket connection (one browser tab).
+// Conn is one authenticated WebSocket connection (one browser tab) of a user
+// or a guest.
 type Conn struct {
 	id          string
 	userID      string
+	guest       bool // no account, see guests.go
 	sessionHash string
 	hub         *Hub
 	ws          *websocket.Conn
@@ -37,6 +39,7 @@ type Conn struct {
 	roomID    string
 	publicKey string
 	joinedAt  time.Time
+	keyWait   *time.Timer // runs while the room key is due, see keywait.go
 }
 
 // StatusSessionEnded tells the client that its session is gone (logout,
@@ -120,7 +123,7 @@ func (c *Conn) writeLoop(ctx context.Context) {
 			}
 		case <-recheck.C:
 			// Long-lived connections must not outlive their session.
-			if !c.hub.sessionValid(ctx, c.sessionHash) {
+			if !c.hub.sessionValid(ctx, c) {
 				// The close code tells the client not to reconnect.
 				c.close(StatusSessionEnded, "session expired")
 				return

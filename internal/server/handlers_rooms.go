@@ -104,6 +104,10 @@ func (s *Server) handleLiveKitToken(w http.ResponseWriter, r *http.Request, u st
 		writeError(w, http.StatusConflict, "Join the room first")
 		return
 	}
+	ttl := 6 * time.Hour
+	if s.hub.IsGuest(u.ID) {
+		ttl = guestTokenTTL
+	}
 	meta, _ := json.Marshal(map[string]string{"avatarColor": u.AvatarColor})
 	token, err := livekit.NewToken(livekit.TokenParams{
 		APIKey:    s.cfg.LiveKitAPIKey,
@@ -112,7 +116,7 @@ func (s *Server) handleLiveKitToken(w http.ResponseWriter, r *http.Request, u st
 		Identity:  u.ID,
 		Name:      u.Name,
 		Metadata:  string(meta),
-		TTL:       6 * time.Hour,
+		TTL:       ttl,
 	}, time.Now())
 	if err != nil {
 		s.internalError(w, "livekit token", err)

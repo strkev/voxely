@@ -299,6 +299,23 @@ export async function registerWithPassword(name: string, password: string, invit
     }
 }
 
+/**
+ * Sets a new password with a reset link. The old account keys cannot be opened
+ * without the old password, so the account gets new ones: earlier group chats
+ * stay unreadable.
+ */
+export async function resetPassword(token: string, password: string): Promise<ApiResult<UserResult>> {
+    try {
+        const up = await credentialsFor(password);
+        const r = await api<UserResult>('/api/auth/reset', { body: { token, password: up.loginKey, credentials: up.credentials } });
+        if (r.ok) await storeLocal(r.data.user.id, up.secret);
+        return r;
+    } catch (e) {
+        log.error('reset password', e);
+        return failure('Could not set the password securely. Please reload the page and try again.');
+    }
+}
+
 /** What to send as `password` to confirm an action (delete account, admin actions). */
 export async function passwordProof(name: string, password: string): Promise<string> {
     const pre = await prelogin(name);

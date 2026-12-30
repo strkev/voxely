@@ -29,5 +29,6 @@ export declare class WebSocketStream<T extends ArrayBuffer | string = ArrayBuffe
     private ws;
     constructor(url: string, options?: WebSocketStreamOptions);
 }
+export declare function truncateCloseReason(reason: string): string;
 export {};
 //# sourceMappingURL=WebSocketStream.d.ts.map

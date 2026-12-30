@@ -5,7 +5,6 @@ import type { ByteStreamInfo, SendBytesOptions, SendFileOptions, SendTextOptions
 import { ByteStreamWriter, TextStreamWriter } from './StreamWriter';
 /**
  * Manages sending custom user data via data channels.
- * @internal
  */
 export default class OutgoingDataStreamManager {
     protected engine: RTCEngine;

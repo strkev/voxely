@@ -15,6 +15,7 @@ import { useRoomEvents } from '@/lib/livekit/context';
 import { Maximize, Mic, MicOff, PhoneOff, Video, VideoOff, GripVertical, ChevronDown, PictureInPicture2 } from '@/lib/icons';
 import { create } from '@/lib/store';
 import { useCallStore } from '@/store/useCallStore';
+import { leaveAsGuest } from '@/lib/guest';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useFriendsStore } from '@/store/useFriendsStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
@@ -140,7 +141,8 @@ function useHangUp() {
     const endCall = useCallStore(s => s.endCall);
     return () => {
         if (soundsEnabled) playSound('leave');
-        endCall();
+        if (useAuthStore.getState().guestRoomId) void leaveAsGuest();
+        else endCall();
     };
 }
 

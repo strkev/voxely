@@ -42,6 +42,7 @@ export declare abstract class Track<TrackKind extends Track.Kind = Track.Kind> e
     protected timeSyncHandle: number | undefined;
     protected _currentBitrate: number;
     protected monitorInterval?: ReturnType<typeof setInterval>;
+    private finalStatsLogged;
     protected log: StructuredLogger;
     protected constructor(mediaTrack: MediaStreamTrack, kind: TrackKind, loggerOptions?: LoggerOptions);
     protected get logContext(): {
@@ -78,7 +79,16 @@ export declare abstract class Track<TrackKind extends Track.Kind = Track.Kind> e
     protected enable(): void;
     protected disable(): void;
     abstract startMonitor(signalClient?: SignalClient): void;
+    /**
+     * Raw stats of the sender or receiver this track is attached to.
+     */
+    abstract getRTCStatsReport(): Promise<RTCStatsReport | undefined>;
     stopMonitor(): void;
+    /**
+     * Dumps the raw stats of the track as it ends, once: a track that stops
+     * between two of the room's stats dumps is gone by the time the next one runs.
+     */
+    private logFinalStats;
     /** @internal */
     updateLoggerOptions(loggerOptions: LoggerOptions): void;
     private recycleElement;

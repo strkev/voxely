@@ -1,6 +1,6 @@
-import type { Throws } from '@livekit/throws-transformer/throws';
 import type TypedEmitter from 'typed-emitter';
 import type { BaseE2EEManager } from '../../../e2ee/E2eeManager';
+import type { Throws } from '../../../utils/throws';
 import type Participant from '../../participant/Participant';
 import type RemoteParticipant from '../../participant/RemoteParticipant';
 import { DataTrackDepacketizerDropError } from '../depacketizer';

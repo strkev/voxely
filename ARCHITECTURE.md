@@ -143,8 +143,15 @@ damit er in die Leiste oben im Raum passt) und festen Mitgliedern.
   Allerweltspasswörter, nicht auf dem Benutzernamen aufgebaut). Bestehende Passwörter bleiben gültig.
 * **Passwort ändern:** Der Browser holt `key_backup` (nur gegen das aktuelle Passwort,
   `POST /api/auth/key-backup`), entschlüsselt es und verschlüsselt es für das neue Passwort neu.
-  Grenze: Wer das Passwort vergisst, verliert die Kontoschlüssel; ein Wiederherstellungsschlüssel
-  ist als nächster Schritt vorgesehen.
+* **Passwort vergessen:** Ein Admin erzeugt im Panel (mit seinem eigenen Passwort) oder mit
+  `voxely-admin users reset-password` einen Link `/reset#<Token>` und gibt ihn selbst weiter
+  (E-Mail-Adressen kennt Voxely nicht). Er gilt einmal und 24 Stunden, pro Konto gibt es höchstens
+  einen; gespeichert wird nur der SHA-256-Hash (`password_resets`). Eine Passwortänderung macht ihn
+  ungültig. Für andere Admins geht das nur auf dem Server.
+  Beim Einlösen bekommt das Konto neue Kontoschlüssel, alle Sitzungen enden, und die für die alten
+  Schlüssel verpackten Chat-Schlüssel werden gelöscht. Dadurch beginnt in den Gruppen eine neue
+  Epoche: Frühere Nachrichten bleiben für das Konto unlesbar, auch für jemanden, der den Link
+  abfängt. Neue Nachrichten könnte er lesen, bis das auffällt (das alte Passwort geht dann nicht mehr).
 * Login erzeugt ein zufälliges 256-Bit-Token. Der Browser bekommt es als Cookie
   `__Host-voxely_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`); in der Datenbank liegt
   nur der SHA-256-Hash. Kein Token in `localStorage`, kein JWT.
@@ -222,6 +229,32 @@ Apple, Microsoft) – ein Abo kann ihn nicht in interne Netze schicken (SSRF). A
 Dienst 404/410, wird das Abo gelöscht. Push gibt es für Anrufe, Raumeinladungen,
 Freundschaftsanfragen und wenn ein eingeladener Freund sich registriert.
 
+## Gäste ohne Konto
+
+Code: `internal/realtime/guests.go`, `internal/server/handlers_guests.go`, `web/src/lib/guest.ts`.
+
+Wer ein Konto hat und in einem Raum oder Anruf ist, kann einen Gast-Link erzeugen
+(`/guest#<token>`, 256 Bit; das Fragment erreicht nie ein Server-Log).
+
+* **Einmalig:** Ein Link lässt genau eine Person herein. Offene Links und Gäste zusammen sind auf
+  20 pro Raum begrenzt.
+* **Nur im Arbeitsspeicher:** Links, Namen und Sitzungen der Gäste stehen nie in der Datenbank. Ein
+  Neustart des Servers beendet alle Gastbesuche. Gespeichert werden nur zwei Zahlen pro Tag
+  (`guest_stats_daily`: erzeugte und eingelöste Links) für das Admin-Panel.
+* **Nur dieser Raum:** Das eigene Cookie (`__Host-voxely_guest`) öffnet nur Raum, Medien-Token und
+  WebSocket; dort sind nur `room:join`, `room:leave` und der Schlüsselaustausch erlaubt.
+* **Gruppen:** Jedes Mitglied im Anruf kann Gäste holen. Sie sind nur im Anruf: Der gespeicherte
+  Gruppenchat verlangt Konto und Mitgliedschaft, seine Schlüssel bekommen sie nie. Dateien gehen
+  in Gruppen gezielt nur an Mitglieder (`destinationIdentities`), Dateien von Gästen werden
+  verworfen. Gäste zählen nicht zur Gruppen-Anwesenheit und lösen keinen Push aus. Wer aus der
+  Gruppe entfernt wird, verliert auch seine unbenutzten Gast-Links.
+* **Ende des Besuchs:** wenn der Gast geht, von jemandem mit Konto entfernt wird, länger als 60 s
+  weg ist oder seit 60 s niemand mit Konto mehr im Raum ist. Danach braucht es einen neuen Link.
+* **Name:** Der Server hängt „(Guest)“ an. Kontonamen dürfen keine Klammern enthalten, ein Gast
+  kann sich also nicht als registrierte Person ausgeben.
+
+Gäste nehmen normal am Schlüsselaustausch teil; ihr Geräteschlüssel liegt nur im Speicher des Tabs.
+
 ## Ende-zu-Ende-Verschlüsselung
 
 **Geräteschlüssel.** Jeder Browser erzeugt beim ersten Raumbeitritt ein ECDH-P-256-Schlüsselpaar.
@@ -246,6 +279,13 @@ payload = AES-256-GCM(wrapKey, raumschlüssel, aad = "<roomId>|<generation>")
   zuletzt von ihm erhalten. Ein bösartiges Mitglied kann so keinen eigenen Schlüssel unterschieben,
   und der Server kann keinen älteren (einem Ausgeschiedenen bekannten) Schlüssel erneut einspielen.
 * Wer noch keinen Schlüssel hat, fragt alle 4 s nach (`e2ee:request-key`).
+* Antwortet der Leader nicht innerhalb von 6 s (eingefrorener Tab, tote Verbindung nach einem
+  Netzwechsel), nimmt der Server ihn aus dem Raum, und das nächste Mitglied erzeugt einen neuen
+  Schlüssel (`internal/realtime/keywait.go`). War das Gerät nur langsam, verbindet es sich selbst
+  neu. Der Server sieht dabei nur, dass ein Schlüssel verschickt wurde, nie seinen Inhalt.
+* Die App prüft alle 15 s (und sofort nach einem Netzwechsel oder wenn der Tab wieder sichtbar wird),
+  ob ihre WebSocket-Verbindung noch lebt (`ping`/`pong`). Ohne Antwort binnen 8 s verbindet sie sich
+  neu und tritt dem Raum wieder bei (`web/src/lib/realtime.ts`).
 * **Gemerkte Sicherheitsnummern:** Wer eine Sicherheitsnummer verglichen und als „verifiziert“
   markiert hat, dessen Gerät merkt sich den öffentlichen Schlüssel des Gegenübers (localStorage,
   pro Konto, nie an den Server). Taucht diese Person später mit einem anderen Schlüssel auf,
@@ -340,6 +380,7 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/auth/prelogin` | Salt und Argon2id-Parameter für einen Namen (bzw. `legacy`) |
 | `POST /api/auth/register`, `POST /api/auth/login` | Registrierung / Login mit Login-Schlüssel (setzt Cookie; Login liefert `keyBackup`, stellt alte Konten um) |
 | `POST /api/auth/key-backup` | verschlüsselte Kontoschlüssel (nur gegen das aktuelle Passwort) |
+| `POST /api/auth/reset/check`, `POST /api/auth/reset` | Reset-Link prüfen / neues Passwort setzen (setzt Cookie) |
 | `POST /api/auth/logout` | Sitzung beenden |
 | `GET`, `PATCH`, `DELETE /api/auth/me` | Profil lesen / ändern / Konto löschen (Passwort erforderlich) |
 | `GET /api/auth/devices`, `DELETE /api/auth/devices/{id}`, `POST /api/auth/devices/sign-out-others` | angemeldete Geräte |
@@ -350,6 +391,8 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/friends/request`, `GET /api/friends/requests` | Anfrage senden / offene Anfragen |
 | `POST /api/friends/requests/{id}/accept`, `DELETE /api/friends/requests/{id}` | annehmen / ablehnen |
 | `POST /api/rooms`, `GET /api/rooms/{id}` | Raum anlegen / Zugriff prüfen |
+| `POST /api/rooms/{id}/guest-links`, `DELETE /api/rooms/{id}/guests/{guestId}` | Gast-Link erzeugen / Gast entfernen (nur wer im Raum ist) |
+| `POST /api/guest/check`, `POST /api/guest/join`, `POST /api/guest/leave` | Gast-Link prüfen / einlösen (setzt Gast-Cookie) / Besuch beenden |
 | `GET`, `POST /api/groups` | eigene Gruppen (mit Anwesenden) / Gruppe anlegen |
 | `PATCH`, `DELETE /api/groups/{id}` | umbenennen (Owner/Admin) / löschen (Owner) |
 | `POST /api/groups/{id}/members`, `DELETE /api/groups/{id}/members/{userId}` | Freund hinzufügen / entfernen bzw. austreten |
@@ -367,4 +410,4 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 
 `voxely admin …` (auf dem Server über `sudo voxely-admin …`) arbeitet direkt auf der Datenbank und
 ist nicht über das Netz erreichbar: `users list`, `users export`, `users delete`,
-`users logout`, `sessions purge`, `invites allow|deny|list|revoke`.
+`users logout`, `users reset-password`, `sessions purge`, `invites allow|deny|list|revoke`.

@@ -88,6 +88,18 @@ export function getIdentity(): Promise<Identity> {
     return cached;
 }
 
+let guest: Promise<Identity> | null = null;
+
+/** A guest's identity: for this visit only, kept in memory and never stored. */
+export function getGuestIdentity(): Promise<Identity> {
+    guest ??= generate().then(async pair => ({ ...pair, publicKeyB64: b64(await crypto.subtle.exportKey('raw', pair.publicKey)) }));
+    return guest;
+}
+
+export function forgetGuestIdentity() {
+    guest = null;
+}
+
 /** Deletes the identity (e.g. on account deletion). */
 export async function resetIdentity(): Promise<void> {
     cached = null;

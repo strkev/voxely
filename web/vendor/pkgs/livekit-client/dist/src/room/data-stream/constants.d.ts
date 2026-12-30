@@ -15,4 +15,21 @@ export declare const STREAM_CHUNK_SIZE_BYTES = 15000;
  * @internal
  */
 export declare const DEFAULT_MAX_PAYLOAD_BYTE_LENGTH = 5000000000;
+/**
+ * Maximum number of incoming data streams a single remote participant may have open at once.
+ * Each open stream holds receiver-side state until its trailer arrives (or the sender
+ * disconnects), so without a cap a participant could open streams it never closes and exhaust
+ * the receiver's memory. Headers for new streams beyond the cap are dropped.
+ *
+ * @internal
+ */
+export declare const DEFAULT_MAX_OPEN_STREAMS_PER_PARTICIPANT = 500;
+/**
+ * Reserved topic carrying transcription text streams. `IncomingDataStreamManager` taps this topic
+ * with its `transcriptionStreamArrived` event so the SDK can rebuild transcription events while
+ * still delivering the stream to any application handler.
+ *
+ * @internal
+ */
+export declare const TRANSCRIPTION_TOPIC = "lk.transcription";
 //# sourceMappingURL=constants.d.ts.map

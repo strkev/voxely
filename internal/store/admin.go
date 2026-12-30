@@ -15,8 +15,12 @@ func (s *Store) IsAdmin(ctx context.Context, userID string) (bool, error) {
 	return ok, notFound(err)
 }
 
+// SetAdmin grants or withdraws the admin panel. Reset links made in the panel
+// before do not work for an admin.
 func (s *Store) SetAdmin(ctx context.Context, userID string, admin bool) error {
-	tag, err := s.db.Exec(ctx, `UPDATE users SET is_admin = $2 WHERE id = $1`, userID, admin)
+	tag, err := s.db.Exec(ctx, `
+		WITH void AS (DELETE FROM password_resets WHERE user_id = $1 AND $2)
+		UPDATE users SET is_admin = $2 WHERE id = $1`, userID, admin)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

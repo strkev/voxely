@@ -13,7 +13,7 @@ import { useUIStore } from '@/store/useUIStore';
 const EMPTY: KeyState = { ready: false, keyIndex: -1, selfConnId: null, selfPublicKey: null, members: [], error: null };
 const noopSubscribe = () => () => {};
 
-function useKeyState(km: RoomKeyManager | undefined): KeyState {
+export function useKeyState(km: RoomKeyManager | undefined): KeyState {
     return useSyncExternalStore(km ? km.subscribe : noopSubscribe, km ? km.getSnapshot : () => EMPTY);
 }
 
@@ -65,6 +65,7 @@ export function EncryptionSidebar({ isOpen, onClose }: { isOpen: boolean; onClos
     const km = useKeyManager();
     const state = useKeyState(km);
     const me = useAuthStore(s => s.user?.id);
+    const isGuest = useAuthStore(s => !!s.guestRoomId);
     const status = useVerifications(state.members);
     const [numbers, setNumbers] = useState<Record<string, string>>({});
 
@@ -110,7 +111,7 @@ export function EncryptionSidebar({ isOpen, onClose }: { isOpen: boolean; onClos
                             <li key={m.connId} className={`rounded-xl border p-3 ${st === 'changed' ? 'border-warning-line bg-warning-soft' : 'border-line-subtle'}`}>
                                 <div className="flex items-center justify-between gap-2 mb-1">
                                     <span className="text-sm font-semibold text-text-main truncate">{m.name}{own ? ' (your other device)' : ''}</span>
-                                    {!own && <StatusBadge status={st} />}
+                                    {!own && !isGuest && !m.guest && <StatusBadge status={st} />}
                                 </div>
                                 <code className="block text-xs tracking-wide text-text-main font-mono break-words">
                                     {numbers[m.connId] ?? '…'}
@@ -121,7 +122,8 @@ export function EncryptionSidebar({ isOpen, onClose }: { isOpen: boolean; onClos
                                         If they did not switch devices, someone may be intercepting the connection.
                                     </p>
                                 )}
-                                {!own && me && (
+                                {/* A guest's key lasts for one call: nothing to remember. */}
+                                {!own && me && !isGuest && !m.guest && (
                                     <div className="mt-2 flex gap-2">
                                         {st === 'verified' ? (
                                             <button onClick={() => forgetVerified(me, m.userId, m.publicKey)} className="h-8 px-2.5 rounded-lg text-xs font-semibold border border-line text-text-muted hover:bg-surface-2">

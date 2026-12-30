@@ -1,19 +1,40 @@
+import { type ParticipantInfo } from '@livekit/protocol';
 import type TypedEventEmitter from 'typed-emitter';
+import type { CoreRoom } from '../room/CoreRoom';
 import type RTCEngine from '../room/RTCEngine';
-import type Room from '../room/Room';
 import type { NonSharedUint8Array } from '../type-polyfills/non-shared-typed-arrays';
 import { type E2EEManagerCallbacks } from './events';
 import type { DecryptDataResponseMessage, E2EEManagerOptions, EncryptDataResponseMessage } from './types';
 export interface BaseE2EEManager {
-    setup(room: Room): void;
+    /** @internal */
+    setup(room: CoreRoom): void;
     setupEngine(engine: RTCEngine): void;
     isEnabled: boolean;
     isDataChannelEncryptionEnabled: boolean;
+    /**
+     * @internal
+     * @deprecated use `setLocalParticipantCryptorEnabled`
+     */
     setParticipantCryptorEnabled(enabled: boolean, participantIdentity: string): void;
+    /**
+     * Sets whether the local participant encrypts. Optional so that existing managers still
+     * satisfy the interface: without it, `setParticipantCryptorEnabled` is called.
+     * @internal
+     */
+    setLocalParticipantCryptorEnabled?(enabled: boolean): void;
+    /** @internal */
     setSifTrailer(trailer: NonSharedUint8Array): void;
+    /**
+     * Runs after the room applied participant updates. Optional so that existing managers still
+     * satisfy the interface.
+     * @internal
+     */
+    handleParticipantUpdates?(infos: ParticipantInfo[]): void;
     encryptData(data: NonSharedUint8Array): Promise<EncryptDataResponseMessage['data']>;
     handleEncryptedData(payload: NonSharedUint8Array, iv: NonSharedUint8Array, participantIdentity: string, keyIndex: number): Promise<DecryptDataResponseMessage['data']>;
     on<E extends keyof E2EEManagerCallbacks>(event: E, listener: E2EEManagerCallbacks[E]): this;
+    off<E extends keyof E2EEManagerCallbacks>(event: E, listener: E2EEManagerCallbacks[E]): this;
+    dispose?(): void;
 }
 declare const E2EEManager_base: new () => TypedEventEmitter<E2EEManagerCallbacks>;
 /**
@@ -21,23 +42,58 @@ declare const E2EEManager_base: new () => TypedEventEmitter<E2EEManagerCallbacks
  */
 export declare class E2EEManager extends E2EEManager_base implements BaseE2EEManager {
     protected worker: Worker;
-    protected room?: Room;
+    protected room?: CoreRoom;
     private encryptionEnabled;
     private keyProvider;
+    private keysPostedToWorker;
+    /** The `participant.isEncrypted` value last sent with `ParticipantEncryptionStatusChanged`. */
+    private reportedEncryption;
     private decryptDataRequests;
     private encryptDataRequests;
     private dataChannelEncryptionEnabled;
+    private unsubscribeLogLevel?;
+    private log;
+    get logContext(): {
+        room: string | undefined;
+        participant: string | undefined;
+    };
+    /**
+     * Runs a cleanup callback once this manager is garbage collected. Lets the
+     * log-level listener (held in a module-global Set on the main-thread logger)
+     * fall out of scope even when the consumer forgets to call `dispose()`.
+     */
+    private static disposeRegistry;
     constructor(options: E2EEManagerOptions, dcEncryptionEnabled: boolean);
     get isEnabled(): boolean;
     get isDataChannelEncryptionEnabled(): boolean;
     /**
      * @internal
      */
-    setup(room: Room): void;
+    setup(room: CoreRoom): void;
+    /**
+     * Subscribe the current worker to main-thread `workerLogger` level changes,
+     * without strongly retaining `this` or `this.worker` from the module-global
+     * listener Set on the logger. See {@link disposeRegistry}.
+     */
+    private subscribeToLogLevelChanges;
     /**
      * @internal
+     * Release the log-level subscription, reject any pending encrypt/decrypt
+     * futures, and detach the worker message handlers. The worker itself is
+     * caller-owned and is not terminated. Idempotent.
      */
-    setParticipantCryptorEnabled(enabled: boolean, participantIdentity: string): void;
+    dispose(): void;
+    /**
+     * Sets whether the local participant encrypts.
+     * @internal
+     */
+    setLocalParticipantCryptorEnabled(enabled: boolean): void;
+    /**
+     * @internal
+     * @deprecated use `setLocalParticipantCryptorEnabled`. The identity is ignored: this always
+     * sets the state of the local participant.
+     */
+    setParticipantCryptorEnabled(enabled: boolean, _participantIdentity: string): void;
     /**
      * @internal
      */
@@ -45,6 +101,16 @@ export declare class E2EEManager extends E2EEManager_base implements BaseE2EEMan
     private onWorkerMessage;
     private onWorkerError;
     private handleFrameMetadata;
+    /** Emits `ParticipantEncryptionStatusChanged` if `participant.isEncrypted` changed. */
+    private reportEncryptionStatus;
+    /**
+     * A participant update can change the encryption of a publication. Tell the worker for each
+     * subscribed track, so it decrypts exactly the tracks the SDK reports as encrypted, and report
+     * the participant's new state.
+     * @internal
+     */
+    handleParticipantUpdates(infos: ParticipantInfo[]): void;
+    private postSetEncrypted;
     setupEngine(engine: RTCEngine): void;
     private setupEventListeners;
     encryptData(data: NonSharedUint8Array): Promise<EncryptDataResponseMessage['data']>;
@@ -59,6 +125,13 @@ export declare class E2EEManager extends E2EEManager_base implements BaseE2EEMan
     private postEnable;
     private postRTPMap;
     private postSifTrailer;
+    /**
+     * Derive the participant's encryption state from one of its publications.
+     * Publications without trackInfo are skipped rather than thrown on: throwing
+     * inside the forEach above would leave every remaining participant without an
+     * encryption state, and a cryptor with unknown state can no longer decrypt.
+     */
+    private setParticipantCryptorEnabledForPublication;
     private setupE2EEReceiver;
     private setupE2EESender;
     /**

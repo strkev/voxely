@@ -10,11 +10,17 @@ export interface User {
     avatarColor: string;
 }
 
+export type GuestEndReason = 'left' | 'removed' | 'ended';
+
 interface AuthState {
     user: User | null;
     /** May open the read-only admin panel (granted with `voxely-admin admins allow`). */
     isAdmin: boolean;
     isLoading: boolean; // true while checkAuth is in progress
+    /** Set while the user is a guest: no account, only this room (see lib/guest.ts). */
+    guestRoomId: string | null;
+    /** Why the last guest visit in this tab ended. */
+    guestEnded: GuestEndReason | null;
     setAuth: (user: User) => void;
     checkAuth: () => Promise<void>;
     logout: () => Promise<void>;
@@ -34,13 +40,20 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
     user: null,
     isAdmin: false,
     isLoading: true,
+    guestRoomId: null,
+    guestEnded: null,
 
-    setAuth: user => set({ user }),
+    setAuth: user => set({ user, guestRoomId: null, guestEnded: null }),
 
     checkAuth: async () => {
         set({ isLoading: true });
-        const r = await api<{ user: User; isAdmin?: boolean }>('/api/auth/me');
-        set({ user: r.ok ? r.data.user : null, isAdmin: r.ok && !!r.data.isAdmin, isLoading: false });
+        const r = await api<{ user: User; isAdmin?: boolean; guestRoomId?: string }>('/api/auth/me');
+        set({
+            user: r.ok ? r.data.user : null,
+            isAdmin: r.ok && !!r.data.isAdmin,
+            guestRoomId: (r.ok && r.data.guestRoomId) || null,
+            isLoading: false,
+        });
     },
 
     logout: async () => {
@@ -94,8 +107,9 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 }));
 
 // A revoked/expired session (e.g. logout in another tab) signs this tab out.
+// Guests are handled in lib/guest.ts.
 realtime.on('session:revoked', () => {
-    if (useAuthStore.getState().user) {
+    if (!useAuthStore.getState().guestRoomId && useAuthStore.getState().user) {
         useAuthStore.setState({ user: null, isAdmin: false });
         realtime.disconnect();
     }

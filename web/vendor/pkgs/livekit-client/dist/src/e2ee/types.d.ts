@@ -47,7 +47,8 @@ export interface EncodeMessage extends BaseMessage {
         writableStream: WritableStream;
         trackId: string;
         codec?: VideoCodec;
-        isReuse: boolean;
+        /** whether the publication of a received track is marked encrypted, unused on encode */
+        encrypted?: boolean;
         /**
          * Whether the published track advertises packet trailer features.
          * When false, the cryptor skips the per-frame trailer extraction path
@@ -72,8 +73,32 @@ export interface UpdateCodecMessage extends BaseMessage {
     data: {
         participantIdentity: string;
         trackId: string;
-        codec: VideoCodec;
+        /** undefined for audio tracks */
+        codec?: VideoCodec;
+        /**
+         * trackId this receiver's pipeline was previously set up for, set when a
+         * transceiver gets reused for a new track. Lets the worker find the cryptor
+         * that still owns the (already transferred) encoded streams and re-point it,
+         * rather than creating a fresh cryptor with no pipeline at all.
+         */
+        previousTrackId?: string;
         hasPacketTrailer: boolean;
+        /** whether the publication of a received track is marked encrypted, unused on encode */
+        encrypted?: boolean;
+        /** which cryptor the update is for, a receiver's ('decode') when omitted */
+        operation?: 'encode' | 'decode';
+    };
+}
+/**
+ * Sets whether a received track is encrypted, after its publication changed. The worker decrypts
+ * the track's frames exactly when the SDK reports it as encrypted.
+ */
+export interface SetEncryptedMessage extends BaseMessage {
+    kind: 'setEncrypted';
+    data: {
+        participantIdentity: string;
+        trackId: string;
+        encrypted: boolean;
     };
 }
 export interface RatchetRequestMessage extends BaseMessage {
@@ -94,7 +119,11 @@ export interface RatchetMessage extends BaseMessage {
 export interface ErrorMessage extends BaseMessage {
     kind: 'error';
     data: {
-        error: Error;
+        error: {
+            name: string;
+            message: string;
+            stack?: string;
+        };
         participantIdentity?: string;
         uuid?: string;
     };
@@ -104,6 +133,11 @@ export interface EnableMessage extends BaseMessage {
     data: {
         participantIdentity: string;
         enabled: boolean;
+        /**
+         * Set when the app enables or disables encryption for the local participant. Only such a
+         * message changes whether local media is encrypted.
+         */
+        local?: boolean;
     };
 }
 export interface InitAck extends BaseMessage {
@@ -150,7 +184,21 @@ export interface PTMetadataFromE2EEMessage extends BaseMessage {
     kind: 'packetTrailerMetadata';
     data: FrameMetadataPayload;
 }
-export type E2EEWorkerMessage = InitMessage | SetKeyMessage | EncodeMessage | ErrorMessage | EnableMessage | RemoveTransformMessage | RTPVideoMapMessage | UpdateCodecMessage | RatchetRequestMessage | RatchetMessage | SifTrailerMessage | InitAck | DecryptDataRequestMessage | DecryptDataResponseMessage | EncryptDataRequestMessage | EncryptDataResponseMessage | PTMetadataFromE2EEMessage;
+export interface LogMessage extends BaseMessage {
+    kind: 'log';
+    data: {
+        level: 'trace' | 'debug' | 'info' | 'warn' | 'error';
+        msg: string;
+        context?: object;
+    };
+}
+export interface SetLogLevelMessage extends BaseMessage {
+    kind: 'setLogLevel';
+    data: {
+        level: LogLevel;
+    };
+}
+export type E2EEWorkerMessage = InitMessage | SetKeyMessage | EncodeMessage | ErrorMessage | EnableMessage | RemoveTransformMessage | RTPVideoMapMessage | UpdateCodecMessage | SetEncryptedMessage | RatchetRequestMessage | RatchetMessage | SifTrailerMessage | InitAck | DecryptDataRequestMessage | DecryptDataResponseMessage | EncryptDataRequestMessage | EncryptDataResponseMessage | PTMetadataFromE2EEMessage | LogMessage | SetLogLevelMessage;
 export type KeySet = {
     material: CryptoKey;
     encryptionKey: CryptoKey;
@@ -179,6 +227,7 @@ export type KeyInfo = {
 };
 export type E2EEManagerOptions = {
     keyProvider: BaseKeyProvider;
+    /** The worker holds the encryption state of one room. Do not share it between rooms. */
     worker: Worker;
 };
 export type E2EEOptions = E2EEManagerOptions | {
@@ -196,6 +245,8 @@ export type ScriptTransformOptions = {
     participantIdentity: string;
     trackId: string;
     codec?: VideoCodec;
+    /** whether the publication of a received track is marked encrypted, unused on encode */
+    encrypted?: boolean;
     /**
      * Whether the published track advertises packet trailer features.
      * When false, the cryptor skips the per-frame trailer extraction path
