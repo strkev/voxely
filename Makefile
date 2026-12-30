@@ -4,6 +4,7 @@
 #   make dev        local development (scripts/dev.sh)
 #   make test       Go tests (integration test needs VOXELY_TEST_DATABASE_URL)
 #   make test-web   frontend tests in Node (encryption, audio helpers)
+#   make test-e2e   whole calls in real browsers (Chrome, LiveKit; VOXELY_E2E_DATABASE_URL)
 #   make check      vet + staticcheck + govulncheck + typecheck
 #   make release    linux amd64/arm64 binaries + SHA256SUMS in bin/
 #   make tools      pinned esbuild + tailwindcss into .tools/bin (linux-x64)
@@ -16,7 +17,7 @@ export PATH := $(CURDIR)/.tools/bin:$(PATH)
 
 include deploy/versions.env
 
-.PHONY: all web build dev test test-web check typecheck release tools clean
+.PHONY: all web build dev test test-web test-e2e check typecheck release tools clean
 
 all: build
 
@@ -34,6 +35,9 @@ test:
 
 test-web: web
 	./web/tests/run.sh
+
+test-e2e: build
+	./web/tests/e2e/run.sh
 
 typecheck:
 	cd web && tsc --noEmit -p tsconfig.json

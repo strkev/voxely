@@ -208,6 +208,7 @@ Beim ersten Start wird `.env.development` angelegt – dort ggf. `DATABASE_URL` 
 | `make` | Frontend + Binary für diesen Rechner (`bin/voxely`) |
 | `make test` | Go-Tests; Integrationstest mit `VOXELY_TEST_DATABASE_URL=postgres://…` (löscht diese DB!) |
 | `make test-web` | Frontend-Tests in Node: Verschlüsselung (Konto, Gruppenchat, Anruf-Schlüssel) gegen einen nachgebauten, auch böswilligen Server, Lautstärke-Ausgleich |
+| `make test-e2e` | Ganze Anrufe in echten Browsern: Ton, Gruppenchat, Dateien, Gäste, eingefrorener Tab, Medienserver weg. Braucht Chrome, `livekit-server` und `VOXELY_E2E_DATABASE_URL=postgres://…` (eigene Test-DB) |
 | `make check` | `go vet`, staticcheck, govulncheck, TypeScript-Typprüfung |
 | `make release` | Linux amd64/arm64-Binaries + `SHA256SUMS` in `bin/` |
 
@@ -229,7 +230,7 @@ Kennzeichnung verschlüsselter Datenpakete, dadurch lehnte der Empfänger jede D
 ### CI / Releases
 
 * `ci.yml` – bei Push/PR: gepinnte Tools (Prüfsumme), Vendor-Prüfung, Build, Frontend-Tests, Typprüfung,
-  vet, staticcheck, govulncheck, Tests gegen PostgreSQL, shellcheck.
+  vet, staticcheck, govulncheck, Tests gegen PostgreSQL, Browser-Tests ganzer Anrufe, shellcheck.
 * `release.yml` – bei Tag `v*`: Binaries, `voxely-deploy.tar.gz`, `SHA256SUMS`, Build-Attestierung.
 * `deploy.yml` – manuell, siehe oben.
 * Dependabot öffnet nur Pull Requests (Go-Module, Actions); gemergt wird von Hand. Auto-Merge

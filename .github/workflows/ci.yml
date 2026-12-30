@@ -73,7 +73,32 @@ jobs:
         run: go test -race -count=1 ./...
 
       - name: shellcheck deploy scripts
-        run: shellcheck -S warning deploy/*.sh scripts/*.sh web/build.sh web/vendor/verify.sh web/tests/run.sh
+        run: shellcheck -S warning deploy/*.sh scripts/*.sh web/build.sh web/vendor/verify.sh web/tests/run.sh web/tests/e2e/run.sh
 
       - name: Build binary
         run: CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/voxely ./cmd/voxely
+
+      - name: Install LiveKit (checksum verified, same version as in production)
+        run: |
+          . deploy/versions.env
+          curl -fsSL --proto '=https' -o /tmp/lk.tgz \
+            "https://github.com/livekit/livekit/releases/download/v${LIVEKIT_VERSION}/livekit_${LIVEKIT_VERSION}_linux_amd64.tar.gz"
+          echo "$LIVEKIT_SHA256_AMD64  /tmp/lk.tgz" | sha256sum -c --quiet -
+          tar -xzf /tmp/lk.tgz -C .tools/bin livekit-server
+
+      - name: Browser tests of whole calls (Chrome, LiveKit)
+        env:
+          VOXELY_E2E_DATABASE_URL: postgres://voxely:voxely@127.0.0.1:5432/voxely_e2e?sslmode=disable
+          E2E_DIR: ${{ runner.temp }}/e2e
+        run: |
+          PGPASSWORD=voxely psql -h 127.0.0.1 -U voxely -d voxely_test -c 'CREATE DATABASE voxely_e2e'
+          ./web/tests/e2e/run.sh
+
+      - name: Keep logs and screenshots of failed browser tests
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e
+          path: ${{ runner.temp }}/e2e
+          if-no-files-found: ignore
+          retention-days: 7
