@@ -14,6 +14,7 @@ export function Header() {
     const user = useAuthStore(s => s.user);
     const logout = useAuthStore(s => s.logout);
     const isAdmin = useAuthStore(s => s.isAdmin);
+    const guestRoomId = useAuthStore(s => s.guestRoomId);
     const [mounted, setMounted] = useState(false);
     const [open, setOpen] = useState(false);
     const dropdownRef = useRef<HTMLDivElement>(null);
@@ -54,13 +55,25 @@ export function Header() {
     return (
         <>
             <header className="w-full h-(--header-height) border-b border-line-subtle bg-[var(--color-surface)] flex items-center justify-between px-3 sm:px-4 z-(--z-header) sticky top-0 shadow-sm">
-                <Link href={user ? '/dashboard' : '/'} className="logo-hover text-xl font-semibold text-text-main flex items-center gap-2">
+                <Link href={guestRoomId ? `/room/${guestRoomId}` : user ? '/dashboard' : '/'} className="logo-hover text-xl font-semibold text-text-main flex items-center gap-2">
                     <Logo className="w-10 h-10 shrink-0" />
                     Voxely
                 </Link>
 
                 <div className="flex items-center gap-3">
-                    {!mounted ? null : user ? (
+                    {!mounted ? null : user && guestRoomId ? (
+                        <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-medium text-text-main max-w-[40vw] truncate">{user.name}</span>
+                            <button
+                                onClick={() => setShowSettings(true)}
+                                aria-label="Settings"
+                                title="Settings"
+                                className="p-2 rounded-full text-text-muted hover:bg-surface-3 hover:text-text-main transition-colors"
+                            >
+                                <Settings className="w-5 h-5" />
+                            </button>
+                        </div>
+                    ) : user ? (
                         <div className="relative" ref={dropdownRef}>
                             {/* Avatar trigger button */}
                             <button

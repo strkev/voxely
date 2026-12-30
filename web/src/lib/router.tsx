@@ -99,6 +99,12 @@ export function Link({ href, replace, prefetch: _prefetch, onClick, ...rest }: L
     );
 }
 
+/** Replaces the current page with another one. */
+export function Redirect({ to }: { to: string }) {
+    useEffect(() => navigate(to, true), [to]);
+    return null;
+}
+
 /** Updates document.title for the current page. */
 export function useTitle(title: string) {
     const [initial] = useState(() => document.title);

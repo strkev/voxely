@@ -184,6 +184,7 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request, u sto
 	for _, id := range memberIDs(g) {
 		s.hub.RemoveFromRoom(r.Context(), g.ID, id)
 	}
+	s.hub.GroupDeleted(g.ID)
 	s.endMediaSession(g.ID, "")
 	s.hub.GroupsChanged(memberIDs(g)...)
 	w.WriteHeader(http.StatusNoContent)
@@ -253,6 +254,9 @@ func (s *Server) handleRemoveGroupMember(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	s.hub.RemoveFromRoom(r.Context(), g.ID, target)
+	if deleted {
+		s.hub.GroupDeleted(g.ID)
+	}
 	s.endMediaSession(g.ID, target)
 	s.hub.GroupsChanged(memberIDs(g)...)
 	writeJSON(w, http.StatusOK, map[string]any{"groupDeleted": deleted})

@@ -1,4 +1,5 @@
-import React, { createContext, useContext, ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, ReactNode } from 'react';
+import { realtime } from '@/lib/realtime';
 import { useFriendsSocket } from '@/hooks/useFriendsSocket';
 import { useAuthStore } from '@/store/useAuthStore';
 import type { UserStatus } from '@/store/useFriendsStore';
@@ -16,7 +17,15 @@ const FriendsContext = createContext<FriendsContextType | undefined>(undefined);
 
 export function FriendsProvider({ children }: { children: ReactNode }) {
     const userId = useAuthStore(s => s.user?.id ?? null);
-    const socketActions = useFriendsSocket(userId);
+    const isGuest = useAuthStore(s => !!s.guestRoomId);
+    const socketActions = useFriendsSocket(isGuest ? null : userId);
+
+    // Guests have no friends, groups or calls – only the connection for their room.
+    useEffect(() => {
+        if (!isGuest || !userId) return;
+        realtime.connect();
+        return () => realtime.disconnect();
+    }, [isGuest, userId]);
 
     return (
         <FriendsContext.Provider value={socketActions}>

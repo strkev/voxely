@@ -28,7 +28,8 @@ const tabs: { id: TabId; label: string; icon: React.ElementType }[] = [
 ];
 
 export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
-    const { user } = useAuthStore();
+    const { user, guestRoomId } = useAuthStore();
+    const visibleTabs = guestRoomId ? tabs.filter(t => t.id !== 'account') : tabs;
     const devices = useDevices();
 
     const [activeTab, setActiveTab] = useState<TabId>(
@@ -104,7 +105,7 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
 
                 {/* Phone: one row of icons; the section name is the heading below */}
                 <nav aria-label="Settings sections" className="md:hidden flex gap-1 px-3 pb-3 overflow-x-auto scrollbar-hide">
-                    {tabs.map(tab => {
+                    {visibleTabs.map(tab => {
                         const active = activeTab === tab.id;
                         return (
                             <button
@@ -124,7 +125,7 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
 
                 {/* Desktop: sidebar list */}
                 <nav aria-label="Settings sections" className="hidden md:block flex-1 px-4 pt-2 pb-6 space-y-1 overflow-y-auto">
-                    {tabs.map(tab => (
+                    {visibleTabs.map(tab => (
                         <SettingsNavButton
                             key={tab.id}
                             isActive={activeTab === tab.id}

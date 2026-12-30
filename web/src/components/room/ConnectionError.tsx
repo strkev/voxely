@@ -2,6 +2,8 @@ import React from 'react';
 import { useRouter } from '@/lib/router';
 import { AlertCircle } from '@/lib/icons';
 import { Button } from '@/components/ui/Button';
+import { useAuthStore } from '@/store/useAuthStore';
+import { leaveAsGuest } from '@/lib/guest';
 
 const MESSAGES: Record<string, { title: string; text: string }> = {
     connection: { title: 'Connection Failed', text: 'Could not connect to the room. Please check your connection and try again.' },
@@ -14,6 +16,7 @@ const MESSAGES: Record<string, { title: string; text: string }> = {
 export function ConnectionError({ onRetry, reason = 'connection' }: { onRetry: () => void; reason?: string }) {
     const msg = MESSAGES[reason] ?? MESSAGES.connection;
     const router = useRouter();
+    const isGuest = useAuthStore(s => !!s.guestRoomId);
     
     return (
         <div className="flex-1 flex items-center justify-center min-h-[50vh] px-4">
@@ -24,7 +27,9 @@ export function ConnectionError({ onRetry, reason = 'connection' }: { onRetry: (
                 <h2 className="text-xl font-semibold text-text-main">{msg.title}</h2>
                 <p className="text-sm text-text-muted">{msg.text}</p>
                 <div className="flex gap-3 w-full mt-2">
-                    <Button variant="secondary" size="md" className="flex-1" onClick={() => router.push('/dashboard')}>Dashboard</Button>
+                    <Button variant="secondary" size="md" className="flex-1" onClick={() => (isGuest ? void leaveAsGuest() : router.push('/dashboard'))}>
+                        {isGuest ? 'Leave' : 'Dashboard'}
+                    </Button>
                     <Button size="md" className="flex-1" onClick={onRetry}>Retry</Button>
                 </div>
             </div>

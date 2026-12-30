@@ -20,7 +20,8 @@ type LiveKitRoomProps = Omit<HTMLAttributes<HTMLDivElement>, 'onError'> & {
     video?: boolean;
     connect?: boolean;
     onConnected?: () => void;
-    onDisconnected?: () => void;
+    /** reason: a LiveKit DisconnectReason */
+    onDisconnected?: (reason?: number) => void;
     onError?: (err: Error) => void;
     children?: ComponentChildren;
 };
@@ -43,7 +44,7 @@ export function LiveKitRoom({
     cb.current = { onConnected, onDisconnected, onError };
 
     useEffect(() => {
-        const onDisc = () => cb.current.onDisconnected?.();
+        const onDisc = (reason?: number) => cb.current.onDisconnected?.(reason);
         room.on(RoomEvent.Disconnected, onDisc);
         return () => {
             room.off(RoomEvent.Disconnected, onDisc);

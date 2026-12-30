@@ -46,6 +46,8 @@ type Server struct {
 	inviteLimiter  *ratelimit.Limiter // invite code creation per user
 	chatLimiter    *ratelimit.Limiter // group chat messages per user
 	epochLimiter   *ratelimit.Limiter // new group chat epochs per user
+	guestLinkLimit *ratelimit.Limiter // guest links per user
+	guestJoinLimit *ratelimit.Limiter // guest link checks and joins per IP
 	clientErrLimit *ratelimit.Limiter // JavaScript error reports per IP
 
 	clientErrors *clienterrors.Store
@@ -73,6 +75,8 @@ func New(cfg *config.Config, st *store.Store, hub *realtime.Hub, web http.FileSy
 		inviteLimiter:  ratelimit.New(20, time.Hour, 20),
 		chatLimiter:    ratelimit.New(60, time.Minute, 20),
 		epochLimiter:   ratelimit.New(60, time.Hour, 10),
+		guestLinkLimit: ratelimit.New(60, time.Hour, 30),
+		guestJoinLimit: ratelimit.New(30, time.Minute, 30),
 		clientErrLimit: ratelimit.New(30, time.Hour, 10),
 		clientErrors:   clienterrors.New(),
 	}
@@ -91,7 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/prelogin", s.handlePrelogin)
 	mux.Handle("POST /api/auth/key-backup", s.requireAuth(s.handleKeyBackup))
 	mux.Handle("POST /api/auth/logout", s.requireAuth(s.handleLogout))
-	mux.Handle("GET /api/auth/me", s.requireAuth(s.handleMe))
+	mux.Handle("GET /api/auth/me", s.orGuest(s.handleMe, s.handleGuestMe))
 	mux.Handle("PATCH /api/auth/me", s.requireAuth(s.handleUpdateMe))
 	mux.Handle("DELETE /api/auth/me", s.requireAuth(s.handleDeleteMe))
 	mux.Handle("GET /api/auth/devices", s.requireAuth(s.handleDevices))
@@ -122,9 +126,16 @@ func (s *Server) Handler() http.Handler {
 
 	// Rooms & LiveKit
 	mux.Handle("POST /api/rooms", s.requireAuth(s.handleCreateRoom))
-	mux.Handle("GET /api/rooms/{id}", s.requireAuth(s.handleGetRoom))
-	mux.Handle("POST /api/livekit/token", s.requireAuth(s.handleLiveKitToken))
+	mux.Handle("GET /api/rooms/{id}", s.orGuest(s.handleGetRoom, s.handleGetRoom))
+	mux.Handle("POST /api/livekit/token", s.orGuest(s.handleLiveKitToken, s.handleLiveKitToken))
 	mux.HandleFunc("POST "+WebhookPath, s.handleLiveKitWebhook)
+
+	// Guests: people without an account, let into one call by a link
+	mux.Handle("POST /api/rooms/{id}/guest-links", s.requireAuth(s.handleCreateGuestLink))
+	mux.Handle("DELETE /api/rooms/{id}/guests/{guestId}", s.requireAuth(s.handleRemoveGuest))
+	mux.HandleFunc("POST /api/guest/check", s.handleGuestCheck)
+	mux.HandleFunc("POST /api/guest/join", s.handleGuestJoin)
+	mux.HandleFunc("POST /api/guest/leave", s.handleGuestLeave)
 
 	// Groups (named rooms with fixed members)
 	mux.Handle("GET /api/groups", s.requireAuth(s.handleGroups))
@@ -170,7 +181,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/client-errors", s.handleClientError)
 
 	// Realtime
-	mux.Handle("GET /ws", s.requireAuth(s.handleWS))
+	mux.Handle("GET /ws", s.orGuest(s.handleWS, s.handleGuestWS))
 
 	// LiveKit signalling (WebSocket) is reverse-proxied so that the browser
 	// only ever talks to one origin with one TLS certificate.

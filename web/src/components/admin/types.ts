@@ -14,7 +14,9 @@ export interface Overview {
         rooms: number; openInvites: number; databaseSize: number;
     };
     growth: { day: string; total: number; registered: number }[];
-    realtime: { onlineUsers: number; connections: number; rooms: number; inRooms: number; ringingCalls: number; activeToday: number };
+    /** People without an account, per day: links created and links used. */
+    guests: { day: string; invited: number; joined: number }[];
+    realtime: { onlineUsers: number; guests: number; connections: number; rooms: number; inRooms: number; ringingCalls: number; activeToday: number };
     system?: System;
     history?: Sample[];
     livekit?: boolean;

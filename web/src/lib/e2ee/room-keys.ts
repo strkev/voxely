@@ -32,6 +32,8 @@ export interface MemberInfo {
     name: string;
     publicKey: string;
     joinedAt: number;
+    /** No account, here for this call only. */
+    guest?: boolean;
 }
 
 interface Member extends MemberInfo {

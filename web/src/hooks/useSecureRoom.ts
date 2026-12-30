@@ -2,7 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Room } from 'livekit-client';
 import { api } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
-import { getIdentity } from '@/lib/e2ee/identity';
+import { getGuestIdentity, getIdentity } from '@/lib/e2ee/identity';
+import { useAuthStore } from '@/store/useAuthStore';
 import { RoomKeyManager, type MemberInfo } from '@/lib/e2ee/room-keys';
 import { useUIStore } from '@/store/useUIStore';
 import { toast } from '@/lib/toast';
@@ -73,7 +74,7 @@ export function useSecureRoom(roomId: string, enabled: boolean, buildRoom: (opts
             setRoomName(info.data.room.name);
             useUIStore.getState().setRoomKind(info.data.room.kind);
 
-            const identity = await getIdentity();
+            const identity = await (useAuthStore.getState().guestRoomId ? getGuestIdentity() : getIdentity());
             if (cancelled) return;
 
             km = new RoomKeyManager(roomId, identity, (event, data) => realtime.emit(event, data));

@@ -25,6 +25,9 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
 * **Freunde, Anrufe, Einladungen:** Freundesliste mit Online-Status, Direktanrufe,
   Raumeinladungen. Freunde lassen sich auch anrufen, wenn sie offline sind (per Push).
   Eine Anrufliste zeigt verpasste Anrufe der letzten 30 Tage.
+* **Gäste ohne Konto:** Wer in einem Raum oder Anruf ist, kann per Link Gäste dazuholen. Jeder Link
+  gilt für eine Person, einmal und nur während des Anrufs. Gäste geben nur einen Namen an, auf dem
+  Server wird nichts über sie gespeichert. In Gruppen sind sie nur im Anruf, nicht im Gruppenchat. Das Admin-Panel zeigt nur die Anzahl pro Tag.
 * **Push-Benachrichtigungen (Web Push):** Anrufe, Raumeinladungen und Freundschaftsanfragen
   erreichen das Gerät auch bei geschlossener App. Der Inhalt wird für das Gerät verschlüsselt
   (RFC 8291), kein Fremddienst außer dem Push-Dienst des Browsers. Auf dem iPhone/iPad nur,

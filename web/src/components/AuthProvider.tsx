@@ -8,7 +8,7 @@ import { syncPush } from '@/lib/push';
  */
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const checkAuth = useAuthStore(s => s.checkAuth);
-    const userId = useAuthStore(s => s.user?.id);
+    const accountId = useAuthStore(s => (s.guestRoomId ? undefined : s.user?.id));
 
     useEffect(() => {
         checkAuth();
@@ -17,8 +17,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Push subscriptions belong to a session: after signing in again, bind
     // this browser's existing subscription to the new session.
     useEffect(() => {
-        if (userId) void syncPush();
-    }, [userId]);
+        if (accountId) void syncPush();
+    }, [accountId]);
 
     return <>{children}</>;
 }

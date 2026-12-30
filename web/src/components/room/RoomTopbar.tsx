@@ -17,7 +17,8 @@ import type { ChatMention, ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 import type { CardView, PollView } from '@/components/chat/utils';
 import { fromGroupMessage, pollView, previewText } from '@/components/chat/utils';
-import { User } from '@/store/useAuthStore';
+import { User, useAuthStore } from '@/store/useAuthStore';
+import { GuestInviteButton } from '@/components/room/GuestInvite';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
 
 import { useUIStore } from '@/store/useUIStore';
@@ -109,6 +110,7 @@ export function RoomTopbar({
     const setChatSidebarWidth = useUIStore(s => s.setChatSidebarWidth);
     const isRoomOpen = useUIStore(s => s.isRoomOpen);
     const roomKind = useUIStore(s => s.roomKind);
+    const isGuest = useAuthStore(s => !!s.guestRoomId);
 
     const handleRead = React.useCallback(() => {
         if (unread > 0) setUnread(0);
@@ -128,8 +130,10 @@ export function RoomTopbar({
     const participants = useParticipants();
     const connectionState = useConnectionState();
     const isGroup = roomKind === 'group';
-    // Groups keep their chat: stored end-to-end encrypted on the server.
-    const groupChat = useGroupChat(isGroup ? roomId : null, user?.id, chatOpen);
+    // Groups keep their chat: stored end-to-end encrypted on the server, for
+    // members only. Guests of a group call have no chat at all.
+    const hasChat = !(isGroup && isGuest);
+    const groupChat = useGroupChat(isGroup && hasChat ? roomId : null, user?.id, chatOpen);
     const chatConnected = isGroup ? groupChat.status === 'ready' : connectionState === ConnectionState.Connected;
 
     // Voter names: group members, or who is in the room.
@@ -219,6 +223,10 @@ export function RoomTopbar({
     if (isGroup && groupChat.status === 'no-keys') chatUnavailable = 'Sign out and sign in again to unlock the encrypted group chat on this device.';
     else if (isGroup && groupChat.status === 'error') chatUnavailable = groupChat.error ?? 'The group chat could not be loaded.';
 
+    useEffect(() => {
+        if (!hasChat) setChatOpen(false); // may still be open from an earlier call
+    }, [hasChat, setChatOpen]);
+
     const lastNotifiedMsgIdRef = React.useRef<string | null>(null);
 
     useEffect(() => {
@@ -244,6 +252,7 @@ export function RoomTopbar({
 
     // File transfer via LiveKit data channel
     const { transfers, sendFile, maxFileSize } = useFileTransfer({
+        membersOnly: isGroup,
         onIncomingTransfer: (t) => {
             if (onIncomingFileTransfer) onIncomingFileTransfer(t.fileName, t.senderName);
         }
@@ -257,7 +266,7 @@ export function RoomTopbar({
         <>
             <div className="absolute top-4 left-0 right-0 z-(--z-room-ui) flex flex-nowrap items-center px-3 sm:px-4 gap-1.5 sm:gap-3 overflow-visible py-2 -my-2">
             {/* Friends toggle (phones only; on larger screens the sidebar sits at the left) */}
-            <button
+            {!isGuest && <button
                 onClick={() => setFriendsSidebarOpen(o => !o)}
                 aria-label="Friends"
                 className="sm:hidden shrink-0 flex items-center bg-glass hover:bg-surface backdrop-blur-md border border-glass-line hover:border-primary/40 rounded-2xl px-3 py-2.5 sm:px-4 sm:py-2.5 text-sm font-medium text-text-main hover:text-primary transition-all duration-150 shadow-sm"
@@ -271,10 +280,10 @@ export function RoomTopbar({
                     )}
                 </div>
                 <span className={`topbar-btn-inner ${isCompact ? 'topbar-btn-inner--compact' : ''}`}>Friends</span>
-            </button>
+            </button>}
 
             {/* Open Room Status Indicator (groups are members-only, so no toggle) */}
-            {roomKind !== 'group' && <button
+            {roomKind !== 'group' && !isGuest && <button
                 onClick={() => handleToggleOpenRoom(!isRoomOpen)}
                 title={isRoomOpen ? 'Room is open to friends (click to close)' : 'Room is closed (click to open)'}
                 className={`hidden sm:flex shrink-0 items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none ${isRoomOpen ? 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/20 hover:border-primary/40' : 'bg-glass hover:bg-surface text-text-muted hover:text-primary border-glass-line hover:border-primary/40'}`}
@@ -282,8 +291,16 @@ export function RoomTopbar({
                 {isRoomOpen ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             </button>}
 
-            {/* Group name: opens members and settings */}
-            {roomKind === 'group' && (group?.name || roomName) && (
+            {/* Guests by link */}
+            {!isGuest && <GuestInviteButton roomId={roomId} isGroup={isGroup} />}
+
+            {/* Group name: opens members and settings (not for guests) */}
+            {isGroup && isGuest && roomName && !isCompact && (
+                <span className="min-w-0 flex items-center h-[42px] px-3.5 rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border bg-glass border-glass-line text-text-main">
+                    <span className="truncate max-w-[16rem]">{roomName}</span>
+                </span>
+            )}
+            {roomKind === 'group' && !isGuest && (group?.name || roomName) && (
                 <button
                     onClick={() => setShowGroupSettings(o => !o)}
                     aria-expanded={showGroupSettings}
@@ -326,7 +343,7 @@ export function RoomTopbar({
 
 
             {/* Chat toggle button lives inside ChatSidebar */}
-            <ChatSidebar
+            {hasChat && <ChatSidebar
                 roomId={roomId}
                 currentUserId={user?.id ?? ''}
                 messages={messages}
@@ -368,7 +385,7 @@ export function RoomTopbar({
                 onLoadOlder={groupChat.loadOlder}
                 onShowEncryption={() => { e2eeFromChat.current = true; setShowE2EE(true); }}
                 encryptionWarning={keyWarnings.length > 0}
-            />
+            />}
 
             <button
                 onClick={() => requestLeave('/dashboard')}

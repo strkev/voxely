@@ -46,6 +46,8 @@ type liveRoom struct {
 	open    bool
 	members []*Conn // in join order; members[0] is the key-distribution leader
 	timer   *time.Timer
+	// Runs while nobody with an account is inside; ends the call for guests.
+	guestTimer *time.Timer
 }
 
 type Hub struct {
@@ -70,6 +72,11 @@ type Hub struct {
 
 	groupPushAt map[string]time.Time // last "someone is in the group" push per group
 	chatPushAt  map[string]time.Time // last "new message" push per group and member
+
+	// People without an account, in memory only (see guests.go).
+	guestLinks map[string]guestLink // hex token hash → link
+	guests     map[string]*guest    // guest id → visit
+	guestGrace time.Duration
 
 	// Users who had the app open today (only the count leaves the hub).
 	activeDay   string
@@ -106,6 +113,9 @@ func NewHub(st *store.Store, originHosts []string) *Hub {
 		originHosts:  originHosts,
 		groupPushAt:  make(map[string]time.Time),
 		chatPushAt:   make(map[string]time.Time),
+		guestLinks:   make(map[string]guestLink),
+		guests:       make(map[string]*guest),
+		guestGrace:   defaultGuestGrace,
 	}
 }
 
@@ -113,6 +123,15 @@ func NewHub(st *store.Store, originHosts []string) *Hub {
 
 // Serve upgrades an already authenticated request to a WebSocket.
 func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, user store.PublicUser, sessionHash []byte) {
+	h.serve(w, r, user, sessionHash, false)
+}
+
+// ServeGuest is Serve for a guest: no presence, no friends, one room.
+func (h *Hub) ServeGuest(w http.ResponseWriter, r *http.Request, user store.PublicUser) {
+	h.serve(w, r, user, nil, true)
+}
+
+func (h *Hub) serve(w http.ResponseWriter, r *http.Request, user store.PublicUser, sessionHash []byte, isGuest bool) {
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		// Cross-site WebSocket hijacking protection: only our own origin.
 		OriginPatterns: h.originHosts,
@@ -123,6 +142,7 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, user store.PublicUse
 	c := &Conn{
 		id:          newConnID(),
 		userID:      user.ID,
+		guest:       isGuest,
 		sessionHash: hex.EncodeToString(sessionHash),
 		name:        user.Name,
 		hub:         h,
@@ -151,6 +171,10 @@ func (h *Hub) register(ctx context.Context, c *Conn) {
 	}
 	first := len(set) == 0
 	set[c] = struct{}{}
+	if c.guest {
+		h.mu.Unlock()
+		return
+	}
 	if day := time.Now().Format(time.DateOnly); day != h.activeDay || h.activeUsers == nil {
 		h.activeDay, h.activeUsers = day, make(map[string]struct{})
 	}
@@ -188,13 +212,17 @@ func (h *Hub) unregister(ctx context.Context, c *Conn) {
 	h.mu.Unlock()
 
 	h.events.Reset(c.id)
-	if last && !wasInvisible {
+	if last && !wasInvisible && !c.guest {
 		h.emitToFriends(ctx, c.userID, "friend:offline", map[string]any{"userId": c.userID})
 	}
 }
 
-func (h *Hub) sessionValid(ctx context.Context, hexHash string) bool {
-	raw, err := hex.DecodeString(hexHash)
+func (h *Hub) sessionValid(ctx context.Context, c *Conn) bool {
+	if c.guest {
+		_, ok := h.guestRoom(c.userID)
+		return ok
+	}
+	raw, err := hex.DecodeString(c.sessionHash)
 	if err != nil {
 		return false
 	}
@@ -357,12 +385,16 @@ func (h *Hub) userInRoomLocked(userID, roomID string) bool {
 var ErrNoAccess = errors.New("no access to room")
 
 // CheckRoomAccess enforces the room access policy:
-//   - groups: members only;
+//   - groups: members only (and guests of a running call, see below);
 //   - normal and call rooms: the creator, users on the access list (invited
 //     or called in), or friends of a current participant while the room is
-//     marked open. Knowing the room id alone is not enough: rooms are no
-//     longer shared by link, people reach each other through friends.
+//     marked open. Knowing the room id alone is not enough: people with an
+//     account reach each other through friends;
+//   - guests: only the room their one-time link was for (see guests.go).
 func (h *Hub) CheckRoomAccess(ctx context.Context, userID, roomID string) (store.Room, error) {
+	if allowed, ok := h.guestRoom(userID); ok {
+		return h.guestMayEnter(ctx, allowed, roomID)
+	}
 	room, err := h.store.RoomByID(ctx, roomID)
 	if err != nil {
 		return room, err
@@ -553,7 +585,8 @@ func (h *Hub) broadcastOpenRooms(ctx context.Context, userIDs ...string) {
 // Snapshot is the current load of the realtime hub. It contains counts only,
 // plus which users are online (for the admin user list).
 type Snapshot struct {
-	OnlineUsers  int `json:"onlineUsers"`
+	OnlineUsers  int `json:"onlineUsers"` // with an account
+	Guests       int `json:"guests"`      // without one, connected right now
 	Connections  int `json:"connections"`
 	Rooms        int `json:"rooms"`
 	InRooms      int `json:"inRooms"`
@@ -569,13 +602,22 @@ func (h *Hub) Snapshot() Snapshot {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	s := Snapshot{
-		OnlineUsers:  len(h.byUser),
 		RingingCalls: len(h.pendingCalls),
 		Day:          time.Now().Format(time.DateOnly),
 		Online:       make(map[string]bool, len(h.byUser)),
 	}
 	for uid, conns := range h.byUser {
 		s.Connections += len(conns)
+		isGuest := false
+		for c := range conns {
+			isGuest = c.guest
+			break
+		}
+		if isGuest {
+			s.Guests++
+			continue
+		}
+		s.OnlineUsers++
 		s.Online[uid] = true
 	}
 	inRoom := make(map[string]struct{})

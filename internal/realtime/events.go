@@ -14,7 +14,13 @@ import (
 	"github.com/strkev/voxely/internal/validate"
 )
 
+// guestEvents is all a guest may send: being in their room and the key exchange.
+var guestEvents = map[string]bool{"room:join": true, "room:leave": true, "e2ee:key": true, "e2ee:request-key": true}
+
 func (h *Hub) dispatch(ctx context.Context, c *Conn, msg inbound) {
+	if c.guest && !guestEvents[msg.T] {
+		return
+	}
 	switch msg.T {
 	case "presence:request-sync":
 		h.sendPresenceSnapshot(ctx, c)
@@ -450,10 +456,11 @@ type memberInfo struct {
 	Name      string `json:"name"`
 	PublicKey string `json:"publicKey"`
 	JoinedAt  int64  `json:"joinedAt"`
+	Guest     bool   `json:"guest,omitempty"`
 }
 
 func memberOf(m *Conn) memberInfo {
-	return memberInfo{ConnID: m.id, UserID: m.userID, Name: m.name, PublicKey: m.publicKey, JoinedAt: m.joinedAt.UnixMilli()}
+	return memberInfo{ConnID: m.id, UserID: m.userID, Name: m.name, PublicKey: m.publicKey, JoinedAt: m.joinedAt.UnixMilli(), Guest: m.guest}
 }
 
 // validPublicKey accepts an uncompressed P-256 point (65 bytes, base64).
@@ -492,10 +499,14 @@ func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string)
 		lr.timer.Stop()
 		lr.timer = nil
 	}
+	if !c.guest && lr.guestTimer != nil {
+		lr.guestTimer.Stop()
+		lr.guestTimer = nil
+	}
 	c.roomID = roomID
 	c.publicKey = publicKey
 	c.joinedAt = time.Now()
-	wasEmpty := len(lr.members) == 0
+	wasEmpty := !h.membersInRoomLocked(roomID)
 	existing := make([]memberInfo, 0, len(lr.members))
 	for _, m := range lr.members {
 		existing = append(existing, memberOf(m))
@@ -516,8 +527,10 @@ func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string)
 	}
 
 	_ = h.store.TouchRoom(ctx, roomID)
-	h.broadcastOpenRooms(ctx, c.userID)
-	if room.Kind == "group" {
+	if !c.guest {
+		h.broadcastOpenRooms(ctx, c.userID)
+	}
+	if room.Kind == "group" && !c.guest {
 		h.broadcastGroupPresence(ctx, roomID)
 		if wasEmpty {
 			h.mu.Lock()
@@ -551,7 +564,16 @@ func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
 	if len(lr.members) == 0 {
 		lr.timer = time.AfterFunc(emptyRoomGrace, func() { h.reapRoom(roomID) })
 	}
-	isGroup := lr.kind == "group"
+	if g := h.guests[c.userID]; g != nil && !h.userInRoomLocked(c.userID, roomID) {
+		h.armGuestTimerLocked(g)
+	}
+	if !c.guest && !h.membersInRoomLocked(roomID) {
+		if lr.guestTimer != nil {
+			lr.guestTimer.Stop()
+		}
+		lr.guestTimer = time.AfterFunc(h.guestGrace, func() { h.endGuestsIfAlone(roomID) })
+	}
+	isGroup := lr.kind == "group" && !c.guest
 	h.mu.Unlock()
 
 	msg := encode("room:member-left", map[string]string{"connId": c.id, "userId": c.userID})
@@ -562,7 +584,9 @@ func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
 		// Left the room (or lost the connection) but still in the call.
 		h.scheduleMediaCheck(roomID, c.userID)
 	}
-	h.broadcastOpenRooms(ctx, c.userID)
+	if !c.guest {
+		h.broadcastOpenRooms(ctx, c.userID)
+	}
 	if isGroup {
 		h.broadcastGroupPresence(ctx, roomID)
 	}

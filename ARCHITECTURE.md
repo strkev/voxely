@@ -222,6 +222,32 @@ Apple, Microsoft) – ein Abo kann ihn nicht in interne Netze schicken (SSRF). A
 Dienst 404/410, wird das Abo gelöscht. Push gibt es für Anrufe, Raumeinladungen,
 Freundschaftsanfragen und wenn ein eingeladener Freund sich registriert.
 
+## Gäste ohne Konto
+
+Code: `internal/realtime/guests.go`, `internal/server/handlers_guests.go`, `web/src/lib/guest.ts`.
+
+Wer ein Konto hat und in einem Raum oder Anruf ist, kann einen Gast-Link erzeugen
+(`/guest#<token>`, 256 Bit; das Fragment erreicht nie ein Server-Log).
+
+* **Einmalig:** Ein Link lässt genau eine Person herein. Offene Links und Gäste zusammen sind auf
+  20 pro Raum begrenzt.
+* **Nur im Arbeitsspeicher:** Links, Namen und Sitzungen der Gäste stehen nie in der Datenbank. Ein
+  Neustart des Servers beendet alle Gastbesuche. Gespeichert werden nur zwei Zahlen pro Tag
+  (`guest_stats_daily`: erzeugte und eingelöste Links) für das Admin-Panel.
+* **Nur dieser Raum:** Das eigene Cookie (`__Host-voxely_guest`) öffnet nur Raum, Medien-Token und
+  WebSocket; dort sind nur `room:join`, `room:leave` und der Schlüsselaustausch erlaubt.
+* **Gruppen:** Jedes Mitglied im Anruf kann Gäste holen. Sie sind nur im Anruf: Der gespeicherte
+  Gruppenchat verlangt Konto und Mitgliedschaft, seine Schlüssel bekommen sie nie. Dateien gehen
+  in Gruppen gezielt nur an Mitglieder (`destinationIdentities`), Dateien von Gästen werden
+  verworfen. Gäste zählen nicht zur Gruppen-Anwesenheit und lösen keinen Push aus. Wer aus der
+  Gruppe entfernt wird, verliert auch seine unbenutzten Gast-Links.
+* **Ende des Besuchs:** wenn der Gast geht, von jemandem mit Konto entfernt wird, länger als 60 s
+  weg ist oder seit 60 s niemand mit Konto mehr im Raum ist. Danach braucht es einen neuen Link.
+* **Name:** Der Server hängt „(Guest)“ an. Kontonamen dürfen keine Klammern enthalten, ein Gast
+  kann sich also nicht als registrierte Person ausgeben.
+
+Gäste nehmen normal am Schlüsselaustausch teil; ihr Geräteschlüssel liegt nur im Speicher des Tabs.
+
 ## Ende-zu-Ende-Verschlüsselung
 
 **Geräteschlüssel.** Jeder Browser erzeugt beim ersten Raumbeitritt ein ECDH-P-256-Schlüsselpaar.
@@ -350,6 +376,8 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/friends/request`, `GET /api/friends/requests` | Anfrage senden / offene Anfragen |
 | `POST /api/friends/requests/{id}/accept`, `DELETE /api/friends/requests/{id}` | annehmen / ablehnen |
 | `POST /api/rooms`, `GET /api/rooms/{id}` | Raum anlegen / Zugriff prüfen |
+| `POST /api/rooms/{id}/guest-links`, `DELETE /api/rooms/{id}/guests/{guestId}` | Gast-Link erzeugen / Gast entfernen (nur wer im Raum ist) |
+| `POST /api/guest/check`, `POST /api/guest/join`, `POST /api/guest/leave` | Gast-Link prüfen / einlösen (setzt Gast-Cookie) / Besuch beenden |
 | `GET`, `POST /api/groups` | eigene Gruppen (mit Anwesenden) / Gruppe anlegen |
 | `PATCH`, `DELETE /api/groups/{id}` | umbenennen (Owner/Admin) / löschen (Owner) |
 | `POST /api/groups/{id}/members`, `DELETE /api/groups/{id}/members/{userId}` | Freund hinzufügen / entfernen bzw. austreten |
