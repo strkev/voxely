@@ -23693,6 +23693,8 @@ class RTCEngine extends eventsExports.EventEmitter {
           packet.value = {
             case: 'encryptedPacket',
             value: new EncryptedPacket({
+              // Voxely: backported from upstream; without it receivers see the packet as unencrypted.
+              encryptionType: Encryption_Type.GCM,
               encryptedValue: encryptedData.payload,
               iv: encryptedData.iv,
               keyIndex: encryptedData.keyIndex

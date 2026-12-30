@@ -221,6 +221,11 @@ neue Version herunterladen, Änderungen lesen, Dateien ersetzen, dann
 cd web && find vendor/pkgs public/vendor public/fonts -type f | LC_ALL=C sort | xargs shasum -a 256 > vendor/CHECKSUMS
 ```
 
+Eine Datei weicht vom Original ab: In `livekit-client.esm.mjs` (2.22.0) fehlte beim Senden die
+Kennzeichnung verschlüsselter Datenpakete, dadurch lehnte der Empfänger jede Datei ab. Die Zeile
+(Kommentar „Voxely: backported“) stammt aus einer neueren LiveKit-Version, die sie schon enthält;
+`web/tests/livekit-data.test.ts` prüft das nach jedem Update.
+
 ### CI / Releases
 
 * `ci.yml` – bei Push/PR: gepinnte Tools (Prüfsumme), Vendor-Prüfung, Build, Frontend-Tests, Typprüfung,
