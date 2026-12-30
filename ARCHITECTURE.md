@@ -276,6 +276,9 @@ payload = AES-256-GCM(wrapKey, raumschlüssel, aad = "<roomId>|<generation>")
   Netzwechsel), nimmt der Server ihn aus dem Raum, und das nächste Mitglied erzeugt einen neuen
   Schlüssel (`internal/realtime/keywait.go`). War das Gerät nur langsam, verbindet es sich selbst
   neu. Der Server sieht dabei nur, dass ein Schlüssel verschickt wurde, nie seinen Inhalt.
+* Die App prüft alle 15 s (und sofort nach einem Netzwechsel oder wenn der Tab wieder sichtbar wird),
+  ob ihre WebSocket-Verbindung noch lebt (`ping`/`pong`). Ohne Antwort binnen 8 s verbindet sie sich
+  neu und tritt dem Raum wieder bei (`web/src/lib/realtime.ts`).
 * **Gemerkte Sicherheitsnummern:** Wer eine Sicherheitsnummer verglichen und als „verifiziert“
   markiert hat, dessen Gerät merkt sich den öffentlichen Schlüssel des Gegenübers (localStorage,
   pro Konto, nie an den Server). Taucht diese Person später mit einem anderen Schlüssel auf,

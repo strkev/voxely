@@ -15,14 +15,18 @@ import (
 	"github.com/strkev/voxely/internal/validate"
 )
 
-// guestEvents is all a guest may send: being in their room and the key exchange.
-var guestEvents = map[string]bool{"room:join": true, "room:leave": true, "e2ee:key": true, "e2ee:request-key": true}
+// guestEvents is all a guest may send: the heartbeat, being in their room and the key exchange.
+var guestEvents = map[string]bool{"ping": true, "room:join": true, "room:leave": true, "e2ee:key": true, "e2ee:request-key": true}
 
 func (h *Hub) dispatch(ctx context.Context, c *Conn, msg inbound) {
 	if c.guest && !guestEvents[msg.T] {
 		return
 	}
 	switch msg.T {
+	case "ping":
+		// Browsers hide protocol pings from the page, so the client has its own
+		// to notice a connection that died without a word (realtime.ts).
+		c.emit("pong", nil)
 	case "presence:request-sync":
 		h.sendPresenceSnapshot(ctx, c)
 	case "presence:set-status":
