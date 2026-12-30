@@ -121,6 +121,14 @@ export class FakeServer {
             this.session = u.id;
             return json(201, { user: { id: u.id, name: u.name, avatarColor: '#fff' } });
         }
+        if (p === '/api/auth/reset') {
+            // The token is the user's name here.
+            const u = this.user(b.token);
+            const c = b.credentials;
+            Object.assign(u, { legacy: false, password: b.password, kdf: c.kdf, keyBackup: c.keyBackup, ecdhPublic: c.ecdhPublic, signPublic: c.signPublic });
+            this.session = u.id;
+            return json(200, { user: { id: u.id, name: u.name, avatarColor: '#fff' } });
+        }
         if (p === '/api/auth/login') {
             const u = [...this.users.values()].find(x => x.name === b.name);
             if (!u || u.password !== b.password) return json(401, { error: 'Invalid name or password' });

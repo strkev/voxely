@@ -149,6 +149,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"user": user})
 }
 
+// loginKeyFor is a name's key in loginUserLimit.
+func loginKeyFor(name string) string { return "login:" + strings.ToLower(strings.TrimSpace(name)) }
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name     string `json:"name"`
@@ -170,7 +173,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// Every attempt takes a token up front, so parallel guesses cannot slip
 	// past the limit while the password is being verified.
 	ip := s.rateKey(r)
-	nameKey := "login:" + strings.ToLower(strings.TrimSpace(req.Name))
+	nameKey := loginKeyFor(req.Name)
 	ipOK := s.loginIPLimiter.Allow(ip)
 	if !ipOK || !s.loginUserLimit.Allow(nameKey) {
 		if ipOK {

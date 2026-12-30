@@ -143,8 +143,15 @@ damit er in die Leiste oben im Raum passt) und festen Mitgliedern.
   Allerweltspasswörter, nicht auf dem Benutzernamen aufgebaut). Bestehende Passwörter bleiben gültig.
 * **Passwort ändern:** Der Browser holt `key_backup` (nur gegen das aktuelle Passwort,
   `POST /api/auth/key-backup`), entschlüsselt es und verschlüsselt es für das neue Passwort neu.
-  Grenze: Wer das Passwort vergisst, verliert die Kontoschlüssel; ein Wiederherstellungsschlüssel
-  ist als nächster Schritt vorgesehen.
+* **Passwort vergessen:** Ein Admin erzeugt im Panel (mit seinem eigenen Passwort) oder mit
+  `voxely-admin users reset-password` einen Link `/reset#<Token>` und gibt ihn selbst weiter
+  (E-Mail-Adressen kennt Voxely nicht). Er gilt einmal und 24 Stunden, pro Konto gibt es höchstens
+  einen; gespeichert wird nur der SHA-256-Hash (`password_resets`). Eine Passwortänderung macht ihn
+  ungültig. Für andere Admins geht das nur auf dem Server.
+  Beim Einlösen bekommt das Konto neue Kontoschlüssel, alle Sitzungen enden, und die für die alten
+  Schlüssel verpackten Chat-Schlüssel werden gelöscht. Dadurch beginnt in den Gruppen eine neue
+  Epoche: Frühere Nachrichten bleiben für das Konto unlesbar, auch für jemanden, der den Link
+  abfängt. Neue Nachrichten könnte er lesen, bis das auffällt (das alte Passwort geht dann nicht mehr).
 * Login erzeugt ein zufälliges 256-Bit-Token. Der Browser bekommt es als Cookie
   `__Host-voxely_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, `Path=/`); in der Datenbank liegt
   nur der SHA-256-Hash. Kein Token in `localStorage`, kein JWT.
@@ -373,6 +380,7 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/auth/prelogin` | Salt und Argon2id-Parameter für einen Namen (bzw. `legacy`) |
 | `POST /api/auth/register`, `POST /api/auth/login` | Registrierung / Login mit Login-Schlüssel (setzt Cookie; Login liefert `keyBackup`, stellt alte Konten um) |
 | `POST /api/auth/key-backup` | verschlüsselte Kontoschlüssel (nur gegen das aktuelle Passwort) |
+| `POST /api/auth/reset/check`, `POST /api/auth/reset` | Reset-Link prüfen / neues Passwort setzen (setzt Cookie) |
 | `POST /api/auth/logout` | Sitzung beenden |
 | `GET`, `PATCH`, `DELETE /api/auth/me` | Profil lesen / ändern / Konto löschen (Passwort erforderlich) |
 | `GET /api/auth/devices`, `DELETE /api/auth/devices/{id}`, `POST /api/auth/devices/sign-out-others` | angemeldete Geräte |
@@ -402,4 +410,4 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 
 `voxely admin …` (auf dem Server über `sudo voxely-admin …`) arbeitet direkt auf der Datenbank und
 ist nicht über das Netz erreichbar: `users list`, `users export`, `users delete`,
-`users logout`, `sessions purge`, `invites allow|deny|list|revoke`.
+`users logout`, `users reset-password`, `sessions purge`, `invites allow|deny|list|revoke`.

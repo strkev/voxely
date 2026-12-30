@@ -265,7 +265,10 @@ export class GroupChatKeys {
             if (this.current) {
                 const key = await this.key(this.epoch);
                 if (key) return key;
-                // A current epoch without a key for us: wait for the refresh below.
+                // A current epoch without a readable key: maybe the refresh below
+                // brings one. If not, it was wrapped for account keys we no longer
+                // have (password reset meanwhile): start the next epoch.
+                if (attempt > 0) await this.rotate();
             } else if (await this.rotate()) {
                 const key = await this.key(this.epoch);
                 if (key) return key;

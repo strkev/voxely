@@ -7,8 +7,8 @@ import { Card } from './ui';
 import { UserActions } from './UserActions';
 
 /** Searchable list of all accounts with the per-user "Manage" menu. */
-export function UsersCard({ users, me, onReload, onDelete }: {
-    users: AdminUser[] | null; me: string; onReload: () => void; onDelete: (u: AdminUser) => void;
+export function UsersCard({ users, me, onReload, onDelete, onReset }: {
+    users: AdminUser[] | null; me: string; onReload: () => void; onDelete: (u: AdminUser) => void; onReset: (u: AdminUser) => void;
 }) {
     const [query, setQuery] = useState('');
     const filtered = useMemo(() => {
@@ -68,7 +68,7 @@ export function UsersCard({ users, me, onReload, onDelete }: {
                                         {u.id === me || u.isAdmin ? (
                                             <span className="text-xs text-text-muted" title={u.id === me ? 'Use the account settings for your own account' : 'Admins can only be changed on the server (voxely-admin)'}>–</span>
                                         ) : (
-                                            <UserActions user={u} onChanged={onReload} onDelete={() => onDelete(u)} />
+                                            <UserActions user={u} onChanged={onReload} onDelete={() => onDelete(u)} onReset={() => onReset(u)} />
                                         )}
                                     </td>
                                 </tr>

@@ -249,7 +249,8 @@ fi
 cat > /usr/local/bin/voxely-admin <<'EOF'
 #!/bin/sh
 # Internal administration for Voxely (not reachable over the network).
-#   voxely-admin users list | users export <name> [file] | users delete <name> | users logout <name> | sessions purge
+#   voxely-admin users list | users export <name> [file] | users delete <name> | users logout <name>
+#                users reset-password <name> | sessions purge
 #   voxely-admin admins allow <name> | admins deny <name> | admins list
 #                invites allow|deny <name> | invites list [name] | invites revoke <code>
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo" >&2; exit 1; }

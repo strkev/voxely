@@ -17,7 +17,7 @@ import { CHART, Card, LineChart, Meter, Stat } from '@/components/admin/ui';
 import { UpdateCard } from '@/components/admin/UpdateCard';
 import { UsersCard } from '@/components/admin/UsersCard';
 import { ClientErrorsCard } from '@/components/admin/ClientErrorsCard';
-import { DeleteUserModal } from '@/components/admin/UserActions';
+import { DeleteUserModal, ResetPasswordModal } from '@/components/admin/UserActions';
 
 /** The days with guests as numbers, newest first. */
 function DayTable({ days }: { days: Overview['guests'] }) {
@@ -54,6 +54,7 @@ export default function AdminPage() {
     const [error, setError] = useState<string | null>(null);
     const [range, setRange] = useState<30 | 90 | 365>(90);
     const [deleting, setDeleting] = useState<AdminUser | null>(null);
+    const [resetting, setResetting] = useState<AdminUser | null>(null);
 
     useEffect(() => {
         if (isLoading) return;
@@ -253,9 +254,10 @@ export default function AdminPage() {
 
                     <ClientErrorsCard />
 
-                    <UsersCard users={users} me={user.id} onReload={loadUsers} onDelete={setDeleting} />
+                    <UsersCard users={users} me={user.id} onReload={loadUsers} onDelete={setDeleting} onReset={setResetting} />
                 </>
             )}
+            {resetting && <ResetPasswordModal user={resetting} onClose={() => setResetting(null)} />}
             {deleting && (
                 <DeleteUserModal user={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); loadUsers(); }} />
             )}

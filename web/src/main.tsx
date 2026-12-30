@@ -16,6 +16,7 @@ import Home from '@/pages/home';
 import LoginPage from '@/pages/login';
 import RegisterPage from '@/pages/register';
 import GuestPage from '@/pages/guest';
+import ResetPage from '@/pages/reset';
 import { useAuthStore } from '@/store/useAuthStore';
 import { logger } from '@/lib/log';
 import { installErrorReporting } from '@/lib/error-report';
@@ -34,10 +35,12 @@ function Routes() {
     if (ROOM_RE.test(path)) return null;
     const page = path.replace(/\/$/, '') || '/';
     // Guests have nothing but their call.
-    if (guestRoomId && page !== '/guest') return <Redirect to={`/room/${guestRoomId}`} />;
+    if (guestRoomId && page !== '/guest' && page !== '/reset') return <Redirect to={`/room/${guestRoomId}`} />;
     switch (page) {
         case '/guest':
             return <GuestPage />;
+        case '/reset':
+            return <ResetPage />;
         case '/':
             return <Home />;
         case '/login':

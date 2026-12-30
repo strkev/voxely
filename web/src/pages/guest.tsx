@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { api } from '@/lib/api';
 import { joinAsGuest } from '@/lib/guest';
+import { useHashToken } from '@/lib/use-hash-token';
 import { useAuthStore, type GuestEndReason } from '@/store/useAuthStore';
 
 const ENDED: Record<GuestEndReason, { title: string; text: string }> = {
@@ -16,17 +17,6 @@ const ENDED: Record<GuestEndReason, { title: string; text: string }> = {
     removed: { title: 'You were removed from the call', text: 'Someone in the call ended your visit.' },
     ended: { title: 'The call has ended', text: 'To join another call, ask for a new guest link.' },
 };
-
-function useHashToken(): string {
-    const read = () => window.location.hash.slice(1);
-    const [token, setToken] = useState(read);
-    useEffect(() => {
-        const update = () => setToken(read());
-        window.addEventListener('hashchange', update);
-        return () => window.removeEventListener('hashchange', update);
-    }, []);
-    return token;
-}
 
 type LinkState = { status: 'checking' } | { status: 'ok'; inviter: string } | { status: 'error'; message: string };
 

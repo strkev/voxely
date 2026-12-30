@@ -43,9 +43,11 @@ func (c *Credentials) args() []any {
 // SetClientCredentials switches an account to browser-side stretching (or
 // changes its password): new login-key hash, new KDF parameters and the
 // re-encrypted key backup, all at once. keys.ECDHPublic/SignPublic may be nil
-// to keep the existing account keys (password change).
+// to keep the existing account keys (password change). An open reset link stops
+// working.
 func (s *Store) SetClientCredentials(ctx context.Context, userID, passwordHash string, kdf ClientKDF, keys AccountKeys) error {
 	tag, err := s.db.Exec(ctx, `
+		WITH void AS (DELETE FROM password_resets WHERE user_id = $1)
 		UPDATE users SET
 			password_hash    = $2,
 			kdf_salt         = $3,

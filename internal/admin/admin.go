@@ -14,6 +14,8 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/strkev/voxely/internal/auth"
+	"github.com/strkev/voxely/internal/server"
 	"github.com/strkev/voxely/internal/store"
 	"github.com/strkev/voxely/internal/validate"
 )
@@ -25,6 +27,7 @@ Commands:
   users export <name|id> [file]      DSGVO Art. 15 data export (JSON, default: stdout)
   users delete <name|id> [--yes]     DSGVO Art. 17 deletion of a user and all their data
   users logout <name|id>             Revoke all sessions of a user
+  users reset-password <name|id>     One-time link to set a new password (24 hours; also for admins)
   sessions purge                     Delete expired sessions
 
   admins allow <name|id>             Give a user the admin panel in the app (load, users, delete/export)
@@ -37,7 +40,8 @@ Commands:
   invites revoke <code>              Revoke an unused code
 `
 
-func Run(ctx context.Context, st *store.Store, args []string, stdout io.Writer) error {
+// Run executes one command. origin is the app's public address (for links).
+func Run(ctx context.Context, st *store.Store, origin string, args []string, stdout io.Writer) error {
 	if len(args) < 2 {
 		fmt.Fprint(stdout, usage)
 		return errors.New("missing command")
@@ -73,6 +77,23 @@ func Run(ctx context.Context, st *store.Store, args []string, stdout io.Writer) 
 			return err
 		}
 		fmt.Fprintf(stdout, "Revoked %d session(s) of %s. Open connections close within a minute.\n", n, u.Name)
+		return nil
+	case "users reset-password":
+		if len(args) < 3 {
+			return errors.New("usage: users reset-password <name|id>")
+		}
+		u, err := resolve(ctx, st, args[2])
+		if err != nil {
+			return err
+		}
+		token, hash := auth.NewSessionToken()
+		expires, err := st.CreatePasswordReset(ctx, u.ID, hash)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "Link for %s to set a new password (works once, until %s):\n\n  %s\n\n"+
+			"Whoever has it can take over the account. Earlier group chats stay unreadable for %s.\n",
+			u.Name, expires.Local().Format(time.DateTime), server.ResetLink(origin, token), u.Name)
 		return nil
 	case "invites allow", "invites deny":
 		if len(args) < 3 {

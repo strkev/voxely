@@ -103,6 +103,9 @@ function LoginForm() {
                 </form>
 
                 <p className="mt-6 text-center text-sm text-text-muted">
+                    Forgot your password? Ask an admin for a reset link.
+                </p>
+                <p className="mt-2 text-center text-sm text-text-muted">
                     Don&apos;t have an account?{' '}
                     <Link href={redirectTo !== '/dashboard' ? `/register?redirect=${encodeURIComponent(redirectTo)}` : '/register'} className="text-primary font-medium hover:underline">
                         Sign up

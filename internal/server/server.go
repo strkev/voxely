@@ -48,6 +48,7 @@ type Server struct {
 	epochLimiter   *ratelimit.Limiter // new group chat epochs per user
 	guestLinkLimit *ratelimit.Limiter // guest links per user
 	guestJoinLimit *ratelimit.Limiter // guest link checks and joins per IP
+	resetLimiter   *ratelimit.Limiter // password reset links per IP
 	clientErrLimit *ratelimit.Limiter // JavaScript error reports per IP
 
 	clientErrors *clienterrors.Store
@@ -77,6 +78,7 @@ func New(cfg *config.Config, st *store.Store, hub *realtime.Hub, web http.FileSy
 		epochLimiter:   ratelimit.New(60, time.Hour, 10),
 		guestLinkLimit: ratelimit.New(60, time.Hour, 30),
 		guestJoinLimit: ratelimit.New(30, time.Minute, 30),
+		resetLimiter:   ratelimit.New(20, time.Minute, 20),
 		clientErrLimit: ratelimit.New(30, time.Hour, 10),
 		clientErrors:   clienterrors.New(),
 	}
@@ -93,6 +95,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/register", s.handleRegister)
 	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/auth/prelogin", s.handlePrelogin)
+	mux.HandleFunc("POST /api/auth/reset/check", s.handleResetCheck)
+	mux.HandleFunc("POST /api/auth/reset", s.handleReset)
 	mux.Handle("POST /api/auth/key-backup", s.requireAuth(s.handleKeyBackup))
 	mux.Handle("POST /api/auth/logout", s.requireAuth(s.handleLogout))
 	mux.Handle("GET /api/auth/me", s.orGuest(s.handleMe, s.handleGuestMe))
@@ -169,6 +173,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/admin/users", s.requireAdmin(s.handleAdminUsers))
 	mux.Handle("DELETE /api/admin/users/{id}", s.requireAdmin(s.handleAdminDeleteUser))
 	mux.Handle("POST /api/admin/users/{id}/logout", s.requireAdmin(s.handleAdminLogoutUser))
+	mux.Handle("POST /api/admin/users/{id}/password-reset", s.requireAdmin(s.handleAdminPasswordReset))
 	mux.Handle("PUT /api/admin/users/{id}/can-invite", s.requireAdmin(s.handleAdminSetCanInvite))
 	mux.Handle("GET /api/admin/users/{id}/export", s.requireAdmin(s.handleAdminExportUser))
 	mux.Handle("GET /api/admin/update", s.requireAdmin(s.handleAdminUpdateInfo))

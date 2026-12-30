@@ -33,7 +33,9 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
   (RFC 8291), kein Fremddienst außer dem Push-Dienst des Browsers. Auf dem iPhone/iPad nur,
   wenn Voxely zum Home-Bildschirm hinzugefügt wurde (iOS 16.4+).
 * **Konto:** Passwort ändern (beendet alle anderen Sitzungen), angemeldete Geräte sehen und
-  einzeln abmelden.
+  einzeln abmelden. Passwort vergessen: Ein Admin erzeugt einen einmaligen Reset-Link (Admin-Panel oder
+  `voxely-admin users reset-password <name>`, 24 Stunden gültig). Frühere Gruppennachrichten sind
+  danach für dieses Konto nicht mehr lesbar, sie waren für das alte Passwort verschlüsselt.
 * **Einladungscodes von Nutzern:** Vom Admin freigeschaltete Nutzer erzeugen einmalig nutzbare,
   ablaufende Codes für Freunde; wer wen eingeladen hat, sieht der Admin mit `voxely-admin`.
 * **Medien:** WebRTC über LiveKit, Rauschunterdrückung, virtuelle Hintergründe (lokal, MediaPipe),
@@ -208,7 +210,7 @@ Beim ersten Start wird `.env.development` angelegt – dort ggf. `DATABASE_URL` 
 | `make` | Frontend + Binary für diesen Rechner (`bin/voxely`) |
 | `make test` | Go-Tests; Integrationstest mit `VOXELY_TEST_DATABASE_URL=postgres://…` (löscht diese DB!) |
 | `make test-web` | Frontend-Tests in Node: Verschlüsselung (Konto, Gruppenchat, Anruf-Schlüssel) gegen einen nachgebauten, auch böswilligen Server, Lautstärke-Ausgleich |
-| `make test-e2e` | Ganze Anrufe in echten Browsern: Ton, Gruppenchat, Dateien, Gäste, eingefrorener Tab, Medienserver weg. Braucht Chrome, `livekit-server` und `VOXELY_E2E_DATABASE_URL=postgres://…` (eigene Test-DB) |
+| `make test-e2e` | Ganze Anrufe in echten Browsern: Ton, Gruppenchat, Dateien, Gäste, eingefrorener Tab, Lautstärke, Passwort-Reset, Medienserver weg. Braucht Chrome, `livekit-server` und `VOXELY_E2E_DATABASE_URL=postgres://…` (eigene Test-DB) |
 | `make check` | `go vet`, staticcheck, govulncheck, TypeScript-Typprüfung |
 | `make release` | Linux amd64/arm64-Binaries + `SHA256SUMS` in `bin/` |
 

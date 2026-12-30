@@ -5,11 +5,13 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { launch, sleep } from './browser.mjs';
 
-const { ORIGIN, INVITE_CODE, WORK_DIR, LIVEKIT_PID } = process.env;
+const { ORIGIN, INVITE_CODE, WORK_DIR, LIVEKIT_PID, VOXELY_BIN } = process.env;
+const PASSWORD = 'e2e-Pass-83!x-long';
 const run = Date.now().toString(36).slice(-5);
 let browser, ann, ben, guest, group;
 
@@ -48,16 +50,35 @@ const leave = async page => {
     await page.eval(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.innerText.trim() === 'Leave').click()`);
 };
 
+/** How loud the voices are that reach the speakers (loudest moment in 3 s). */
+const loudness = page => page.eval(`(async () => {
+    const ctx = new AudioContext(), an = ctx.createAnalyser(), buf = new Float32Array(2048);
+    ctx.createMediaStreamSource(window.__mix.stream).connect(an);
+    let max = 0;
+    for (let i = 0; i < 100; i++) {
+        await new Promise(r => setTimeout(r, 30));
+        an.getFloatTimeDomainData(buf);
+        max = Math.max(max, Math.sqrt(buf.reduce((s, x) => s + x * x, 0) / buf.length));
+    }
+    await ctx.close();
+    return max;
+})()`);
+
 before(async () => {
     browser = await launch({ shots: path.join(WORK_DIR, 'shots') });
     [ann, ben, guest] = await Promise.all(['ann', 'ben', 'guest'].map(n => browser.newPage(n)));
+    // Ben's browser is like Firefox: an AudioContext cannot be sent to a chosen speaker.
+    await ben.cdp('Page.addScriptToEvaluateOnNewDocument', { source: `delete AudioContext.prototype.setSinkId;
+        const make = AudioContext.prototype.createMediaStreamDestination;
+        window.Audio = class extends Audio { constructor(...a) { super(...a); (window.__audios ??= []).push(this) } };
+        AudioContext.prototype.createMediaStreamDestination = function () { return window.__mix = make.call(this) };` });
 });
 after(() => browser?.close());
 
 test('sign up, become friends, share a group', async () => {
     await Promise.all([ann, ben].map(async page => {
         await page.goto(`${ORIGIN}/register`);
-        for (const [i, value] of [page.name + run, 'e2e-Pass-83!x-long', 'e2e-Pass-83!x-long', INVITE_CODE].entries()) await page.type('form input', value, i);
+        for (const [i, value] of [page.name + run, PASSWORD, PASSWORD, INVITE_CODE].entries()) await page.type('form input', value, i);
         await page.click('button[type=submit]');
         await page.until(`location.pathname === '/dashboard'`, 'the dashboard', 30_000);
     }));
@@ -78,6 +99,24 @@ test('two people join and hear each other', async () => {
     await joined(ben);
     await Promise.all([tiles(ann, 2), tiles(ben, 2)]);
     await Promise.all([hears(ann), hears(ben)]);
+});
+
+test('someone can be turned up above 100 %, also in Firefox', async () => {
+    const volume = async percent => {
+        await ben.eval(`(() => { const s = document.querySelector('input[type=range][aria-label^="Volume of"]');
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(s, ${percent}); s.dispatchEvent(new Event('input', { bubbles: true })) })()`);
+        await sleep(700);
+        return loudness(ben);
+    };
+    await ben.click('[title="Adjust Volume"]');
+    await ben.until(`!!document.querySelector('input[type=range][aria-label^="Volume of"]')`, 'the volume slider');
+    const quiet = await volume(50), normal = await volume(100), loud = await volume(200);
+    assert.ok(quiet > 0.001 && normal > quiet * 1.4 && loud > normal * 1.4, `50 %: ${quiet}, 100 %: ${normal}, 200 %: ${loud}`);
+    assert.equal(await volume(0) < 0.001, true, 'still heard at 0 %');
+    await volume(100);
+    await ben.press('Escape', 27);
+    const speaker = `window.__audios.find(a => a.srcObject === window.__mix.stream)`;
+    assert.deepEqual(await ben.eval(`[${speaker}.paused, ${speaker}.muted, ${speaker}.volume]`), [false, false, 1]);
 });
 
 test('group chat reaches the other side, both ways', async () => {
@@ -138,13 +177,57 @@ test('joining works next to a frozen tab, which comes back by itself', async () 
     await Promise.all([hears(ann), hears(ben)]);
 });
 
+test('a forgotten password: the admin makes a link, group chat goes on', async () => {
+    execFileSync(VOXELY_BIN, ['admin', 'admins', 'allow', 'ann' + run]);
+    await leave(ben);
+    await ben.until(`location.pathname === '/dashboard'`, 'the dashboard');
+    await ann.goto(`${ORIGIN}/admin`);
+    const row = `[...document.querySelectorAll('tr')].find(r => r.innerText.includes('ben${run}'))?.querySelector('button')`;
+    await ann.until(`!!${row}`, 'ben in the user list');
+    await ann.eval(`${row}.click()`);
+    await ann.click(/^Reset password/);
+    await ann.shot('reset-ask');
+    await ann.type('[role=dialog] input[type=password]', PASSWORD);
+    await ann.click(/^Create link/);
+    await ann.until(`!!document.querySelector('[aria-label="Reset link"]')?.value`, 'the reset link');
+    await ann.shot('reset-link');
+    const link = await ann.eval(`document.querySelector('[aria-label="Reset link"]').value`);
+
+    // On another device: only the link is needed.
+    const phone = await browser.newPage('ben-phone');
+    const next = 'another-Pass-94?y-long';
+    await phone.goto(link);
+    await phone.text('ben' + run);
+    await phone.type('#new-password', next);
+    await phone.type('#confirm-password', next);
+    await phone.shot('reset-form');
+    await phone.click('button[type=submit]');
+    await phone.until(`location.pathname === '/dashboard'`, 'the dashboard', 30_000);
+    await ben.until(`location.pathname !== '/dashboard'`, 'being signed out');
+    await phone.goto(link);
+    await phone.text('no longer valid');
+
+    await ann.goto(`${ORIGIN}/room/${group}`);
+    await joined(ann);
+    await phone.goto(`${ORIGIN}/room/${group}`);
+    await joined(phone);
+    await say(phone, 'back with a new password');
+    await openChat(ann);
+    await ann.text('back with a new password');
+    await ann.text('hello from ann');
+    assert.equal(await phone.has('hello from'), false, 'messages from before the reset');
+    await say(ann, 'welcome back');
+    await phone.text('welcome back');
+    await phone.shot('reset-chat');
+});
+
 test('without the media server, joining ends in a clear message', async () => {
     process.kill(Number(LIVEKIT_PID), 'SIGKILL'); // asked nicely, it waits for running calls to end
     await sleep(500);
     await guest.goto(`${ORIGIN}/login`);
     const other = await browser.newPage('cat');
     await other.goto(`${ORIGIN}/`);
-    assert.equal((await api(other, 'POST', '/api/auth/register', { name: 'cat' + run, password: 'e2e-Pass-83!x-long', inviteCode: INVITE_CODE })).status, 201);
+    assert.equal((await api(other, 'POST', '/api/auth/register', { name: 'cat' + run, password: PASSWORD, inviteCode: INVITE_CODE })).status, 201);
     const room = (await api(other, 'POST', '/api/rooms', {})).data.room.id;
     await other.goto(`${ORIGIN}/room/${room}`);
     await other.text('Connection Failed', 40_000);
