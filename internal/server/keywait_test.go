@@ -24,6 +24,7 @@ func TestSilentKeyLeader(t *testing.T) {
 	// Alice answers bob: she stays the leader, however long ago that was.
 	wa, wb, wc := alice.ws(), bob.ws(), carol.ws()
 	aliceConn := connID(wa.join(room))
+	time.Sleep(5 * time.Millisecond) // joins in the same millisecond are ordered by connection id
 	bobConn := connID(wb.join(room))
 	wa.expect("room:member-joined")
 	wa.send("e2ee:key", map[string]any{"to": bobConn, "keyIndex": 0, "payload": "x"})
