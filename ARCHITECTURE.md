@@ -272,6 +272,10 @@ payload = AES-256-GCM(wrapKey, raumschlüssel, aad = "<roomId>|<generation>")
   zuletzt von ihm erhalten. Ein bösartiges Mitglied kann so keinen eigenen Schlüssel unterschieben,
   und der Server kann keinen älteren (einem Ausgeschiedenen bekannten) Schlüssel erneut einspielen.
 * Wer noch keinen Schlüssel hat, fragt alle 4 s nach (`e2ee:request-key`).
+* Antwortet der Leader nicht innerhalb von 6 s (eingefrorener Tab, tote Verbindung nach einem
+  Netzwechsel), nimmt der Server ihn aus dem Raum, und das nächste Mitglied erzeugt einen neuen
+  Schlüssel (`internal/realtime/keywait.go`). War das Gerät nur langsam, verbindet es sich selbst
+  neu. Der Server sieht dabei nur, dass ein Schlüssel verschickt wurde, nie seinen Inhalt.
 * **Gemerkte Sicherheitsnummern:** Wer eine Sicherheitsnummer verglichen und als „verifiziert“
   markiert hat, dessen Gerät merkt sich den öffentlichen Schlüssel des Gegenübers (localStorage,
   pro Konto, nie an den Server). Taucht diese Person später mit einem anderen Schlüssel auf,

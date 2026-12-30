@@ -2,6 +2,7 @@ package realtime
 
 import (
 	"context"
+	"crypto/ecdh"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -469,7 +470,13 @@ func validPublicKey(s string) bool {
 		return false
 	}
 	b, err := base64.StdEncoding.DecodeString(s)
-	return err == nil && len(b) == 65 && b[0] == 0x04
+	if err != nil || len(b) != 65 || b[0] != 0x04 {
+		return false
+	}
+	// Must be on the curve: nobody could wrap a key for it otherwise, which
+	// would look like a silent leader (keywait.go).
+	_, err = ecdh.P256().NewPublicKey(b)
+	return err == nil
 }
 
 func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string) {
@@ -515,6 +522,7 @@ func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string)
 	joined := memberOf(c)
 	others := append([]*Conn(nil), lr.members[:len(lr.members)-1]...)
 	isOpen := lr.open
+	h.awaitKeyLocked(c)
 	h.mu.Unlock()
 
 	c.emit("room:joined", map[string]any{
@@ -552,6 +560,7 @@ func (h *Hub) leaveRoom(ctx context.Context, c *Conn) {
 	}
 	c.roomID = ""
 	c.publicKey = ""
+	c.stopKeyWaitLocked()
 	for i, m := range lr.members {
 		if m == c {
 			lr.members = append(lr.members[:i], lr.members[i+1:]...)
@@ -660,6 +669,9 @@ func (h *Hub) onKey(c *Conn, to string, keyIndex int, payload string) {
 				break
 			}
 		}
+		if target != nil && target != c && lr.leaderLocked() == c {
+			target.stopKeyWaitLocked()
+		}
 	}
 	h.mu.Unlock()
 	if target == nil || target == c {
@@ -674,6 +686,7 @@ func (h *Hub) onKeyRequest(c *Conn) {
 	lr := h.rooms[c.roomID]
 	var others []*Conn
 	if lr != nil {
+		h.awaitKeyLocked(c)
 		for _, m := range lr.members {
 			if m != c {
 				others = append(others, m)

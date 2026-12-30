@@ -39,6 +39,7 @@ type Conn struct {
 	roomID    string
 	publicKey string
 	joinedAt  time.Time
+	keyWait   *time.Timer // runs while the room key is due, see keywait.go
 }
 
 // StatusSessionEnded tells the client that its session is gone (logout,

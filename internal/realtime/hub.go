@@ -78,6 +78,8 @@ type Hub struct {
 	guests     map[string]*guest    // guest id → visit
 	guestGrace time.Duration
 
+	keyTimeout time.Duration // see keywait.go
+
 	// Users who had the app open today (only the count leaves the hub).
 	activeDay   string
 	activeUsers map[string]struct{}
@@ -116,6 +118,7 @@ func NewHub(st *store.Store, originHosts []string) *Hub {
 		guestLinks:   make(map[string]guestLink),
 		guests:       make(map[string]*guest),
 		guestGrace:   defaultGuestGrace,
+		keyTimeout:   defaultKeyTimeout,
 	}
 }
 
