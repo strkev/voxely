@@ -9,10 +9,11 @@ import { realtime } from '@/lib/realtime';
 import { CHAT_EDIT_WINDOW_MS, mentionSpans, type ChatOp } from '@/lib/chat-message';
 import { addImported, addLocal, fetchPage } from '@/lib/e2ee/chat-history';
 import { Timeline, type TimelineMessage, type TimelineView } from '@/lib/e2ee/chat-timeline';
-import { ChatError, openGroupChat, type ChatExtras, type ChatReminder, type StoredChatResponse, type GroupChatKeys, type StoredChatMessage } from '@/lib/e2ee/group-chat';
+import { ChatError, openGroupChat, type ChatExtras, type ChatMember, type ChatReminder, type StoredChatResponse, type GroupChatKeys, type StoredChatMessage } from '@/lib/e2ee/group-chat';
+import { subscribeContacts } from '@/lib/e2ee/contacts';
 import { collect, eraseLocal, onCollected, onImported } from '@/lib/e2ee/local-chat';
 import { logger } from '@/lib/log';
-import { findChat, useGroupsStore } from '@/store/useGroupsStore';
+import { findChat, friendIn, useGroupsStore } from '@/store/useGroupsStore';
 
 const log = logger('group-chat');
 
@@ -23,7 +24,7 @@ export type GroupChatStatus = 'off' | 'loading' | 'ready' | 'no-keys' | 'error';
 
 export type GroupChatMessage = TimelineMessage;
 
-const EMPTY: TimelineView = { messages: [], pins: [], responses: {}, hasMore: false, erase: [] };
+const EMPTY: TimelineView = { messages: [], pins: [], responses: {}, reactions: {}, hasMore: false, erase: [] };
 
 /** The server does not have the message (any more): change this device's and the others' copies instead. */
 const onlyOnDevices = (err: unknown) => err instanceof ChatError && (err.code === 'held' || err.code === 'gone');
@@ -36,26 +37,38 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
     const [status, setStatus] = useState<GroupChatStatus>('off');
     const [error, setError] = useState<string | null>(null);
     const [view, setView] = useState<TimelineView>(EMPTY);
+    /** The members with their public keys, as this chat uses them. */
+    const [members, setMembers] = useState<ChatMember[]>([]);
+    /** Counted up to open the chat again. */
+    const [reopen, setReopen] = useState(0);
     const [loadingOlder, setLoadingOlder] = useState(false);
     /** This member's reminders: message id → reminder. */
     const [reminders, setReminders] = useState<Record<string, ChatReminder>>({});
-    // Polls and cards whose responses were fetched (or are being fetched).
+    // Messages whose responses and reactions were fetched (or are being fetched).
     const fetchedCards = useRef(new Set<string>());
     const chatRef = useRef<GroupChatKeys | null>(null);
     const timelineRef = useRef(new Timeline());
-    const { messages, pins, responses, hasMore } = view;
+    const { messages, pins, responses, reactions, hasMore } = view;
 
-    /** Shows what the timeline has now; erases what was deleted from this device's copy. */
+    /** Shows what the timeline has now; erases what was deleted or has disappeared from this device's copy. */
+    const expiryTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const publish = useCallback(() => {
         const timeline = timelineRef.current;
+        const gone = timeline.expire();
         const next = timeline.view();
         setView(next);
         const chat = chatRef.current;
-        if (chat && next.erase.length) {
+        const erase = [...gone, ...next.erase];
+        if (chat && erase.length) {
             timeline.erased(next.erase);
-            eraseLocal(chat.me.userId, chat.groupId, next.erase).catch(err => log.warn('erase', err));
+            eraseLocal(chat.me.userId, chat.groupId, erase).catch(err => log.warn('erase', err));
         }
+        clearTimeout(expiryTimer.current);
+        const at = timeline.nextExpiry;
+        // At most an hour at a time: timers stop while the computer sleeps.
+        if (at !== null) expiryTimer.current = setTimeout(() => publish(), Math.min(Math.max(at - Date.now(), 0) + 200, 3_600_000));
     }, []);
+    useEffect(() => () => clearTimeout(expiryTimer.current), [groupId]);
 
     const loadReminders = useCallback(async (chat: GroupChatKeys) => {
         try {
@@ -89,13 +102,14 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
         timelineRef.current = timeline;
         setView(EMPTY);
         setReminders({});
+        setMembers([]);
         fetchedCards.current = new Set();
         setError(null);
         setStatus('loading');
 
         const load = async () => {
             try {
-                const chat = await openGroupChat(groupId, userId);
+                const chat = await openGroupChat(groupId, userId, friendIn(findChat(useGroupsStore.getState(), groupId), userId));
                 if (cancelled) return;
                 if (!chat) {
                     setStatus('no-keys');
@@ -103,6 +117,7 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
                 }
                 // Set before loading, so live messages arriving meanwhile are kept.
                 chatRef.current = chat;
+                setMembers(chat.members);
                 const [page] = await Promise.all([
                     fetchPage(chat),
                     collect(userId, groupId).catch(err => log.warn('collect', err)),
@@ -149,6 +164,12 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
             timeline.addResponses([v]);
             publish();
         });
+        // Someone deleted what was stored from before a time.
+        const offPurged = realtime.on('chat:purged', (d: { groupId: string; before: string }) => {
+            if (d.groupId !== groupId || cancelled) return;
+            timeline.purge(new Date(d.before).getTime());
+            publish();
+        });
         // A reminder went off (the toast is shown app-wide): mark it sent.
         const offReminder = realtime.on('chat:reminder', (d: { groupId: string; messageId: string }) => {
             if (d.groupId !== groupId) return;
@@ -161,8 +182,14 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
         // New epoch or new members: fetch keys (also our key for a new epoch).
         const refresh = (d?: { groupId?: string }) => {
             if (d?.groupId && d.groupId !== groupId) return;
-            chatRef.current?.refresh().catch(err => log.warn('refresh', err));
+            const chat = chatRef.current;
+            chat?.refresh().then(
+                () => { if (!cancelled) setMembers(chat.members); },
+                err => log.warn('refresh', err),
+            );
         };
+        // Someone's safety number was checked: what was refused before counts now.
+        const offContacts = subscribeContacts(() => { if (chatRef.current?.refused) setReopen(n => n + 1); });
         const offEpoch = realtime.on('chat:epoch', refresh);
         const offGroups = realtime.on('groups:changed', () => refresh());
         // Messages moved from the server to this device.
@@ -193,9 +220,9 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
                 void loadPins(chat);
                 void loadReminders(chat);
                 // Responses may have changed meanwhile: fetch them all again.
-                const cards = [...fetchedCards.current];
-                if (cards.length) {
-                    timeline.addResponses(await chat.responses(cards));
+                const known = [...fetchedCards.current].filter(id => timeline.has(id) && !timeline.get(id)?.local);
+                if (known.length) {
+                    timeline.replaceResponses(known, await chat.responses(known));
                     if (!cancelled) publish();
                 }
             } catch (err) {
@@ -208,14 +235,16 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
             offUpdate();
             offPins();
             offResponse();
+            offPurged();
             offReminder();
             offEpoch();
+            offContacts();
             offGroups();
             offCollected();
             offImported();
             offReconnect();
         };
-    }, [groupId, userId, publish, loadPins, loadReminders]);
+    }, [groupId, userId, reopen, publish, loadPins, loadReminders]);
 
     // On screen: this chat's messages don't raise the badge, and what is
     // shown is marked read.
@@ -332,7 +361,7 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
                 if (!onlyOnDevices(err)) throw err;
             }
         }
-        await addSent(chat, await chat.sendOp(op));
+        await addSent(chat, await chat.sendOp(op, m?.expiresAt));
     }, [addSent]);
 
     /** Encrypts and sends. */
@@ -395,6 +424,15 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
         });
     }), [act, change, publish]);
 
+    /** Reacts to a message with an emoji (null: takes it back). */
+    const react = useCallback((messageId: string, emoji: string | null) => act('react', async chat => {
+        await change(chat, timelineRef.current.get(messageId), { type: 'reaction', target: messageId, emoji }, async () => {
+            const stored = await chat.react(messageId, emoji);
+            timelineRef.current.addResponses([await chat.decryptResponse(stored)]);
+            publish();
+        });
+    }), [act, change, publish]);
+
     /** Sets (or with null cancels) a reminder. */
     const remind = useCallback((messageId: string, kind: 'event' | 'countdown', at: Date | null) => act('remind', async chat => {
         await chat.remind(messageId, kind, at);
@@ -415,19 +453,21 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
         if (!m.held && !m.local) await remind(m.id, 'event', new Date(Math.max(Date.now() + 5000, c.at - EVENT_REMINDER_LEAD)));
     }, [userId, respond, remind]);
 
-    // Fetch the responses of polls and cards as they appear (history pages, new messages).
+    // Fetch the reactions, and the responses of polls and cards, of messages as they appear.
     useEffect(() => {
         const chat = chatRef.current;
         if (!chat || status !== 'ready') return;
-        const fresh = messages.filter(m => (m.poll || m.card) && !m.deleted && !m.imported && !fetchedCards.current.has(m.id));
+        const fresh = messages.filter(m => !m.notice && !m.deleted && !m.imported && !fetchedCards.current.has(m.id));
         if (fresh.length === 0) return;
         fresh.forEach(m => fetchedCards.current.add(m.id));
+        const cards = fresh.filter(m => m.poll || m.card);
         const confirm = () => {
             const known = timelineRef.current.view().responses;
-            for (const m of fresh) if (userId && !known[m.id]?.[userId]) void confirmGoing(m);
+            for (const m of cards) if (userId && !known[m.id]?.[userId]) void confirmGoing(m);
         };
-        // This device's copy came with its responses.
-        const ids = fresh.filter(m => !m.local).map(m => m.id);
+        // This device's copy came with its responses, and nobody has reacted to
+        // a message that just arrived (what comes later comes live).
+        const ids = fresh.filter(m => !m.local && (m.history || m.poll || m.card)).map(m => m.id);
         if (ids.length === 0) {
             confirm();
             return;
@@ -457,7 +497,7 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
     }, [stepBack]);
 
     return {
-        unreadFrom, status, error, messages, pins, responses, respond, reminders, remind, hasMore, loadingOlder, loadOlder,
+        unreadFrom, status, error, members, messages, pins, responses, reactions, respond, react, reminders, remind, hasMore, loadingOlder, loadOlder,
         /** Loads one older step (search); resolves to whether still older ones exist. */
         loadOlderPage: stepBack,
         loadUntil, send, edit, remove, pin,

@@ -6,9 +6,9 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { leaveAsGuest } from '@/lib/guest';
 
 const MESSAGES: Record<string, { title: string; text: string }> = {
-    connection: { title: 'Connection Failed', text: 'Could not connect to the room. Please check your connection and try again.' },
-    not_found: { title: 'Room not found', text: 'This room does not exist (anymore). Pick a room on the dashboard or create a new one.' },
-    forbidden: { title: 'No access', text: 'This room is private. Ask someone inside to invite you, or a group admin to add you.' },
+    connection: { title: 'Connection Failed', text: 'Could not connect to the call. Please check your connection and try again.' },
+    not_found: { title: 'Call not found', text: 'This call does not exist (anymore). Join one on the dashboard or start a new one.' },
+    forbidden: { title: 'No access', text: 'This call is private. Ask someone inside to invite you, or a group admin to add you.' },
     removed: { title: 'You left this group', text: 'You are no longer a member of this group, or the group was deleted.' },
     unsupported: { title: 'Browser not supported', text: 'End-to-end encryption needs a secure (HTTPS) connection and a current browser.' },
 };

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
-import { ChevronDown, CircleSlash, Pin } from '@/lib/icons';
+import { Check, CheckCheck, ChevronDown, CircleSlash, Pin, Smile, Timer } from '@/lib/icons';
 import { renderText, formatTime, previewText } from './utils';
 import { PollCard } from './PollCard';
+import { ReactionChips } from './Reactions';
 import { ChatCardView } from './cards/ChatCardView';
 import { useKeepInView } from './cards/keepInView';
 
@@ -76,10 +77,19 @@ export function BubbleBody({ msg, isOwn, currentUserId, quoted, onJumpTo, pinned
                 {pinned && <Pin className="w-3 h-3" aria-label="Pinned" />}
                 {msg.imported && <span title="From a backup file on this device">imported · </span>}
                 {msg.edited && 'edited · '}
+                {msg.expiresAt && <span className="inline-flex" title={`Disappears ${new Date(msg.expiresAt).toLocaleString()}`}><Timer className="w-3 h-3" aria-label="Disappearing message" /></span>}
                 {formatTime(msg.timestamp)}
+                {msg.receipt && <Receipt {...msg.receipt} />}
             </span>
         </>
     );
+}
+
+/** One mark: sent. Two: read by everyone who shares it. */
+function Receipt({ readBy, all }: { readBy: string[]; all: boolean }) {
+    const label = all ? 'Read' : readBy.length ? `Read by ${readBy.join(', ')}` : 'Sent';
+    const Icon = all ? CheckCheck : Check;
+    return <span className="inline-flex" title={label} data-receipt={all ? 'read' : 'sent'}><Icon className={`w-3.5 h-3.5 ${all ? 'text-white' : ''}`} aria-label={label} /></span>;
 }
 
 /** Classes of the bubble itself (shared with the copy shown above the menu). */
@@ -99,13 +109,23 @@ export function bubbleClass(msg: ChatMessage, isOwn: boolean): string {
 interface MessageBubbleProps extends BubbleBodyProps {
     /** Opens the actions menu (long press, right click, or the arrow on hover). */
     onOpenMenu?: (msg: ChatMessage, bubble: HTMLElement) => void;
+    /** Opens the emoji picker next to the bubble. */
+    onOpenReactions?: (msg: ChatMessage, bubble: HTMLElement) => void;
+    /** Reacts with an emoji (null: takes it back). */
+    onReact?: (id: string, emoji: string | null) => void;
     /** The menu is open for this message: its copy floats above the blur. */
     menuOpen?: boolean;
     /** Briefly marked after jumping to it from a quote or a pin. */
     highlighted?: boolean;
 }
 
-export function MessageBubble({ onOpenMenu, menuOpen, highlighted, ...body }: MessageBubbleProps) {
+const hoverButton = `
+    w-6 h-7 flex items-center justify-center rounded-full
+    text-text-muted hover:text-primary hover:bg-tint transition-opacity duration-150
+    opacity-0 group-hover:opacity-100 focus-visible:opacity-100
+`;
+
+export function MessageBubble({ onOpenMenu, onOpenReactions, onReact, menuOpen, highlighted, ...body }: MessageBubbleProps) {
     const { msg, isOwn } = body;
     const mentionsMe = !isOwn && !msg.deleted && !!msg.mentions?.some(m => m.id === body.currentUserId);
     const bubbleRef = useRef<HTMLDivElement>(null);
@@ -182,23 +202,21 @@ export function MessageBubble({ onOpenMenu, menuOpen, highlighted, ...body }: Me
                     <BubbleBody {...body} />
                 </div>
 
-                {/* With a mouse: an arrow next to the bubble opens the same menu. */}
+                {/* With a mouse: next to the bubble, react or open the same menu. */}
                 {onOpenMenu && (
-                    <button
-                        type="button"
-                        onClick={open}
-                        aria-label="Message actions"
-                        title="More"
-                        className="
-                            hidden [@media(hover:hover)]:flex shrink-0 w-7 h-7 items-center justify-center rounded-full
-                            text-text-muted hover:text-primary hover:bg-tint transition-opacity duration-150
-                            opacity-0 group-hover:opacity-100 focus-visible:opacity-100
-                        "
-                    >
-                        <ChevronDown className="w-4 h-4" />
-                    </button>
+                    <div className={`hidden [@media(hover:hover)]:flex shrink-0 ${isOwn ? 'flex-row-reverse' : ''}`}>
+                        {onOpenReactions && (
+                            <button type="button" onClick={() => bubbleRef.current && onOpenReactions(msg, bubbleRef.current)} aria-label="React" title="React" className={hoverButton}>
+                                <Smile className="w-4 h-4" />
+                            </button>
+                        )}
+                        <button type="button" onClick={open} aria-label="Message actions" title="More" className={hoverButton}>
+                            <ChevronDown className="w-4 h-4" />
+                        </button>
+                    </div>
                 )}
             </div>
+            {!!msg.reactions?.length && <ReactionChips groups={msg.reactions} isOwn={isOwn} onReact={onReact && (emoji => onReact(msg.id, emoji))} />}
         </div>
     );
 }

@@ -158,6 +158,6 @@ Alles hängt per `ON DELETE CASCADE` an der Gruppe. Optional pro Gruppe eine Auf
 1. ~~Epochen, Textnachrichten, Laden mit Seiten, Live-Zustellung. Gruppen-Chat im Raum ersetzt dort
    den flüchtigen Chat.~~ (umgesetzt; Dateien gehen in Gruppen weiter nur live)
 2. Chat direkt vom Dashboard öffnen (ohne Anruf), Push „Neue Nachricht in …“ ohne Inhalt.
-3. Sicherheitsnummern pro Konto, mit dem Tresorschlüssel über alle Geräte synchronisiert.
+3. ~~Sicherheitsnummern pro Freund~~ (umgesetzt, pro Gerät); offen: über alle Geräte synchronisieren.
 4. Optionaler Wiederherstellungsschlüssel.
-5. Reaktionen, Bearbeiten, Löschen, Aufbewahrungsdauer; danach Dateien.
+5. ~~Reaktionen, Bearbeiten, Löschen, Aufbewahrungsdauer~~ (umgesetzt); danach Dateien.

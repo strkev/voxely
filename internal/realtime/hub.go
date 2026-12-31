@@ -30,6 +30,9 @@ const (
 	StatusOnline    Status = "online"
 	StatusAway      Status = "away"
 	StatusInvisible Status = "invisible"
+	// StatusDND: no ringing and no push. The only status that is kept when
+	// the app is closed (users.dnd).
+	StatusDND Status = "dnd"
 )
 
 // emptyRoomGrace is how long an empty room keeps its in-memory state
@@ -166,6 +169,16 @@ func (h *Hub) serve(w http.ResponseWriter, r *http.Request, user store.PublicUse
 }
 
 func (h *Hub) register(ctx context.Context, c *Conn) {
+	dnd := false
+	h.mu.Lock()
+	_, known := h.status[c.userID] // set by another of their connections
+	h.mu.Unlock()
+	if !known && !c.guest {
+		var err error
+		if dnd, err = h.store.DoNotDisturb(ctx, c.userID); err != nil {
+			slog.Error("load do not disturb", "err", err)
+		}
+	}
 	h.mu.Lock()
 	set, ok := h.byUser[c.userID]
 	if !ok {
@@ -184,6 +197,9 @@ func (h *Hub) register(ctx context.Context, c *Conn) {
 	h.activeUsers[c.userID] = struct{}{}
 	if _, ok := h.status[c.userID]; !ok {
 		h.status[c.userID] = StatusOnline
+		if dnd {
+			h.status[c.userID] = StatusDND
+		}
 	}
 	myStatus := h.status[c.userID]
 	h.mu.Unlock()
@@ -269,13 +285,34 @@ func (h *Hub) connection(userID string) (connected, visible bool) {
 // NotifyIfOffline sends a push notification when the user has no open
 // connection. It returns the number of devices notified.
 func (h *Hub) NotifyIfOffline(userID string, m push.Message) int {
-	if h.notifier == nil {
-		return 0
-	}
 	if connected, _ := h.connection(userID); connected {
 		return 0
 	}
+	return h.notify(userID, m)
+}
+
+// notify sends a push unless the user does not want to be disturbed.
+func (h *Hub) notify(userID string, m push.Message) int {
+	if h.notifier == nil || h.doNotDisturb(userID) {
+		return 0
+	}
 	return h.notifier.Notify(userID, m)
+}
+
+func (h *Hub) doNotDisturb(userID string) bool {
+	h.mu.Lock()
+	st, ok := h.status[userID]
+	h.mu.Unlock()
+	if ok {
+		return st == StatusDND
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	on, err := h.store.DoNotDisturb(ctx, userID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		slog.Error("load do not disturb", "err", err)
+	}
+	return on
 }
 
 // ConnectedSessions returns the (hex) session hashes with an open connection.

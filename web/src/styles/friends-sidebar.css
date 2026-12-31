@@ -267,6 +267,10 @@
   background: var(--color-status-away);
 }
 
+.friends-sidebar__status-dot--dnd {
+  background: var(--color-status-dnd);
+}
+
 .friends-sidebar__status-dot--invisible {
   background: var(--color-status-invisible);
   border-color: var(--color-surface);

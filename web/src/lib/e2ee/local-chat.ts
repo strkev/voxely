@@ -12,6 +12,7 @@
  */
 import { api } from '@/lib/api';
 import { logger } from '@/lib/log';
+import { openDatabase } from '@/lib/open-db';
 import type { AccountKeys } from './account';
 import type { StoredChatMessage, StoredChatResponse } from './group-chat';
 
@@ -21,19 +22,9 @@ const DB_NAME = 'voxely-chats';
 const STORES = ['messages', 'responses', 'positions', 'imports'] as const;
 type StoreName = (typeof STORES)[number];
 
-function openDB(): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, 1);
-        req.onupgradeneeded = () => STORES.forEach(s => req.result.createObjectStore(s));
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-        req.onblocked = () => reject(new Error('Storage is blocked'));
-    });
-}
-
 /** Runs fn in one transaction; resolves once it is safely written. */
 async function run<T>(stores: StoreName[], mode: IDBTransactionMode, fn: (store: (s: StoreName) => IDBObjectStore) => IDBRequest | void): Promise<T> {
-    const db = await openDB();
+    const db = await openDatabase(DB_NAME, STORES);
     try {
         return await new Promise<T>((resolve, reject) => {
             const tx = db.transaction(stores, mode);
@@ -58,7 +49,7 @@ const within = (prefix: string, from = '') => IDBKeyRange.bound(prefix + from, p
 export function storeMessages(userId: string, roomId: string, messages: StoredChatMessage[], responses: StoredChatResponse[] = [], position?: Position): Promise<void> {
     return run(['messages', 'responses', 'positions'], 'readwrite', store => {
         for (const m of messages) store('messages').put({ ...m, held: true }, messageKey(userId, roomId, m.seq));
-        for (const r of responses) store('responses').put(r, `${chatKey(userId, roomId)}${r.messageId}|${r.userId}`);
+        for (const r of responses) store('responses').put(r, `${chatKey(userId, roomId)}${r.messageId}|${r.userId}${r.reaction ? '|reaction' : ''}`);
         if (position) store('positions').put(position, chatKey(userId, roomId));
     });
 }
@@ -71,16 +62,16 @@ export async function readLocalChat(userId: string, roomId: string): Promise<{ m
     };
 }
 
-/** Erases deleted messages here too: text and responses (keep: the message stays as "deleted"), and changes to them. */
+/** Erases deleted and disappeared messages here too: text and responses (keep: the message stays as "deleted"), and changes to them. */
 export function eraseLocal(userId: string, roomId: string, list: { id: string; seq: number; keep: boolean }[]): Promise<void> {
     return run(['messages', 'responses'], 'readwrite', store => {
         for (const { id, seq, keep } of list) {
             const key = messageKey(userId, roomId, seq);
+            store('responses').delete(within(`${chatKey(userId, roomId)}${id}|`));
             if (!keep) {
                 store('messages').delete(key);
                 continue;
             }
-            store('responses').delete(within(`${chatKey(userId, roomId)}${id}|`));
             const req = store('messages').get(key) as IDBRequest<StoredChatMessage | undefined>;
             req.onsuccess = () => {
                 if (req.result) store('messages').put({ ...req.result, ciphertext: null, deletedAt: req.result.deletedAt ?? new Date().toISOString() }, key);
@@ -89,12 +80,32 @@ export function eraseLocal(userId: string, roomId: string, list: { id: string; s
     });
 }
 
+/** Erases every message on this device whose time is up, also of chats that are not open. */
+export async function sweepLocal(userId: string, now = Date.now()): Promise<void> {
+    const prefix = `${userId}|`;
+    await run(['messages', 'responses'], 'readwrite', store => {
+        const req = store('messages').openCursor(within(prefix));
+        req.onsuccess = () => {
+            const cursor = req.result as IDBCursorWithValue | null;
+            if (!cursor) return;
+            const m = cursor.value as StoredChatMessage;
+            if (m.expiresAt && new Date(m.expiresAt).getTime() <= now) {
+                const roomId = String(cursor.key).slice(prefix.length).split('|')[0];
+                store('responses').delete(within(`${chatKey(userId, roomId)}${m.id}|`));
+                cursor.delete();
+            }
+            cursor.continue();
+        };
+    });
+}
+
 /** Unread messages from others in this device's copy. */
 export async function countLocalUnread(userId: string, roomId: string, readSeq: number): Promise<number> {
     try {
         const prefix = chatKey(userId, roomId);
         const after = await run<StoredChatMessage[]>(['messages'], 'readonly', s => s('messages').getAll(within(prefix, String(readSeq + 1).padStart(16, '0'))));
-        return after.filter(m => m.senderId !== userId && !m.silent && m.ciphertext).length;
+        const now = Date.now();
+        return after.filter(m => m.senderId !== userId && !m.silent && m.ciphertext && !(m.expiresAt && new Date(m.expiresAt).getTime() <= now)).length;
     } catch {
         return 0;
     }

@@ -57,6 +57,14 @@ func (h *Hub) dispatch(ctx context.Context, c *Conn, msg inbound) {
 		if json.Unmarshal(msg.D, &d) == nil {
 			h.onCallTerminate(ctx, c, d.FriendID)
 		}
+	case "chat:typing":
+		var d struct {
+			GroupID string
+			Typing  bool
+		}
+		if json.Unmarshal(msg.D, &d) == nil {
+			h.onTyping(ctx, c, d.GroupID, d.Typing)
+		}
 	case "room:join":
 		var d struct{ RoomID, PublicKey string }
 		if json.Unmarshal(msg.D, &d) == nil {
@@ -89,13 +97,18 @@ func (h *Hub) dispatch(ctx context.Context, c *Conn, msg inbound) {
 // ── Presence ─────────────────────────────────────────────────────────────────
 
 func (h *Hub) onSetStatus(ctx context.Context, c *Conn, st Status) {
-	if st != StatusOnline && st != StatusAway && st != StatusInvisible {
+	if st != StatusOnline && st != StatusAway && st != StatusInvisible && st != StatusDND {
 		return
 	}
 	h.mu.Lock()
 	old := h.status[c.userID]
 	h.status[c.userID] = st
 	h.mu.Unlock()
+	if (st == StatusDND) != (old == StatusDND) {
+		if err := h.store.SetDoNotDisturb(ctx, c.userID, st == StatusDND); err != nil {
+			slog.Error("save do not disturb", "err", err)
+		}
+	}
 
 	switch {
 	case st == StatusInvisible && old != StatusInvisible:
@@ -219,16 +232,19 @@ func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
 	// offline users, so the caller cannot tell them apart.
 	connected, visible := h.connection(friendID)
 	via := "app"
-	if !visible {
+	switch {
+	case visible && h.doNotDisturb(friendID):
+		via = "dnd" // friends see that status, so the caller may know
+	case !visible:
 		var devices int
-		if !connected && h.notifier != nil {
-			devices = h.notifier.Notify(friendID, push.Message{
+		if !connected {
+			devices = h.notify(friendID, push.Message{
 				Type: "call", Title: callerName, Body: "Incoming call",
 				Tag: "call-" + c.userID, URL: "/dashboard",
 				TTL: callRingTimeout, Urgency: "high",
 			})
 			pc.pushed = devices > 0
-		} else if connected {
+		} else {
 			// Invisible but here: report what an offline user would get.
 			if subs, err := h.store.PushSubscriptions(ctx, friendID); err == nil {
 				devices = len(subs)
@@ -244,7 +260,7 @@ func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
 		slog.Error("save call", "err", err) // the call itself still works
 	}
 	c.emit("call:ringing", map[string]any{"friendId": friendID, "via": via})
-	if via == "none" {
+	if via == "none" || via == "dnd" {
 		h.finishCall(c.userID, friendID, pc, store.CallMissed)
 		return
 	}
@@ -485,7 +501,7 @@ func validPublicKey(s string) bool {
 
 func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string) {
 	if !validate.RoomID(roomID) || !validPublicKey(publicKey) {
-		c.emit("room:error", map[string]string{"roomId": roomID, "code": "bad_request", "message": "Invalid room or key."})
+		c.emit("room:error", map[string]string{"roomId": roomID, "code": "bad_request", "message": "Invalid call or key."})
 		return
 	}
 	room, err := h.CheckRoomAccess(ctx, c.userID, roomID)
@@ -494,7 +510,7 @@ func (h *Hub) onRoomJoin(ctx context.Context, c *Conn, roomID, publicKey string)
 		if errors.Is(err, store.ErrNotFound) {
 			code = "not_found"
 		}
-		c.emit("room:error", map[string]string{"roomId": roomID, "code": code, "message": "You cannot join this room."})
+		c.emit("room:error", map[string]string{"roomId": roomID, "code": code, "message": "You cannot join this call."})
 		return
 	}
 
@@ -630,7 +646,7 @@ func (h *Hub) onSetOpen(ctx context.Context, c *Conn, roomID string, isOpen bool
 	lr := h.rooms[roomID]
 	if c.roomID != roomID || lr == nil {
 		h.mu.Unlock()
-		c.emit("room:error", map[string]string{"roomId": roomID, "code": "forbidden", "message": "You are not in this room."})
+		c.emit("room:error", map[string]string{"roomId": roomID, "code": "forbidden", "message": "You are not in this call."})
 		return
 	}
 	if lr.kind == "group" {

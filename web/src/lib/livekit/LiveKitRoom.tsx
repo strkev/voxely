@@ -18,6 +18,8 @@ type LiveKitRoomProps = Omit<HTMLAttributes<HTMLDivElement>, 'onError'> & {
     serverUrl?: string;
     audio?: boolean;
     video?: boolean;
+    /** Join with the microphone ready but muted (push-to-talk). */
+    startMuted?: boolean;
     connect?: boolean;
     onConnected?: () => void;
     /** reason: a LiveKit DisconnectReason */
@@ -33,6 +35,7 @@ export function LiveKitRoom({
     serverUrl,
     audio = false,
     video = false,
+    startMuted = false,
     connect = true,
     onConnected,
     onDisconnected,
@@ -69,7 +72,13 @@ export function LiveKitRoom({
                 try {
                     // Both at once = a single browser permission prompt.
                     if (audio && video) await room.localParticipant.enableCameraAndMicrophone();
-                    else if (audio) await room.localParticipant.setMicrophoneEnabled(true);
+                    else if (audio && startMuted) {
+                        // Muted before it is published: nothing is heard, and talking starts at once later.
+                        for (const track of await room.localParticipant.createTracks({ audio: true })) {
+                            await track.mute();
+                            await room.localParticipant.publishTrack(track);
+                        }
+                    } else if (audio) await room.localParticipant.setMicrophoneEnabled(true);
                     else if (video) await room.localParticipant.setCameraEnabled(true);
                 } catch (err) {
                     log.warn('could not enable local media', err);
@@ -83,7 +92,7 @@ export function LiveKitRoom({
         return () => {
             cancelled = true;
         };
-        // audio/video are only applied on connect – matches components-react
+        // audio/video/startMuted are only applied on connect – matches components-react
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [room, token, serverUrl, connect]);
 

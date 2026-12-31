@@ -33,25 +33,25 @@ const DASHBOARD_STEPS: TutorialStep[] = [
     {
         targetSelector: '[data-tutorial="groups-section"]',
         title: "Groups",
-        message: "A fixed room for the same people. Only members get in, and you see who's inside.",
+        message: "A fixed call and chat for the same people. Only members get in, and you see who's inside.",
         state: 'friends'
     },
     {
         targetSelector: '[data-tutorial="create-room"]',
-        title: "Create Room",
+        title: "Start a Call",
         message: "Start your own private, encrypted conversation here.",
         state: 'typing'
     },
     {
         targetSelector: '[data-tutorial="add-friends"]',
         title: "Add Friends",
-        message: "Add people by their username. Then you can call them, invite them to rooms and start groups.",
+        message: "Add people by their username. Then you can call them, invite them to calls and start groups.",
         state: 'friends'
     },
     {
         targetSelector: '[data-tutorial="open-rooms-section"]',
-        title: "Active Rooms",
-        message: "Join rooms your friends have already opened.",
+        title: "Active Calls",
+        message: "Join calls your friends have already opened.",
         state: 'friends'
     },
     {

@@ -46,7 +46,7 @@ export function InviteButton({ friend, className }: { friend: { id: string; name
         setOpen(false);
         const res = await api<{ room: { id: string } }>('/api/rooms', { body: {} });
         if (!res.ok) {
-            toast.error(res.data.error || 'Could not create room');
+            toast.error(res.data.error || 'Could not start the call');
             return;
         }
         // Only someone in the room can invite: sent once we are in (CallPeopleBridge).
@@ -85,7 +85,7 @@ export function InviteButton({ friend, className }: { friend: { id: string; name
             {open && (
                 <div role="menu" data-popover-open className="absolute right-0 top-full mt-1 w-60 max-h-80 overflow-y-auto z-30 rounded-2xl border border-line-subtle bg-raised shadow-xl py-1">
                     <button type="button" role="menuitem" className={item} onClick={() => void newRoom()}>
-                        <DoorOpen className="w-4 h-4 shrink-0 text-primary" /> To a new room
+                        <DoorOpen className="w-4 h-4 shrink-0 text-primary" /> To a new call
                     </button>
                     {addable.map(g => (
                         <button key={g.id} type="button" role="menuitem" className={item} onClick={() => void toGroup(g.id, g.name)}>

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { headerButton } from '@/components/ChatSidebar';
 import { ChatPrivacySection } from '@/components/chat/ChatPrivacy';
+import { StorageBadge } from '@/components/chat/ChatStorage';
+import { ContactSafetySection } from '@/components/chat/ContactSafety';
 import { StoredChat } from '@/components/chat/StoredChat';
 import { useFriends } from '@/components/FriendsProvider';
 import { Avatar } from '@/components/groups/GroupModals';
@@ -16,7 +18,7 @@ import { otherMember, useGroupsStore, type Group } from '@/store/useGroupsStore'
 import { useUIStore, type DirectChatPlace } from '@/store/useUIStore';
 import { InviteButton } from './InviteButton';
 
-const STATUS = { online: ['Online', 'bg-status-online'], away: ['Away', 'bg-status-away'], invisible: ['Offline', 'bg-status-invisible'] } as const;
+const STATUS = { online: ['Online', 'bg-status-online'], away: ['Away', 'bg-status-away'], dnd: ['Do not disturb', 'bg-status-dnd'], invisible: ['Offline', 'bg-status-invisible'] } as const;
 
 /**
  * The 1:1 chat that is open: over the dashboard ("page"), or next to a call ("panel").
@@ -64,6 +66,7 @@ function OpenChat({ chat, fill, onClose }: { chat: Group; fill: boolean; onClose
                 title={other.name}
                 fill={fill}
                 onClose={onClose}
+                onShowSettings={() => setSettingsOpen(true)}
                 heading={
                     <div className="flex items-center gap-2.5 min-w-0">
                         <span className="relative shrink-0">
@@ -86,7 +89,7 @@ function OpenChat({ chat, fill, onClose }: { chat: Group; fill: boolean; onClose
                             aria-expanded={settingsOpen}
                             onClick={() => setSettingsOpen(o => !o)}
                         >
-                            <Settings className="w-4 h-4" />
+                            <span className="relative"><Settings className="w-4 h-4" /><StorageBadge chat={chat} /></span>
                         </button>
                         <button
                             type="button"
@@ -99,9 +102,6 @@ function OpenChat({ chat, fill, onClose }: { chat: Group; fill: boolean; onClose
                             <Phone className="w-4 h-4" />
                         </button>
                         <InviteButton friend={other} className={button} />
-                        <button type="button" className={button} title="Remove friend" aria-label={`Remove ${other.name}`} onClick={() => setRemoving(true)}>
-                            <UserMinus className="w-4 h-4" />
-                        </button>
                     </>
                 }
                 sidePanel={settingsOpen && (
@@ -115,6 +115,10 @@ function OpenChat({ chat, fill, onClose }: { chat: Group; fill: boolean; onClose
                         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 pb-4 flex flex-col gap-3">
                             <ChatPrivacySection chat={chat} />
                             <NotifyToggle chat={chat} />
+                            {me && <ContactSafetySection chat={chat} userId={me.id} name={other.name} />}
+                            <Button variant="danger-outline" size="md" className="shrink-0 w-full" aria-label={`Remove ${other.name}`} onClick={() => setRemoving(true)}>
+                                <UserMinus className="w-4 h-4" /> Remove friend
+                            </Button>
                         </div>
                     </aside>
                 )}
@@ -153,7 +157,7 @@ function RemoveFriendDialog({ name, friendId, onClose }: { name: string; friendI
             <ModalBody className="flex flex-col gap-4">
                 <p className="text-sm text-text-main">
                     You will no longer be friends, and this chat closes for both of you. It is deleted after 30 days, unless you become friends again.
-                    To keep a copy, export the chat in its settings first.
+                    To keep a copy, export the chat first.
                 </p>
                 <div className="flex gap-2">
                     <Button variant="secondary" size="md" className="flex-1" onClick={onClose}>Cancel</Button>

@@ -6,6 +6,8 @@
  * by our own JavaScript. The public key is sent to room members via the server.
  */
 
+import { openDatabase } from '@/lib/open-db';
+
 const DB_NAME = 'voxely-e2ee';
 const STORE = 'keys';
 const KEY_ID = 'identity-v1';
@@ -17,17 +19,8 @@ export interface Identity {
     publicKeyB64: string;
 }
 
-function openDB(): Promise<IDBDatabase> {
-    return new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, 1);
-        req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-    });
-}
-
 export function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest): Promise<T> {
-    return openDB().then(
+    return openDatabase(DB_NAME, [STORE]).then(
         db =>
             new Promise<T>((resolve, reject) => {
                 const tx = db.transaction(STORE, mode);
@@ -122,13 +115,20 @@ export function importPublicKey(b64Key: string): Promise<CryptoKey> {
  * man-in-the-middle (e.g. a compromised server swapping keys).
  */
 export async function safetyNumber(a: string, b: string): Promise<string> {
-    const [x, y] = [a, b].sort();
-    const enc = new TextEncoder();
-    let data = new Uint8Array([...enc.encode('voxely-safety-v1|'), ...unb64(x), ...unb64(y)]);
-    // Iterate to make brute-forcing colliding keys expensive.
+    return digitGroups(await stretch('voxely-safety-v1|', [a, b].sort().map(unb64)));
+}
+
+/** Hash of some keys, iterated to make brute-forcing colliding keys expensive. */
+export async function stretch(label: string, keys: Uint8Array[]): Promise<Uint8Array> {
+    let data = new Uint8Array([...new TextEncoder().encode(label), ...keys.flatMap(k => [...k])]);
     for (let i = 0; i < 1024; i++) {
         data = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
     }
+    return data;
+}
+
+/** 32 bytes as 12 groups of 5 digits. */
+export function digitGroups(data: Uint8Array): string {
     const groups: string[] = [];
     for (let i = 0; i < 12; i++) {
         const v = ((data[i * 2] << 16) | (data[i * 2 + 1] << 8) | data[(i * 2 + 2) % 32]) % 100000;

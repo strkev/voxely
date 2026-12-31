@@ -36,6 +36,7 @@ export interface Message {
     pinnedAt?: string;
     held?: boolean;
     silent?: boolean;
+    expiresAt?: string;
 }
 
 export interface StoredResponse {
@@ -44,6 +45,7 @@ export interface StoredResponse {
     epoch: number;
     ciphertext: string | null;
     updatedAt: string;
+    reaction?: boolean;
 }
 
 interface Group {
@@ -58,6 +60,8 @@ interface Group {
     round: number;
     stored: Map<string, number>;
     seq: number;
+    /** Seconds after which new messages disappear (0: never). */
+    expiry: number;
 }
 
 const json = (status: number, body: unknown) =>
@@ -103,7 +107,7 @@ export class FakeServer {
     }
 
     createGroup(id: string, members: string[]) {
-        this.groups.set(id, { members: new Set(members), epoch: 0, current: false, keys: [], messages: [], responses: [], zk: false, round: 0, stored: new Map(), seq: 0 });
+        this.groups.set(id, { members: new Set(members), epoch: 0, current: false, keys: [], messages: [], responses: [], zk: false, round: 0, stored: new Map(), seq: 0, expiry: 0 });
     }
 
     setMembers(group: string, members: string[]) {
@@ -191,9 +195,10 @@ export class FakeServer {
         if (rest === 'messages' && method === 'POST') {
             if (!g.current || b.epoch !== g.epoch) return json(409, { error: 'stale', code: 'epoch_stale' });
             const held = g.zk || !!b.silent;
+            const expiresAt = b.expiresAt ?? (g.expiry && !b.silent ? new Date(Date.now() + g.expiry * 1000).toISOString() : undefined);
             const msg: Message = {
                 id: b.id, seq: ++g.seq, epoch: b.epoch, senderId: me.id, senderName: me.name, createdAt: new Date().toISOString(), ciphertext: b.ciphertext,
-                ...(held ? { held } : {}), ...(b.silent ? { silent: true } : {}),
+                ...(held ? { held } : {}), ...(b.silent ? { silent: true } : {}), ...(expiresAt ? { expiresAt } : {}),
             };
             g.messages.push(msg);
             return json(201, { message: msg });
@@ -206,6 +211,14 @@ export class FakeServer {
             return json(200, { messages: page, hasMore: page.length === limit });
         }
         if (rest === 'pins') return json(200, { pins: g.messages.filter(x => x.pinnedAt && x.ciphertext && readable(x)) });
+        if (rest === 'expiry' || rest === 'purge') {
+            if (!g.current || b.notice.epoch !== g.epoch) return json(409, { error: 'stale', code: 'epoch_stale' });
+            if (rest === 'expiry') g.expiry = b.seconds;
+            else g.messages = g.messages.filter(x => x.held || Date.parse(x.createdAt) > Date.now() - b.days * 86_400_000);
+            const msg: Message = { id: b.notice.id, seq: ++g.seq, epoch: b.notice.epoch, senderId: me.id, senderName: me.name, createdAt: new Date().toISOString(), ciphertext: b.notice.ciphertext, held: true, silent: true };
+            g.messages.push(msg);
+            return json(200, { message: msg });
+        }
         if (rest === 'zero-knowledge') {
             if (!g.current || b.notice.epoch !== g.epoch) return json(409, { error: 'stale', code: 'epoch_stale' });
             if (g.zk === b.on) return json(409, { error: 'unchanged', code: 'unchanged' });
@@ -244,11 +257,12 @@ export class FakeServer {
             Object.assign(msg, { ciphertext: null, deletedAt: new Date().toISOString() });
             return json(200, { message: msg });
         }
-        const resp = rest.match(/^messages\/([^/]+)\/response$/);
+        const resp = rest.match(/^messages\/([^/]+)\/(response|reaction)$/);
         if (resp && method === 'PUT') {
             if (!g.current || b.epoch !== g.epoch) return json(409, { error: 'stale', code: 'epoch_stale' });
-            g.responses = g.responses.filter(r => !(r.messageId === resp[1] && r.userId === me.id));
-            const r: StoredResponse = { messageId: resp[1], userId: me.id, epoch: b.epoch, ciphertext: b.ciphertext, updatedAt: new Date().toISOString() };
+            const reaction = resp[2] === 'reaction';
+            g.responses = g.responses.filter(r => !(r.messageId === resp[1] && r.userId === me.id && !!r.reaction === reaction));
+            const r: StoredResponse = { messageId: resp[1], userId: me.id, epoch: b.epoch, ciphertext: b.ciphertext, updatedAt: new Date().toISOString(), ...(reaction ? { reaction } : {}) };
             g.responses.push(r);
             return json(200, { response: r });
         }

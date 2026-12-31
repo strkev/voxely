@@ -92,7 +92,7 @@ export const IncomingCallModal: React.FC = () => {
 
                             <h2 className="text-2xl font-bold text-text-main mb-1 text-center">
                                 {incomingCall.participants.length + 1 > 1 
-                                    ? `${incomingCall.participants.length + 1} in room` 
+                                    ? `${incomingCall.participants.length + 1} in the call` 
                                     : "Waiting for you"}
                             </h2>
                             <p className="text-text-faint text-center mb-6">
@@ -101,7 +101,7 @@ export const IncomingCallModal: React.FC = () => {
 
                             <p className="text-text-faint text-center mb-8">
                                 {incomingCall.participants.length + 1 > 1 
-                                    ? "Would you like to join the room?" 
+                                    ? "Would you like to join the call?" 
                                     : "Would you like to join?"}
                             </p>
 

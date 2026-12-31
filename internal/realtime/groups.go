@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/strkev/voxely/internal/push"
+	"github.com/strkev/voxely/internal/validate"
 )
 
 // ── Groups ───────────────────────────────────────────────────────────────────
@@ -55,7 +56,7 @@ func (h *Hub) groupParticipantsLocked(roomID string) []string {
 	return out
 }
 
-// broadcastGroupPresence tells every online member who is in the group room.
+// broadcastGroupPresence tells every online member who is in the group call.
 func (h *Hub) broadcastGroupPresence(ctx context.Context, roomID string) {
 	members, err := h.store.GroupMemberIDs(ctx, roomID, false)
 	if err != nil {
@@ -100,7 +101,7 @@ func (h *Hub) groupBecameActive(ctx context.Context, roomID, roomName, joinerID,
 			continue
 		}
 		h.NotifyIfOffline(uid, push.Message{
-			Type: "group-active", Title: roomName, Body: joinerName + " is in the group room",
+			Type: "group-active", Title: roomName, Body: joinerName + " is in the group call",
 			Tag: "group-" + roomID, URL: "/room/" + roomID, TTL: 30 * time.Minute,
 		})
 	}
@@ -165,6 +166,57 @@ func (h *Hub) ChatPins(memberIDs []string, roomID string) {
 	h.emitToUsers(memberIDs, "chat:pins", map[string]any{"groupId": roomID})
 }
 
+// ChatReceipt tells the given members how far someone has read.
+func (h *Hub) ChatReceipt(memberIDs []string, roomID, userID string, seq int64) {
+	if len(memberIDs) > 0 {
+		h.emitToUsers(memberIDs, "chat:receipt", map[string]any{"groupId": roomID, "userId": userID, "seq": seq})
+	}
+}
+
+// ChatPurged: everything stored of a chat from before `before` was deleted.
+func (h *Hub) ChatPurged(memberIDs []string, roomID string, before time.Time) {
+	h.emitToUsers(memberIDs, "chat:purged", map[string]any{"groupId": roomID, "before": before})
+}
+
+// onTyping passes "is typing" on to the others in a stored chat. Not from
+// invisible users: they are not revealed anywhere.
+func (h *Hub) onTyping(ctx context.Context, c *Conn, roomID string, typing bool) {
+	if !validate.RoomID(roomID) {
+		return
+	}
+	if _, visible := h.connection(c.userID); !visible {
+		return
+	}
+	peers, err := h.store.ChatPeers(ctx, roomID, c.userID)
+	if err != nil {
+		return
+	}
+	h.emitToUsers(peers, "chat:typing", map[string]any{"groupId": roomID, "userId": c.userID, "typing": typing})
+}
+
+// RunExpiry deletes messages whose time is up, every minute, and tells the
+// members so their unread badges are right.
+func (h *Hub) RunExpiry(ctx context.Context) {
+	t := time.NewTicker(time.Minute)
+	defer t.Stop()
+	for {
+		rooms, err := h.store.PurgeExpired(ctx)
+		if err != nil && ctx.Err() == nil {
+			slog.Error("purge expired messages", "err", err)
+		}
+		for _, id := range rooms {
+			if members, err := h.store.GroupMemberIDs(ctx, id, false); err == nil {
+				h.GroupsChanged(members...)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 // ChatResponse delivers a member's (encrypted) response to a card, or that it
 // was taken back, to every member.
 func (h *Hub) ChatResponse(memberIDs []string, roomID string, response any) {
@@ -192,13 +244,11 @@ func (h *Hub) RunReminders(ctx context.Context) {
 			}
 			// Pushed even with the app open (it may be a background tab); the
 			// service worker shows nothing while Voxely has the focus.
-			if h.notifier != nil {
-				h.notifier.Notify(r.UserID, push.Message{
-					Type: "chat-reminder", Title: r.RoomName, Body: body,
-					Tag: "reminder-" + r.MessageID, URL: "/dashboard?chat=" + r.RoomID,
-					TTL: time.Hour, Urgency: "high",
-				})
-			}
+			h.notify(r.UserID, push.Message{
+				Type: "chat-reminder", Title: r.RoomName, Body: body,
+				Tag: "reminder-" + r.MessageID, URL: "/dashboard?chat=" + r.RoomID,
+				TTL: time.Hour, Urgency: "high",
+			})
 		}
 		if len(due) == 200 {
 			continue // more are due

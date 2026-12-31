@@ -16,7 +16,8 @@ function chromePath() {
     return found;
 }
 
-export async function launch({ shots }) {
+/** `net`: the pages' addresses start with it (test files run side by side). */
+export async function launch({ shots, net = '192.0.2' }) {
     const profile = mkdtempSync(path.join(tmpdir(), 'voxely-e2e-'));
     const proc = spawn(chromePath(), [
         '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--mute-audio',
@@ -68,7 +69,7 @@ export async function launch({ shots }) {
         await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
         // Everyone has an address of their own (the server limits requests per address).
         await cdp('Network.enable');
-        await cdp('Network.setExtraHTTPHeaders', { headers: { 'X-Forwarded-For': `192.0.2.${++people}` } });
+        await cdp('Network.setExtraHTTPHeaders', { headers: { 'X-Forwarded-For': `${net}.${++people}` } });
         // Lets the tests ask WebRTC what really arrived.
         await cdp('Page.addScriptToEvaluateOnNewDocument', {
             source: 'window.__pcs=[];window.RTCPeerConnection=class extends RTCPeerConnection{constructor(...a){super(...a);window.__pcs.push(this)}};',
@@ -152,6 +153,9 @@ export async function launch({ shots }) {
             const gone = new Promise(r => proc.once('exit', r));
             proc.kill();
             await gone;
+            // Chrome's crash handler and updater live on and hold this pipe: Node would wait for them.
+            proc.stderr.destroy();
+            ws.close();
             rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
         },
     };

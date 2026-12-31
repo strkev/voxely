@@ -262,7 +262,7 @@ export function CardComposer({ draft, memberNames, onSend, onClose }: Props) {
                     {(kind === 'event' || kind === 'when') && (
                         <label className="block">
                             <span className={label}>Where (optional)</span>
-                            <input value={place} onChange={e => setPlace(e.currentTarget.value.slice(0, CARD_TITLE_MAX))} placeholder="Group room, a game server, someone's place …" className={field} />
+                            <input value={place} onChange={e => setPlace(e.currentTarget.value.slice(0, CARD_TITLE_MAX))} placeholder="Group call, a game server, someone's place …" className={field} />
                         </label>
                     )}
 

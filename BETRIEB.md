@@ -18,7 +18,8 @@ Alle Befehle als root bzw. mit `sudo` auf dem Server.
 
 In der Datenbank liegen Konten, Freundschaften, Anfragen, Sitzungen, Gruppen und die Chats von
 Gruppen und Freunden, diese nur Ende-zu-Ende-verschlüsselt. In Chats mit Zero Knowledge liegen
-dort nur Nachrichten, die noch nicht alle empfangen haben. Medien, Dateien und der Chat anderer
+dort nur Nachrichten, die noch nicht alle empfangen haben, höchstens 30 Tage. Ein Chat belegt
+höchstens 100 MB; dann müssen seine Mitglieder Älteres löschen. Medien, Dateien und der Chat anderer
 Räume werden nie gespeichert.
 
 ---

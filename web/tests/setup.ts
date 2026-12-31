@@ -34,7 +34,7 @@ function request<T>(run: () => T) {
 }
 
 /** Makes writing fail, like a full disk or a private window. */
-export const disk = { full: false };
+export const disk = { full: false, silent: false };
 
 class KeyRange {
     constructor(readonly lower: string, readonly upper: string) {}
@@ -46,6 +46,7 @@ class KeyRange {
 (globalThis as Record<string, unknown>).indexedDB = {
     open(name: string) {
         const req: Record<string, unknown> & { onupgradeneeded?: () => void; onsuccess?: () => void } = {};
+        if (disk.silent) return req; // as Chrome does at times (open-db.ts)
         queueMicrotask(() => {
             const fresh = !databases.has(name);
             if (fresh) databases.set(name, new Map());
@@ -75,6 +76,21 @@ class KeyRange {
                             return {
                                 get: (k: IDBValidKey) => done(() => s.get(k)),
                                 getAll: (r: KeyRange) => done(() => [...s.entries()].filter(([k]) => r.has(k)).sort((x, y) => (String(x[0]) < String(y[0]) ? -1 : 1)).map(([, v]) => v)),
+                                openCursor: (r?: KeyRange) => {
+                                    const left = [...s.keys()].filter(k => !r || r.has(k)).sort((x, y) => (String(x) < String(y) ? -1 : 1));
+                                    let req: { result?: unknown; onsuccess?: () => void } = {};
+                                    const step = () => {
+                                        const key = left.shift();
+                                        return key === undefined ? null : { key, value: s.get(key), delete: () => write(() => s.delete(key)), continue: () => {
+                                            const next = done(step) as typeof req;
+                                            next.onsuccess = () => {
+                                                req.result = next.result;
+                                                req.onsuccess?.();
+                                            };
+                                        } };
+                                    };
+                                    return (req = done(step) as typeof req);
+                                },
                                 put: (v: unknown, k: IDBValidKey) => write(() => (s.set(k, structuredClone(v)), k)),
                                 delete: (k: IDBValidKey | KeyRange) => write(() => {
                                     for (const key of [...s.keys()]) if (k instanceof KeyRange ? k.has(key) : key === k) s.delete(key);

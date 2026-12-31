@@ -2,6 +2,7 @@ import { disk, onDisk, useDevice } from './setup';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AccountKeys } from '@/lib/e2ee/account';
+import type { ChatNotice } from '@/lib/chat-message';
 import { archiveText, isSealed, makeArchive, mergeArchives, openArchive, sealArchive, type Archive, type ArchiveChat } from '@/lib/e2ee/chat-archive';
 import { addImported, addLocal, fetchPage, loadWholeChat } from '@/lib/e2ee/chat-history';
 import { Timeline } from '@/lib/e2ee/chat-timeline';
@@ -36,7 +37,7 @@ async function open(device: string, chat = D) {
     await addImported(keys, t);
     return { t, keys, ...t.view() };
 }
-const texts = (v: { messages: { text: string | null; notice?: { on: boolean } }[] }) => v.messages.map(m => (m.notice ? `zk ${m.notice.on}` : m.text));
+const texts = (v: { messages: { text: string | null; notice?: ChatNotice }[] }) => v.messages.map(m => (m.notice?.type === 'mode' ? `zk ${m.notice.on}` : m.text));
 const onServer = () => server.groups.get(D)!.messages.length;
 
 test('a message waits for whoever is offline, then leaves the server', async () => {

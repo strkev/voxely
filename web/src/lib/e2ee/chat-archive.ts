@@ -3,7 +3,7 @@
  *
  * Export: a backup file (JSON, optionally encrypted with a password) or a
  * readable text file. The server has no part in it, so it works the same with
- * zero knowledge.
+ * zero knowledge. Disappearing messages are left out.
  *
  * Import: reads a backup back into the same chat, on this device only.
  * Nothing in the file proves who wrote a message (it was decrypted, anyone
@@ -11,7 +11,8 @@
  * never replace a real message and are never sent to anyone. Everything in
  * the file goes through the same checks as a received message.
  */
-import { CARD_LABEL, cleanCard, cleanMentions, cleanPoll, cleanReply, type CardResponses } from '@/lib/chat-message';
+import { CARD_LABEL, cleanCard, cleanMentions, cleanOp, cleanPoll, cleanReply, isNotice, noticeText, type CardResponses, type ChatNotice } from '@/lib/chat-message';
+import { cleanEmoji, groupReactions, type Reactions } from '@/lib/reactions';
 import { filePasswordKey, newKdf, type KdfParams } from './account';
 import type { TimelineMessage, TimelineView } from './chat-timeline';
 import type { DecryptedChatResponse } from './group-chat';
@@ -43,7 +44,7 @@ interface ArchiveMessage {
     card?: unknown;
     mentions?: unknown;
     deleted?: boolean;
-    notice?: { on: boolean };
+    notice?: ChatNotice;
 }
 
 export interface Archive {
@@ -53,6 +54,7 @@ export interface Archive {
     chat: ArchiveChat;
     messages: ArchiveMessage[];
     responses: Record<string, CardResponses>;
+    reactions?: Record<string, Reactions>;
 }
 
 interface SealedArchive {
@@ -73,12 +75,14 @@ export class ArchiveError extends Error {
 export function makeArchive(chat: ArchiveChat, view: TimelineView): Archive {
     const pinned = new Map(view.pins.map((m, i) => [m.id, i]));
     const now = Date.now();
+    const kept = view.messages.filter(m => !m.expiresAt && (m.deleted || m.notice || m.text !== null));
+    const ofKept = <T,>(all: Record<string, T>) => Object.fromEntries(kept.filter(m => all[m.id]).map(m => [m.id, all[m.id]]));
     return {
         format: 'voxely-chat',
         version: 1,
         exportedAt: new Date(now).toISOString(),
         chat,
-        messages: view.messages.filter(m => m.deleted || m.notice || m.text !== null).map(m => ({
+        messages: kept.map(m => ({
             id: m.id, seq: m.seq, senderId: m.senderId, senderName: m.senderName, createdAt: m.createdAt,
             ...(m.editedAt ? { editedAt: m.editedAt } : {}),
             // Only their order counts.
@@ -89,7 +93,8 @@ export function makeArchive(chat: ArchiveChat, view: TimelineView): Archive {
                 ...(m.card ? { card: m.card } : {}), ...(m.mentions ? { mentions: m.mentions } : {}),
             }),
         })),
-        responses: view.responses,
+        responses: ofKept(view.responses),
+        reactions: ofKept(view.reactions),
     };
 }
 
@@ -124,7 +129,7 @@ export function archiveText(archive: Archive): string {
     for (const m of archive.messages) {
         const head = `[${at(m.createdAt)}] `;
         if (m.notice) {
-            lines.push(`${head}* ${m.senderName} turned zero knowledge ${m.notice.on ? 'on' : 'off'}`);
+            lines.push(`${head}* ${m.senderName} ${noticeText(m.notice)}`);
             continue;
         }
         if (m.deleted) {
@@ -142,6 +147,8 @@ export function archiveText(archive: Archive): string {
                 .map(([id]) => names.get(id) ?? 'Former member');
             lines.push(`    - ${o.text}: ${voters.length}${voters.length ? ` (${voters.join(', ')})` : ''}`);
         }
+        const reacted = groupReactions(archive.reactions?.[m.id], '', id => names.get(id) ?? 'Former member');
+        if (reacted.length) lines.push(`    ${reacted.map(r => `${r.emoji} ${r.people.map(p => p.name).join(', ')}`).join('  ')}`);
     }
     return lines.join('\n') + '\n';
 }
@@ -207,7 +214,8 @@ export function mergeArchives(old: unknown, next: Archive): Archive {
     if (!isRecord(old) || !Array.isArray(old.messages)) return next;
     const messages = new Map([...(old.messages as ArchiveMessage[]), ...next.messages].map(m => [m.id, m]));
     if (messages.size > IMPORT_MAX_MESSAGES) throw new ArchiveError('Too many imported messages');
-    return { ...next, messages: [...messages.values()], responses: { ...(isRecord(old.responses) ? (old.responses as Archive['responses']) : {}), ...next.responses } };
+    const both = <T,>(a: unknown, b: Record<string, T> | undefined) => ({ ...(isRecord(a) ? (a as Record<string, T>) : {}), ...b });
+    return { ...next, messages: [...messages.values()], responses: both(old.responses, next.responses), reactions: both(old.reactions, next.reactions) };
 }
 
 /** The messages and responses of an opened backup, each checked like a received one. */
@@ -216,7 +224,8 @@ export function readArchive(data: unknown): { messages: TimelineMessage[]; respo
     if (!isRecord(data) || !Array.isArray(data.messages)) return out;
     for (const m of data.messages as unknown[]) {
         if (!isRecord(m) || !isId(m.id) || !isId(m.senderId) || !Number.isSafeInteger(m.seq) || (m.seq as number) < 1 || !isTime(m.createdAt)) continue;
-        const notice = isRecord(m.notice) && typeof m.notice.on === 'boolean' ? { on: m.notice.on } : undefined;
+        const op = m.notice === undefined ? undefined : cleanOp(m.notice);
+        const notice = op && isNotice(op) ? op : undefined;
         const deleted = !notice && m.deleted === true;
         if (!notice && !deleted && typeof m.text !== 'string') continue;
         out.messages.push({
@@ -232,7 +241,7 @@ export function readArchive(data: unknown): { messages: TimelineMessage[]; respo
             deleted,
             history: true,
             imported: true,
-            ...(notice ? { op: { type: 'mode' as const, on: notice.on } } : deleted ? {} : {
+            ...(notice ? { op: notice } : deleted ? {} : {
                 reply: cleanReply(m.reply), poll: cleanPoll(m.poll), card: cleanCard(m.card), mentions: cleanMentions(m.mentions),
             }),
         });
@@ -244,6 +253,15 @@ export function readArchive(data: unknown): { messages: TimelineMessage[]; respo
                 if (isId(userId) && isRecord(r) && isRecord(r.data) && typeof r.at === 'number') {
                     out.responses.push({ messageId, userId, response: { data: r.data, at: r.at } });
                 }
+            }
+        }
+    }
+    if (isRecord(data.reactions)) {
+        for (const [messageId, byUser] of Object.entries(data.reactions)) {
+            if (!isId(messageId) || !isRecord(byUser)) continue;
+            for (const [userId, r] of Object.entries(byUser)) {
+                const emoji = isRecord(r) && typeof r.at === 'number' ? cleanEmoji(r.emoji) : undefined;
+                if (isId(userId) && emoji) out.responses.push({ messageId, userId, response: null, reaction: { emoji, at: (r as { at: number }).at } });
             }
         }
     }

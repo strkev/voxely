@@ -1,7 +1,7 @@
 import { badgeCount } from '@/lib/badge';
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert, ShieldOff, Pin, Search, X } from '@/lib/icons';
+import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert, ShieldOff, Pin, Search, Timer, Trash2, X } from '@/lib/icons';
 import { ChatSearchBar, searchableText } from '@/components/chat/ChatSearch';
 import type { FileTransferInfo } from '@/lib/file-utils';
 import { ChatMessage, TypingUser } from '@/components/room/RoomTopbar';
@@ -14,7 +14,8 @@ import { FileBubble } from '@/components/chat/FileBubble';
 import { TypingIndicatorBubble } from '@/components/chat/TypingIndicator';
 import { ChatInput, type Compose } from '@/components/chat/ChatInput';
 import { MessageMenu } from '@/components/chat/MessageMenu';
-import { CHAT_EDIT_WINDOW_MS, REPLY_EXCERPT, findMentions, newPoll, type CardKind, type ChatCard, type ChatMention, type ChatReply } from '@/lib/chat-message';
+import { ReactionPicker } from '@/components/chat/Reactions';
+import { CHAT_EDIT_WINDOW_MS, REPLY_EXCERPT, findMentions, newPoll, noticeText, type CardKind, type ChatCard, type ChatMention, type ChatNotice, type ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 import { CardComposer, type CardDraft } from '@/components/chat/cards/CardComposer';
 import { usePathname } from '@/lib/router';
@@ -42,6 +43,8 @@ interface ChatSidebarProps {
     pinMessage?: (id: string, pinned: boolean) => void;
     /** Responds to a poll or card (null: takes the response back). */
     respond?: (messageId: string, data: Record<string, unknown> | null) => void;
+    /** Reacts to a message with an emoji (null: takes it back). */
+    react?: (messageId: string, emoji: string | null) => void;
     /** Who is who, for votes and cards. */
     nameOf?: (id: string) => string;
     /** Reminders for events and countdowns (group chat only). */
@@ -87,6 +90,8 @@ interface ChatSidebarProps {
     storageNote?: string;
     /** Covers the dashboard next to the friends list, instead of a panel at the right. */
     fill?: boolean;
+    /** A warning on top of the messages. */
+    banner?: React.ReactNode;
     /** Replaces icon and title at the left of the header. */
     heading?: React.ReactNode;
     /** More buttons in the header. */
@@ -108,6 +113,13 @@ interface ChatSidebarProps {
 
 /** Icon buttons in the chat's header. */
 export const headerButton = 'w-8 h-8 max-sm:w-9 max-sm:h-9 inline-flex items-center justify-center rounded-lg transition-colors hover:bg-tint disabled:opacity-35 disabled:cursor-not-allowed';
+
+function NoticeIcon({ notice }: { notice: ChatNotice }) {
+    const icon = 'w-3.5 h-3.5 shrink-0';
+    if (notice.type === 'expiry') return <Timer className={icon} />;
+    if (notice.type === 'purge') return <Trash2 className={icon} />;
+    return notice.on ? <ShieldCheck className={`${icon} text-success`} /> : <ShieldOff className={icon} />;
+}
 
 const noticeTime = (at: Date) => (at.toDateString() === new Date().toDateString()
     ? at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
@@ -134,6 +146,7 @@ export function ChatSidebar({
     pinned = [],
     pinMessage,
     respond,
+    react,
     nameOf,
     reminders,
     remind,
@@ -159,10 +172,11 @@ export function ChatSidebar({
     fileTransfers,
     onSendFile,
     maxFileSize = 50 * 1024 * 1024,
-    title = 'Room Chat',
+    title = 'Call Chat',
     persistent = false,
     storageNote = '',
     fill = false,
+    banner,
     heading,
     headerActions,
     sidePanel,
@@ -558,6 +572,8 @@ export function ChatSidebar({
 
     // The actions menu of one message (long press, right click).
     const panelRef = useRef<HTMLDivElement>(null);
+    /** Below the header: what menus over the messages are placed in. */
+    const bodyRef = useRef<HTMLDivElement>(null);
     const [menu, setMenu] = useState<{ msg: ChatMessage; rect: DOMRect; source: HTMLElement } | null>(null);
     const closeMenu = useCallback(() => setMenu(null), []);
     const openMenu = useCallback((msg: ChatMessage, bubble: HTMLElement) => {
@@ -565,10 +581,16 @@ export function ChatSidebar({
         if (msg.deleted || (msg.undecryptable && msg.userId !== currentUserId)) return;
         setMenu({ msg, rect: bubble.getBoundingClientRect(), source: bubble });
     }, [currentUserId]);
+    // The emoji picker of one message (the smile next to it).
+    const [picker, setPicker] = useState<{ id: string; bubble: HTMLElement } | null>(null);
+    const closePicker = useCallback(() => setPicker(null), []);
+    const openPicker = useCallback((msg: ChatMessage, bubble: HTMLElement) => setPicker({ id: msg.id, bubble }), []);
+    const canReact = (m: ChatMessage) => connected && !!react && !m.deleted && !m.undecryptable && !m.imported;
     // Gone meanwhile (e.g. the list changed): close.
     useEffect(() => {
         if (menu && !byId.has(menu.msg.id)) setMenu(null);
-    }, [menu, byId]);
+        if (picker && !byId.has(picker.id)) setPicker(null);
+    }, [menu, picker, byId]);
 
     const menuMsg = menu ? (byId.get(menu.msg.id) ?? menu.msg) : null;
     const menuOwn = !!menuMsg && menuMsg.userId === currentUserId;
@@ -626,8 +648,8 @@ export function ChatSidebar({
                                     <MessageSquare className="w-4 h-4 shrink-0 text-primary" />
                                     <span className="font-semibold text-sm text-text-main truncate">{title}</span>
                                 </>}
-                                {/* Connection indicator; in a room it opens the encryption details */}
-                                {onShowEncryption ? (
+                                {/* Connection indicator; in a call it opens the encryption details. A 1:1 chat only warns. */}
+                                {heading && !encryptionWarning ? null : onShowEncryption ? (
                                     <button
                                         onClick={onShowEncryption}
                                         title={encryptionWarning ? 'A safety number changed – check it' : connected ? 'End-to-end encrypted – show safety numbers' : 'Encryption starting – show details'}
@@ -672,7 +694,7 @@ export function ChatSidebar({
                         {narrow && headerActions && <div className="flex items-center justify-end gap-1 pt-1 -mb-1">{headerActions}</div>}
                         </div>
 
-                        <div className="relative flex-1 min-h-0 flex flex-col">
+                        <div ref={bodyRef} className="relative flex-1 min-h-0 flex flex-col">
                         {connected && searchOpen && (
                             <ChatSearchBar
                                 query={query}
@@ -686,6 +708,8 @@ export function ChatSidebar({
                                 onClose={closeSearch}
                             />
                         )}
+
+                        {banner}
 
                         {/* Pinned messages */}
                         {connected && shownPin && shownPinMsg && (
@@ -793,9 +817,9 @@ export function ChatSidebar({
                                     {msg.notice ? (
                                         <p id={`chat-msg-${msg.id}`} role="note" className="flex justify-center px-4 py-1">
                                             <span className="inline-flex items-center gap-2 rounded-2xl bg-tint px-3 py-1.5 text-xs text-text-muted text-center">
-                                                {msg.notice.on ? <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-success" /> : <ShieldOff className="w-3.5 h-3.5 shrink-0" />}
+                                                <NoticeIcon notice={msg.notice} />
                                                 <span>
-                                                    {msg.userId === currentUserId ? 'You' : msg.name} turned zero knowledge {msg.notice.on ? 'on' : 'off'} · {noticeTime(new Date(msg.timestamp))}
+                                                    {msg.userId === currentUserId ? 'You' : msg.name} {noticeText(msg.notice)} · {noticeTime(new Date(msg.timestamp))}
                                                 </span>
                                             </span>
                                         </p>
@@ -827,6 +851,8 @@ export function ChatSidebar({
                                             quoted={msg.reply ? byId.get(msg.reply.id) : undefined}
                                             pinned={pinnedIds.has(msg.id)}
                                             onOpenMenu={connected && !msg.deleted && !(msg.undecryptable && msg.userId !== currentUserId) ? openMenu : undefined}
+                                            onOpenReactions={canReact(msg) ? openPicker : undefined}
+                                            onReact={canReact(msg) ? react : undefined}
                                             menuOpen={menu?.msg.id === msg.id}
                                             onJumpTo={jumpTo}
                                             onVote={connected && respond && !msg.imported ? vote : undefined}
@@ -855,7 +881,16 @@ export function ChatSidebar({
                             )}
                         </div>
 
-                        {menu && menuMsg && panelRef.current && (
+                        {picker && react && bodyRef.current && (
+                            <ReactionPicker
+                                anchor={picker.bubble}
+                                container={bodyRef.current}
+                                mine={byId.get(picker.id)?.reactions?.find(r => r.mine)?.emoji}
+                                onPick={emoji => react(picker.id, emoji)}
+                                onClose={closePicker}
+                            />
+                        )}
+                        {menu && menuMsg && bodyRef.current && (
                             <MessageMenu
                                 msg={menuMsg}
                                 isOwn={menuOwn}
@@ -864,7 +899,7 @@ export function ChatSidebar({
                                 pinned={pinnedIds.has(menuMsg.id)}
                                 anchor={menu.rect}
                                 source={menu.source}
-                                container={panelRef.current}
+                                container={bodyRef.current}
                                 onClose={closeMenu}
                                 onReply={menuUsable ? () => setCompose({ mode: 'reply', msg: menuMsg }) : undefined}
                                 onCopy={menuUsable ? () => {
@@ -885,6 +920,7 @@ export function ChatSidebar({
                                     ? () => setCompose({ mode: 'edit', msg: menuMsg })
                                     : undefined}
                                 onPin={menuUsable && !menuMsg.imported && pinMessage ? () => pinMessage(menuMsg.id, !pinnedIds.has(menuMsg.id)) : undefined}
+                                onReact={canReact(menuMsg) && react ? emoji => react(menuMsg.id, emoji) : undefined}
                                 onDelete={menuOwn && !menuMsg.deleted && !menuMsg.imported && deleteMessage ? () => deleteMessage(menuMsg.id) : undefined}
                             />
                         )}

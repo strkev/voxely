@@ -82,7 +82,7 @@ func (s *Server) handleCreateGuestLink(w http.ResponseWriter, r *http.Request, u
 	token, err := s.hub.CreateGuestLink(u, r.PathValue("id"))
 	switch {
 	case errors.Is(err, realtime.ErrNotInRoom):
-		writeError(w, http.StatusForbidden, "Join the room first")
+		writeError(w, http.StatusForbidden, "Join the call first")
 		return
 	case errors.Is(err, realtime.ErrGuestLimit):
 		writeError(w, http.StatusConflict, "This call has the maximum number of guests and open links")
@@ -101,7 +101,7 @@ func (s *Server) handleRemoveGuest(w http.ResponseWriter, r *http.Request, u sto
 	err := s.hub.RemoveGuest(u.ID, r.PathValue("id"), r.PathValue("guestId"))
 	switch {
 	case errors.Is(err, realtime.ErrNotInRoom):
-		writeError(w, http.StatusForbidden, "Join the room first")
+		writeError(w, http.StatusForbidden, "Join the call first")
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "This guest is not in the call any more")
 	case err != nil:

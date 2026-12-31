@@ -1,6 +1,7 @@
 import { create } from '@/lib/store';
 import { persist } from '@/lib/store';
 import { IS_WEBKIT } from '@/lib/browser';
+import { DEFAULT_TALK_KEY, type TalkKey } from '@/lib/push-to-talk';
 
 export type VideoQuality = '360p' | '720p' | '1080p' | '1440p' | '4K';
 export type ScreenShareResolution = '720p' | '1080p' | '1440p' | '4K' | 'Source';
@@ -59,6 +60,11 @@ interface SettingsState {
     audioDeviceId: string | null;
     videoDeviceId: string | null;
     audioOutputDeviceId: string | null;
+    /** Muted, except while the key is held (hooks/usePushToTalk). */
+    pushToTalk: boolean;
+    pushToTalkKey: TalkKey;
+    setPushToTalk: (v: boolean) => void;
+    setPushToTalkKey: (v: TalkKey) => void;
     /** Labels of the chosen devices – used when the browser rotates device ids. */
     audioDeviceLabel: string | null;
     videoDeviceLabel: string | null;
@@ -120,6 +126,10 @@ export const useSettingsStore = create<SettingsState>()(
             audioDeviceLabel: null,
             videoDeviceLabel: null,
             audioOutputDeviceLabel: null,
+            pushToTalk: false,
+            pushToTalkKey: DEFAULT_TALK_KEY,
+            setPushToTalk: (v) => set({ pushToTalk: v }),
+            setPushToTalkKey: (v) => set({ pushToTalkKey: v }),
             spatialAudio: false,
             voiceLevelling: false,
             levelledVolume: 100,

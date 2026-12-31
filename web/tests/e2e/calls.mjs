@@ -56,7 +56,7 @@ const friend = name => `[aria-label^="Open chat with ${name}${run}"]`;
 /** Opens the 1:1 chat (`button`: which one to click) and waits for it. */
 const openDirect = async (page, name, button = friend(name)) => {
     await page.click(button);
-    await page.until(`!!document.querySelector('[aria-label="Remove ${name}${run}"]') && ${BOX}?.disabled === false`, `the chat with ${name}`);
+    await page.until(`!!document.querySelector('[aria-label="Call ${name}${run}"]') && ${BOX}?.disabled === false`, `the chat with ${name}`);
 };
 const zeroKnowledge = async (page, button) => {
     await page.click('[role=switch][aria-label="Zero knowledge"]');
@@ -120,7 +120,7 @@ test('a chat with a friend: from the friends list, with an unread badge', async 
     await openDirect(ann, 'ben');
     await say(ann, 'hi ben');
     await ann.text('hi ben');
-    for (const label of ['Chat settings', `Call ben${run}`, `Invite ben${run}`, `Remove ben${run}`]) {
+    for (const label of ['Chat settings', `Call ben${run}`, `Invite ben${run}`]) {
         assert.ok(await ann.eval(`!!document.querySelector('[aria-label="${label}"]')`), label);
     }
     await ben.until(`document.querySelector('.friends-sidebar__unread')?.innerText === '1'`, 'the unread badge');
@@ -137,6 +137,7 @@ test('a chat with a friend: from the friends list, with an unread badge', async 
 
 test('zero knowledge: a message waits for someone offline, then leaves the server', async () => {
     await ann.click('[aria-label="Chat settings"]');
+    assert.ok(await ann.eval(`!!document.querySelector('aside[aria-label="Chat settings"] [aria-label="Remove ben${run}"]')`), 'removing the friend');
     await ann.shot('direct-settings');
     await zeroKnowledge(ann, /^Turn on$/);
     await Promise.all([ann.text('You turned zero knowledge on'), ben.text(`ann${run} turned zero knowledge on`)]);
@@ -227,6 +228,32 @@ test('someone can be turned up above 100 %, also in Firefox', async () => {
     await ben.press('Escape', 27);
     const speaker = `window.__audios.find(a => a.srcObject === window.__mix.stream)`;
     assert.deepEqual(await ben.eval(`[${speaker}.paused, ${speaker}.muted, ${speaker}.volume]`), [false, false, 1]);
+});
+
+test('push-to-talk: muted, heard only while the key is held', async () => {
+    const space = (page, type) => page.cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    // A muted microphone still sends packets, with silence in them: listen.
+    const quiet = async page => {
+        await sleep(300);
+        return await loudness(page) < 0.001;
+    };
+    await ann.click('[aria-label="Microphone options"]');
+    await ann.click('[role=switch][aria-label="Push-to-talk"]');
+    await ann.shot('push-to-talk');
+    await ann.click('[aria-label="Microphone options"]');
+    assert.ok(await quiet(ben), 'heard without the key');
+    assert.equal(await ann.eval(`document.activeElement?.tagName`), 'BODY');
+    await space(ann, 'rawKeyDown');
+    await ann.until(`!!document.querySelector('[data-talking]')`, 'the microphone to show it');
+    assert.equal(await quiet(ben), false, 'not heard with the key held');
+    await space(ann, 'keyUp');
+    await ann.until(`!document.querySelector('[data-talking]')`, 'muted again');
+    assert.ok(await quiet(ben), 'still heard after letting go');
+    await ann.click('[aria-label="Microphone options"]');
+    await ann.click('[role=switch][aria-label="Push-to-talk"]');
+    await ann.click('[aria-label="Microphone options"]');
+    await ann.click(/^Microphone$/);
+    assert.equal(await quiet(ben), false, 'not heard after switching it off');
 });
 
 test('group chat reaches the other side, both ways', async () => {

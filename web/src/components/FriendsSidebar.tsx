@@ -56,7 +56,7 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
         const statusOrder = (id: string): number => {
             const s = userStatuses.get(id);
             if (s === 'online') return 0;
-            if (s === 'away') return 1;
+            if (s === 'away' || s === 'dnd') return 1;
             return 2; // offline / invisible / not in map
         };
         return [...filteredFriends].sort((a, b) => {
@@ -166,7 +166,7 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                     <div className="flex items-center gap-2">
                         {isRoomOpen ? <Unlock className="w-4 h-4 text-primary" /> : <Lock className="w-4 h-4 text-text-muted" />}
                         <div className="flex flex-col">
-                            <span className="text-sm font-medium text-text-main">Open Room</span>
+                            <span className="text-sm font-medium text-text-main">Open Call</span>
                             <span className="text-xs text-text-muted">Allow friends to join</span>
                         </div>
                     </div>
@@ -229,7 +229,7 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                             ? 'friends-sidebar__status-dot--online'
                             : friendStatus === 'away'
                                 ? 'friends-sidebar__status-dot--away'
-                                : '';
+                                : friendStatus === 'dnd' ? 'friends-sidebar__status-dot--dnd' : '';
                         const chat = directWith(directs, friend.id);
                         const unread = chat?.unread ?? 0;
                         const blocked = callDisabledReason?.(friend.id);
@@ -285,8 +285,8 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                                                     type="button"
                                                     onClick={() => handleInvite(friend.id)}
                                                     className="friends-sidebar__invite-btn"
-                                                    title="Invite to room"
-                                                    aria-label={`Invite ${friend.name} to room`}
+                                                    title="Invite to call"
+                                                    aria-label={`Invite ${friend.name} to call`}
                                                 >
                                                     <Mail className="w-3.5 h-3.5" />
                                                 </button>
@@ -316,7 +316,7 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                 <CallListModal
                     onClose={() => setCallsOpen(false)}
                     onCall={onCall}
-                    callDisabledReason={id => (inRoomUserIds?.has(id) ? 'Already in this room' : callDisabledReason?.(id))}
+                    callDisabledReason={id => (inRoomUserIds?.has(id) ? 'Already in this call' : callDisabledReason?.(id))}
                 />
             )}
         </aside>

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Modal, ModalBody } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { SettingsToggle } from '@/components/ui/SettingsToggle';
-import { Download, ShieldCheck, Trash2, Upload } from '@/lib/icons';
+import { Download, ShieldCheck, Timer, Trash2, Upload } from '@/lib/icons';
 import { openGroupChat } from '@/lib/e2ee/group-chat';
 import { loadWholeChat } from '@/lib/e2ee/chat-history';
 import {
@@ -13,14 +13,18 @@ import { getAccountKeys } from '@/lib/e2ee/account';
 import { logger } from '@/lib/log';
 import { toast } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
-import { useGroupsStore, type Group } from '@/store/useGroupsStore';
+import { friendIn, useGroupsStore, type Group } from '@/store/useGroupsStore';
+import { expiryLabel } from '@/lib/chat-message';
+import { ChatStorageSection } from './ChatStorage';
 
 const log = logger('chat-privacy');
 
 /** Where a chat's messages are kept, in a sentence (chat header and history start). */
 export function storageNote(chat: Group): string {
-    if (chat.zeroKnowledge) return 'Zero knowledge: messages are only kept on your devices.';
-    if (chat.kind === 'direct') return 'Messages are stored end-to-end encrypted: only the two of you can read them.';
+    const goes = chat.expireAfter ? ` New messages disappear after ${expiryLabel(chat.expireAfter)}.` : '';
+    if (chat.zeroKnowledge) return `Zero knowledge: messages are only kept on your devices.${goes}`;
+    if (chat.kind === 'direct') return `Messages are stored end-to-end encrypted: only the two of you can read them.${goes}`;
+    if (goes) return `Messages are stored end-to-end encrypted. New members can't read earlier messages.${goes}`;
     return "Messages stay end-to-end encrypted until the group is deleted. New members can't read earlier messages.";
 }
 
@@ -111,11 +115,15 @@ export function ChatPrivacySection({ chat }: { chat: Group }) {
                 stacked
                 icon={ShieldCheck}
                 label="Zero knowledge"
-                description={`Messages are only kept on your devices, not on the server. If someone is offline, a message waits on the server, end-to-end encrypted, until everyone in the chat has received it. Then it is deleted there. Applies to ${direct ? 'both of you' : 'everyone in the group'}.${canSwitch ? '' : " Only the group's admins can switch it."}`}
+                description={`Messages are only kept on your devices, not on the server. If someone is offline, a message waits on the server, end-to-end encrypted, until everyone in the chat has received it, for 30 days at most. Then it is deleted there. Applies to ${direct ? 'both of you' : 'everyone in the group'}.${canSwitch ? '' : " Only the group's admins can switch it."}`}
                 value={chat.zeroKnowledge}
                 disabled={!canSwitch || busy}
                 onChange={() => setDialog('switch')}
             />
+
+            <ExpirySetting chat={chat} userId={me.id} disabled={!canSwitch} />
+
+            {!chat.zeroKnowledge && <ChatStorageSection chat={chat} userId={me.id} onExport={() => setDialog('export')} />}
 
             <div className="rounded-2xl border border-line-subtle bg-surface-2 overflow-hidden divide-y divide-line-subtle">
                 <button type="button" className={rowClass} disabled={busy} onClick={() => setDialog('export')}>
@@ -161,13 +169,60 @@ export function ChatPrivacySection({ chat }: { chat: Group }) {
     );
 }
 
+/** After how many seconds new messages disappear, as on the server (store.ExpiryChoices). */
+const EXPIRY_CHOICES = [0, 86_400, 7 * 86_400, 30 * 86_400, 90 * 86_400];
+
+function ExpirySetting({ chat, userId, disabled }: { chat: Group; userId: string; disabled: boolean }) {
+    const [saving, setSaving] = useState<number | null>(null);
+    const current = saving ?? chat.expireAfter ?? 0;
+    const choose = async (seconds: number) => {
+        if (seconds === current) return;
+        setSaving(seconds);
+        try {
+            const keys = await openGroupChat(chat.id, userId, friendIn(chat, userId));
+            if (!keys) throw new Error('Sign in again to unlock your chats on this device');
+            await keys.setExpiry(seconds);
+        } catch (err) {
+            toast.error((err as Error).message);
+        }
+        await useGroupsStore.getState().fetchGroups();
+        setSaving(null);
+    };
+    return (
+        <div className="p-4 rounded-2xl border border-line-subtle bg-surface-2 flex flex-col gap-3">
+            <h4 id="expiry-label" className="text-sm font-bold text-text-main flex items-center gap-2">
+                <Timer className="w-4 h-4 text-primary" /> Disappearing messages
+            </h4>
+            <div role="radiogroup" aria-labelledby="expiry-label" className="flex flex-wrap gap-1.5">
+                {EXPIRY_CHOICES.map(s => (
+                    <button
+                        key={s}
+                        type="button"
+                        role="radio"
+                        aria-checked={s === current}
+                        disabled={disabled || saving !== null}
+                        onClick={() => void choose(s)}
+                        className={`h-8 px-3 rounded-full border text-xs font-semibold transition-colors disabled:cursor-not-allowed ${s === current ? 'bg-primary border-primary text-white' : 'border-line bg-surface text-text-main hover:border-primary/40 disabled:opacity-50'}`}
+                    >
+                        {s ? expiryLabel(s) : 'Off'}
+                    </button>
+                ))}
+            </div>
+            <p className="text-xs leading-relaxed text-text-muted">
+                New messages are deleted for everyone after this time, on the server and on your devices. Earlier messages stay, and exports leave disappearing messages out.
+                {disabled ? " Only the group's admins can change it." : ''}
+            </p>
+        </div>
+    );
+}
+
 function SwitchDialog({ chat, userId, onClose }: { chat: Group; userId: string; onClose: () => void }) {
     const [busy, setBusy] = useState(false);
     const on = !chat.zeroKnowledge;
     const confirm = async () => {
         setBusy(true);
         try {
-            const keys = await openGroupChat(chat.id, userId);
+            const keys = await openGroupChat(chat.id, userId, friendIn(chat, userId));
             if (!keys) throw new Error('Sign in again to unlock your chats on this device');
             await keys.setZeroKnowledge(on);
             onClose();
@@ -258,6 +313,7 @@ function ExportDialog({ info, userId, onClose }: { info: ArchiveChat; userId: st
                         </label>
                     )}
                     <p className="text-xs text-text-muted">
+                        Disappearing messages are not exported.{' '}
                         {format === 'backup' && password
                             ? 'Without this password nobody can open the file, not even you. Voxely does not know it.'
                             : 'The file is not encrypted: anyone who has it can read the chat.'}

@@ -43,7 +43,7 @@ type HeldChat struct {
 // everything stored so far as held, so it leaves the server too.
 func (s *Store) SetZeroKnowledge(ctx context.Context, roomID, userID string, on bool, n NewChatMessage) (ChatMessage, error) {
 	var m ChatMessage
-	n.Silent = true
+	n.Silent, n.notice = true, true
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var was bool
 		if err := tx.QueryRow(ctx, `SELECT zero_knowledge FROM rooms WHERE id = $1 FOR UPDATE`, roomID).Scan(&was); err != nil {
@@ -56,7 +56,7 @@ func (s *Store) SetZeroKnowledge(ctx context.Context, roomID, userID string, on 
 			return err
 		}
 		if on {
-			if _, err := tx.Exec(ctx, `UPDATE chat_messages SET held = true WHERE room_id = $1 AND NOT held`, roomID); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE chat_messages SET held = true, held_at = now() WHERE room_id = $1 AND NOT held`, roomID); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE room_members SET stored_seq = 0 WHERE room_id = $1`, roomID); err != nil {
@@ -145,6 +145,11 @@ const deliveredSQL = `DELETE FROM chat_messages c WHERE c.held AND NOT EXISTS (
 // PurgeDelivered deletes held messages everyone has whose last reader left
 // instead of storing them (MarkStored does the rest right away).
 func (s *Store) PurgeDelivered(ctx context.Context) (int64, error) {
-	tag, err := s.db.Exec(ctx, deliveredSQL)
-	return tag.RowsAffected(), err
+	var total int64
+	err := s.eachRoom(ctx, `SELECT DISTINCT room_id FROM chat_messages WHERE held`, func(tx pgx.Tx, roomID string) error {
+		tag, err := tx.Exec(ctx, deliveredSQL+` AND c.room_id = $1`, roomID)
+		total += tag.RowsAffected()
+		return err
+	})
+	return total, err
 }

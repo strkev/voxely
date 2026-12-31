@@ -85,7 +85,7 @@ export default function DashboardPage() {
         const res = await api<{ room: { id: string } }>('/api/rooms', { body: {} });
         setCreating(false);
         if (!res.ok) {
-            toast.error(res.data.error || 'Could not create room');
+            toast.error(res.data.error || 'Could not start the call');
             return;
         }
         router.push(`/room/${res.data.room.id}`);
@@ -122,7 +122,7 @@ export default function DashboardPage() {
                 <div className="flex items-center justify-between mb-8 sm:mb-12 animate-slide-up overflow-visible">
                     <div className="min-w-0">
                         <h1 className="text-2xl sm:text-3xl font-semibold text-text-main mb-2 truncate">Welcome, {user.name}</h1>
-                        <p className="text-text-muted">Call a friend, open a room or meet up with your group.</p>
+                        <p className="text-text-muted">Call a friend, start an open call or meet up with your group.</p>
 
                         {/* Tutorial Button - hidden on mobile */}
                         <div className="mt-4 hidden md:block">
@@ -155,17 +155,17 @@ export default function DashboardPage() {
 
                 <GroupsSection />
 
-                {/* Active Friends' Rooms Widget */}
+                {/* Friends' active calls */}
                 <div className="mb-8 sm:mb-12 animate-slide-up animation-delay-100" data-tutorial="open-rooms-section">
                     <h2 className="text-xl font-medium text-text-main mb-4 flex items-center gap-2">
                         <DoorOpen className="w-5 h-5 text-primary" />
-                        Active Friends&apos; Rooms
+                        Friends&apos; Active Calls
                     </h2>
 
                     {openRooms.length === 0 ? (
                         <div className="bg-surface border border-line-subtle rounded-2xl px-5 py-4 flex items-center gap-3 text-sm text-text-muted">
                             <DoorOpen className="w-5 h-5 shrink-0 text-text-faint" />
-                            <p>None of your friends has a room open right now. Create one below and invite them.</p>
+                            <p>None of your friends has a call open right now. Start one below and invite them.</p>
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -180,7 +180,7 @@ export default function DashboardPage() {
                                             <div className="min-w-0">
                                                 <h3 className="font-semibold text-text-main truncate text-lg flex items-center gap-2">
                                                     <Users className="w-5 h-5 text-primary opacity-80" />
-                                                    {room.totalParticipantCount} in room
+                                                    {room.totalParticipantCount} in the call
                                                 </h3>
                                             </div>
                                             <Button
@@ -218,11 +218,11 @@ export default function DashboardPage() {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
 
-                    {/* Create Room Card */}
+                    {/* Start a call */}
                     <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-line-subtle flex flex-col h-full animate-slide-up animation-delay-200" data-tutorial="create-room">
                         <div className="mb-6">
-                            <h2 className="text-xl font-medium text-text-main mb-2">Create a Room</h2>
-                            <p className="text-sm text-text-muted">Open a secure room and invite your friends into it.</p>
+                            <h2 className="text-xl font-medium text-text-main mb-2">Start a Call</h2>
+                            <p className="text-sm text-text-muted">Start a secure call and invite your friends into it.</p>
                         </div>
 
                         <form onSubmit={handleCreateRoom} className="mt-auto flex flex-col justify-end">
@@ -242,16 +242,16 @@ export default function DashboardPage() {
                                 </div>
                             </div>
                             <Button type="submit" variant="primary" disabled={creating} className="w-full h-14 sm:h-12 mt-auto transition-transform hover:scale-[1.02] active:scale-[0.98]">
-                                Create and Join
+                                Start and Join
                             </Button>
                         </form>
                     </div>
 
-                    {/* Add Friends Card: friends are how people find each other (calls, rooms, groups) */}
+                    {/* Add Friends Card: friends are how people find each other (calls, groups) */}
                     <div className="bg-surface p-5 sm:p-8 rounded-video shadow-flat border border-line-subtle flex flex-col h-full animate-slide-up animation-delay-300" data-tutorial="add-friends">
                         <div className="mb-6">
                             <h2 className="text-xl font-medium text-text-main mb-2">Add Friends</h2>
-                            <p className="text-sm text-text-muted">Calls, rooms and groups are for friends. Add someone by their username.</p>
+                            <p className="text-sm text-text-muted">Calls and groups are for friends. Add someone by their username.</p>
                         </div>
 
                         <div className="mt-auto flex flex-col justify-end">
@@ -262,7 +262,7 @@ export default function DashboardPage() {
                                 </div>
                                 <div className="flex items-center gap-2 text-sm text-text-muted">
                                     <DoorOpen className="w-4 h-4 text-primary opacity-80" />
-                                    <span>See and join their open rooms</span>
+                                    <span>See and join their open calls</span>
                                 </div>
                                 <div className="flex items-center gap-2 text-sm text-text-muted">
                                     <Users className="w-4 h-4 text-primary opacity-80" />

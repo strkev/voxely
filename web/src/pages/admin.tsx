@@ -131,8 +131,8 @@ export default function AdminPage() {
                     <Card title="Right now" right={<span className="text-xs text-text-muted">updates every 10 s</span>}>
                         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-5">
                             <Stat label="Online" value={data.realtime.onlineUsers} hint={`${data.realtime.connections} connections`} />
-                            <Stat label="In rooms" value={data.realtime.inRooms} hint={data.realtime.guests ? `${data.realtime.guests} without an account` : undefined} />
-                            <Stat label="Rooms in use" value={data.realtime.rooms} />
+                            <Stat label="In calls" value={data.realtime.inRooms} hint={data.realtime.guests ? `${data.realtime.guests} without an account` : undefined} />
+                            <Stat label="Active calls" value={data.realtime.rooms} />
                             <Stat label="Ringing calls" value={data.realtime.ringingCalls} />
                             <Stat label="Active today" value={data.realtime.activeToday} hint="had the app open" />
                             <Stat label="Accounts" value={data.users.total} hint={`+${data.users.new7d} in 7 days`} />
@@ -200,8 +200,8 @@ export default function AdminPage() {
                             <Card title="Last hour – usage" className="lg:col-span-2">
                                 <LineChart labels={histLabels} format={n => n.toFixed(0)} height={110} series={[
                                     { label: 'Online', color: CHART.primary, values: hist.map(s => s.online) },
-                                    { label: 'In rooms', color: CHART.blue, values: hist.map(s => s.inRooms) },
-                                    { label: 'Rooms', color: CHART.amber, values: hist.map(s => s.rooms) },
+                                    { label: 'In calls', color: CHART.blue, values: hist.map(s => s.inRooms) },
+                                    { label: 'Calls', color: CHART.amber, values: hist.map(s => s.rooms) },
                                 ]} />
                             </Card>
                         </div>
@@ -212,7 +212,7 @@ export default function AdminPage() {
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-5">
                             <Stat label="Total" value={data.users.total} hint={`+${data.users.new30d} in 30 days`} />
                             <Stat label="Active 24 h" value={data.users.active24h} hint={`${data.users.active7d} in 7 days`} />
-                            <Stat label="Saved rooms" value={data.users.rooms} />
+                            <Stat label="Saved calls" value={data.users.rooms} />
                             <Stat label="Open invite codes" value={data.users.openInvites} />
                         </div>
                     </Card>

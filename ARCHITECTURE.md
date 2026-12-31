@@ -70,7 +70,7 @@ scripts/               dev.sh, install-tools.sh
 
 | Tabelle | Inhalt |
 |---|---|
-| `users` | Name (eindeutig, ohne Groß-/Kleinschreibung), Argon2id-Hash des Login-Schlüssels, KDF-Parameter für den Browser, öffentliche Kontoschlüssel, verschlüsseltes `key_backup`, Avatarfarbe, Einladungsrecht (`can_invite`), eingeladen von (`invited_by`) |
+| `users` | Name (eindeutig, ohne Groß-/Kleinschreibung), Argon2id-Hash des Login-Schlüssels, KDF-Parameter für den Browser, öffentliche Kontoschlüssel, verschlüsseltes `key_backup`, Avatarfarbe, Einladungsrecht (`can_invite`), eingeladen von (`invited_by`), Lesebestätigungen (`read_receipts`), „Do not disturb“ (`dnd`) |
 | `sessions` | SHA-256 des Sitzungstokens, öffentliche ID, grobe Gerätebezeichnung („Safari on iPhone“, keine IP), Benutzer, Ablaufzeit |
 | `invites` | Nutzer-Einladungscodes: Ersteller, Ablauf, eingelöst von/am, widerrufen am |
 | `push_subscriptions` | Web-Push-Abos, an eine Sitzung gebunden (Abmelden löscht das Abo mit) |
@@ -78,12 +78,13 @@ scripts/               dev.sh, install-tools.sh
 | `friendships` | symmetrische Freundschaften (zwei Zeilen) |
 | `friend_requests` | offene Anfragen |
 | `calls` | Anrufliste: Anrufer, Angerufener, Zeit, Ausgang (`missed` / `declined` / `answered`), gesehen ja/nein, je Seite ausgeblendet ja/nein |
-| `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call` / `group`), letzte Aktivität |
+| `rooms` | 22-Zeichen-ID (128 Bit Zufall), Name, Art (`room` / `call` / `group` / `direct`), letzte Aktivität, belegter Chat-Speicher (`chat_bytes`), Löschfrist neuer Nachrichten (`expire_after`) |
 | `room_access` | wer einen Raum (`room` / `call`) betreten darf: Eingeladene und Angerufene (der Ersteller über `rooms.created_by`) |
 | `room_members` | Mitglieder einer Gruppe: Rolle (`owner` / `admin` / `member`, genau ein Owner), Push bei Aktivität ja/nein, hinzugefügt am |
 | `chat_epochs` | Gruppenchat: Epochen-Nummer pro Gruppe, Erzeuger (ohne Fremdschlüssel) und dessen öffentliche Kontoschlüssel zum Zeitpunkt der Erzeugung |
 | `chat_epoch_keys` | Epochen-Schlüssel, im Browser für das Konto eines Mitglieds verpackt und vom Erzeuger signiert |
-| `chat_messages` | Gruppenchat-Nachrichten als Chiffretext (max. 16 KiB): ID (vom Absender), laufende Nummer, Epoche, Absender, Zeit; `held`: wartet nur auf Zustellung (Zero Knowledge), `silent`: kein Chattext (Änderung, Hinweis) |
+| `chat_messages` | Gruppenchat-Nachrichten als Chiffretext (max. 16 KiB): ID (vom Absender), laufende Nummer, Epoche, Absender, Zeit; `held`: wartet nur auf Zustellung (Zero Knowledge), `silent`: kein Chattext (Änderung, Hinweis); `expires_at`: wird dann gelöscht; `held_at`: wartet seit |
+| `chat_card_responses` | Antworten auf Karten und Emoji-Reaktionen (`reaction`), je Mitglied und Nachricht, als Chiffretext |
 | `direct_chats` | 1:1-Chat zweier Freunde: Raum (`rooms.kind = 'direct'`), beide Konten, geschlossen am (Freundschaft beendet) |
 
 Gespeichert wird nur der Chat von **Gruppen** und **Freunden (1:1)**, Ende-zu-Ende-verschlüsselt
@@ -192,9 +193,10 @@ Eine WebSocket-Verbindung pro Tab; Nachrichten sind JSON `{"t": "...", "d": {...
 |---|---|
 | `presence:request-sync`, `presence:set-status` | `friend:online-list`, `friend:online`, `friend:offline`, `friend:status-changed`, `friend:open-rooms-list` |
 | `friend:invite` | `friend:invite-received` |
-| `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered`, `call:handled` (an anderem Gerät angenommen/abgelehnt), `call:not-member` (aus einem Gruppenraum angerufen, aber kein Mitglied: es klingelt nicht), `calls:changed` (Anrufliste neu laden) |
+| `call:initiate`, `call:response`, `call:terminate` | `call:ringing` (`via`: `app`/`push`/`none`/`dnd`), `call:incoming`, `call:accepted`, `call:rejected`, `call:terminated`, `call:unanswered`, `call:handled` (an anderem Gerät angenommen/abgelehnt), `call:not-member` (aus einem Gruppenraum angerufen, aber kein Mitglied: es klingelt nicht), `calls:changed` (Anrufliste neu laden) |
 | `room:join`, `room:leave`, `room:set-open` | `room:joined`, `room:member-joined`, `room:member-left`, `room:open-status`, `room:error`, `room:removed` |
-| – | `groups:changed`, `group:presence`, `chat:message` (gespeicherte Gruppenchat-Nachricht, Chiffretext), `chat:epoch` (neue Epoche) |
+| `chat:typing` | `chat:typing` (tippt gerade; wird nicht gespeichert) |
+| – | `chat:receipt` (Lesestand eines Mitglieds), `chat:purged` (Älteres gelöscht), `groups:changed`, `group:presence`, `chat:message` (gespeicherte Gruppenchat-Nachricht, Chiffretext), `chat:epoch` (neue Epoche) |
 | `e2ee:key`, `e2ee:request-key` | `e2ee:key`, `e2ee:key-requested` |
 
 Der Hub prüft jede Nachricht (Freundschaft, Raummitgliedschaft, Größen) und leitet
@@ -342,7 +344,7 @@ und 60 neue Epochen/h pro Nutzer.
 
 **Grenzen.** Die öffentlichen Kontoschlüssel kommen vom Server; ein kompromittierter Server
 könnte für ein Mitglied einen eigenen unterschieben und bekäme ab der nächsten Epoche mit
-(Abhilfe: Sicherheitsnummern pro Konto, Schritt 3 im Konzept). Innerhalb einer Epoche gibt es
+(Abhilfe: „Sicherheitsnummern pro Freund“). Innerhalb einer Epoche gibt es
 keine Vorwärtssicherheit. Metadaten (wer wann wie viel schreibt) sieht der Server.
 
 ### 1:1-Chats und Zero Knowledge
@@ -360,8 +362,8 @@ Freunde, in Gruppen Owner und Admins; ein Hinweis im Chat zeigt es an.
 * Nachrichten werden als `held` gespeichert, weiter nur als Chiffretext. Jedes Mitglied holt sie ab
   (`GET …/chat/held`), legt sie in IndexedDB ab und meldet das erst danach (`PUT …/chat/stored`).
   Haben alle sie, die den Epochen-Schlüssel besitzen, löscht der Server sie. Ganz ohne Zwischenlager
-  ginge es nur, wenn alle gleichzeitig online sind. Eine Frist gibt es nicht: Wer nie wiederkommt,
-  hält seine Nachrichten auf dem Server.
+  ginge es nur, wenn alle gleichzeitig online sind. Nach 30 Tagen (`HeldAge`) löscht der Server sie
+  auch dann, wenn jemand sie nie abgeholt hat; bei dieser Person fehlen sie.
 * Beim Einschalten wird auch der bisherige Verlauf `held` und wandert so auf die Geräte. Jedes
   Einschalten beginnt eine neue Runde (`rooms.held_round`); Meldungen aus einer älteren zählen nicht,
   sonst ginge verloren, was dazwischen gespeichert wurde. Ausschalten lädt nichts wieder hoch.
@@ -372,10 +374,53 @@ Freunde, in Gruppen Owner und Admins; ein Hinweis im Chat zeigt es an.
   Nach einem Passwort-Reset durch den Admin ist der alte Verlauf nicht mehr lesbar.
 * Der Server sieht weiterhin, wer wann mit wem schreibt und wie viel.
 
+* Antwortet der Gerätespeicher nicht (`lib/open-db.ts`; Chrome kann sich daran verhaken, wenn die
+  Seite beim ersten Anlegen verlassen wird), öffnet der Chat nach 5 s ohne ihn. Wartende Nachrichten
+  bleiben dann auf dem Server. Abhilfe ist ein Neustart des Browsers.
+
 **Export und Import** passieren nur im Browser. Das Backup (JSON) lässt sich mit einem Passwort
 verschlüsseln; der Text-Export ist nur zum Lesen. Ein Import geht nur in denselben Chat, bleibt
 verschlüsselt auf dem Gerät und wird nicht verteilt. Weil eine Datei veränderbar ist, sind importierte
 Nachrichten als „imported“ markiert und nie Grundlage für Änderungen am Chat.
+
+### Reaktionen, Lesestand, Fristen und Speicher
+
+Gilt für alle gespeicherten Chats (Gruppen und 1:1). Code: `internal/store/chatstorage.go`.
+
+* **Reaktionen** sind wie Nachrichten verschlüsselt (eigene AAD `voxely/v1/chat-reaction|…`), höchstens
+  eine pro Person und Nachricht. Der Server sieht, wer reagiert, nicht womit. Bei Zero Knowledge gehen
+  sie als stille Nachricht.
+* **Lesebestätigungen** gelten gegenseitig: Wer sie abschaltet, sieht auch die der anderen nicht. Den
+  Lesestand kennt der Server in jedem Fall, er braucht ihn für die Zähler.
+* **Selbstlöschende Nachrichten:** Jede neue Nachricht trägt ihre Frist (`expires_at`). Der Server löscht
+  sie jede Minute, die Geräte löschen ihre Kopie selbst. Ältere Nachrichten bleiben, Exporte lassen
+  Nachrichten mit Frist aus. Wer sie vorher kopiert oder abfotografiert, behält sie.
+* **Speicher:** Pro Chat 100 MB (`MaxChatBytes`), gezählt als Chiffretext plus pauschal 200 Byte je
+  Zeile, per Trigger in `rooms.chat_bytes`. Ist er voll, lehnt der Server neue Nachrichten ab
+  (`507 chat_full`). Löschen darf in Gruppen nur Owner und Admins, im 1:1-Chat jeder der beiden.
+  Dateien zählen nicht, sie liegen nie auf dem Server.
+
+### Sicherheitsnummern pro Freund
+
+Code: `web/src/lib/e2ee/contacts.ts`. Die Nummer (60 Ziffern) entsteht aus den öffentlichen
+Kontoschlüsseln beider; die eigenen kommen vom Gerät, nie vom Server. Wer sie außerhalb des Chats
+vergleicht, schließt einen Server aus, der falsche Schlüssel verteilt.
+
+* Nach dem Vergleich gilt nur noch dieser Schlüssel: Kommt ein anderer, warnt der Chat, sendet nichts
+  und nimmt keine damit erzeugten Chat-Schlüssel an, bis neu verglichen wurde. Das passiert auch,
+  wenn der Freund sein Passwort zurücksetzen lässt.
+* Ohne Vergleich merkt sich das Gerät den ersten Schlüssel und weist nur auf eine Änderung hin.
+* Der Vergleich gilt pro Gerät und verlässt es nicht.
+* **Grenzen:** Eine Epoche, die schon vor dem Vergleich mit falschen Schlüsseln erzeugt wurde, bleibt
+  lesbar. In Gruppen warnt die App bei geänderten Schlüsseln verglichener Freunde, aber nicht vor einem
+  Mitglied, das der Server zusätzlich einschleust; es stünde allerdings sichtbar in der Mitgliederliste.
+
+### „Do not disturb“
+
+Der Status liegt am Konto, damit er auch bei geschlossener App gilt: kein Klingeln, kein Push, kein
+Hinweis auf Erwähnungen. Ungelesen-Zähler und Einladungen in der App bleiben. Freunde sehen den Status,
+solange die App offen ist; Anrufer erfahren es dann sofort (`via: dnd`). Ist sie geschlossen, sieht es für
+sie aus wie „nicht erreichbar“ (`via: none`). Der Anruf steht in jedem Fall als verpasst in der Liste.
 
 ## Auslieferung des Frontends
 
@@ -439,6 +484,10 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/groups/{id}/chat/messages` | verschlüsselte Nachricht speichern und live verteilen (nur Mitglieder, nur in der aktuellen Epoche) |
 | `PUT /api/groups/{id}/chat/zero-knowledge` | Zero Knowledge ein/aus, mit verschlüsseltem Hinweis für den Chat |
 | `GET /api/groups/{id}/chat/held?after=`, `PUT /api/groups/{id}/chat/stored` | wartende Nachrichten abholen / auf dem Gerät gespeichert melden |
+| `PUT /api/groups/{id}/chat/expiry` | selbstlöschende Nachrichten: Frist oder aus, mit verschlüsseltem Hinweis für den Chat |
+| `GET /api/groups/{id}/chat/storage`, `POST /api/groups/{id}/chat/purge` | belegter Speicher nach Alter / Älteres löschen |
+| `PUT`, `DELETE /api/groups/{id}/chat/messages/{msgId}/reaction` | verschlüsselte Emoji-Reaktion setzen / zurücknehmen |
+| `PUT /api/auth/read-receipts` | Lesebestätigungen ein/aus |
 | `POST /api/livekit/token` | Medien-Token (nur nach `room:join`) |
 | `GET /ws` | Echtzeit-Hub |
 | `/rtc` | Proxy zur LiveKit-Signalisierung |

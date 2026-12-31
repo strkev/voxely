@@ -448,6 +448,15 @@ func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
 			"createdAt": u.CreatedAt, "updatedAt": u.UpdatedAt,
 		},
 	}
+	receipts, err := s.ReadReceipts(ctx, id)
+	if err != nil {
+		return ex, err
+	}
+	dnd, err := s.DoNotDisturb(ctx, id)
+	if err != nil {
+		return ex, err
+	}
+	ex.Profile["readReceipts"], ex.Profile["doNotDisturb"] = receipts, dnd
 	if ex.Friends, err = s.Friends(ctx, id); err != nil {
 		return ex, err
 	}

@@ -1,3 +1,4 @@
+import { hasKeyboard } from '@/lib/push-to-talk';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from '@/lib/router';
 import { useShallow } from '@/lib/store';
@@ -151,7 +152,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry, connectFailed, rejoin } =
         useSecureRoom(roomId, mounted && hydrated && devicesReady && !!user, buildRoom);
     usePreventTabClose(!!livekitToken);
-    const humanReadableRoomName = roomName || 'Room';
+    const humanReadableRoomName = roomName || 'Call';
 
     const {
         roomKind, group, handleInviteFriend, handleCallFriend, callDisabledReason,
@@ -314,6 +315,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 room={room}
                 video={false}
                 audio={true}
+                startMuted={useSettingsStore.getState().pushToTalk && hasKeyboard()}
                 token={livekitToken || undefined}
                 serverUrl={serverUrl}
                 data-lk-theme="default"

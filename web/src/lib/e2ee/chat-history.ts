@@ -58,8 +58,9 @@ export async function loadWholeChat(chat: GroupChatKeys, onProgress?: (messages:
     }
     await addLocal(chat, timeline);
     await addImported(chat, timeline);
+    timeline.expire();
     timeline.showAll();
-    const onServer = timeline.view().messages.filter(m => (m.poll || m.card) && !m.local && !m.imported).map(m => m.id);
+    const onServer = timeline.view().messages.filter(m => !m.notice && !m.deleted && !m.local && !m.imported).map(m => m.id);
     if (onServer.length) timeline.addResponses(await chat.responses(onServer));
     timeline.setPins((await chat.pins()).map(m => ({ ...m, history: true })));
     return timeline;

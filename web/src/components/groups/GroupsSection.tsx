@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from '@/lib/router';
 import { useGroupsStore, arrangeGroups, MAX_PINNED, type Group } from '@/store/useGroupsStore';
 import { useUIStore } from '@/store/useUIStore';
+import { StorageBadge } from '@/components/chat/ChatStorage';
 import { Users, Plus, Settings, BellOff, MessageSquare, Pin, ArrowUp, ArrowDown, GripVertical, ChevronDown, Check } from '@/lib/icons';
 import { Avatar, CreateGroupModal, GroupSettingsModal } from './GroupModals';
 import { GroupChatPanel } from './GroupChatPanel';
@@ -48,7 +49,7 @@ function GroupCard({ group, onSettings, onChat }: { group: Group; onSettings: ()
                     title="Group settings"
                     className="shrink-0 p-2 -m-1 rounded-lg text-text-muted hover:text-text-main hover:bg-tint"
                 >
-                    <Settings className="w-4 h-4" />
+                    <span className="relative block"><Settings className="w-4 h-4" /><StorageBadge chat={group} /></span>
                 </button>
             </div>
             <div className="flex items-center justify-between gap-3 mt-auto">
@@ -231,7 +232,7 @@ export function GroupsSection() {
             {loaded && n === 0 ? (
                 <div className="bg-surface border border-line-subtle rounded-2xl px-5 py-4 flex items-center gap-3 text-sm text-text-muted">
                     <Users className="w-5 h-5 shrink-0 text-text-faint" />
-                    <p>Groups keep a room and a chat for the same people, like your weekly gaming night. Only members can join.</p>
+                    <p>Groups keep a call and a chat for the same people, like your weekly gaming night. Only members can join.</p>
                 </div>
             ) : (
                 <>

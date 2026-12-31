@@ -5,7 +5,8 @@
  *
  * Plain data, no React and no network.
  */
-import { CHAT_EDIT_WINDOW_MS, type CardResponses, type ChatOp } from '@/lib/chat-message';
+import { CHAT_EDIT_WINDOW_MS, isNotice, type CardResponses, type ChatNotice, type ChatOp } from '@/lib/chat-message';
+import type { Reactions } from '@/lib/reactions';
 import type { DecryptedChatMessage, DecryptedChatResponse } from './group-chat';
 
 /** Messages shown per step when scrolling up. */
@@ -18,8 +19,8 @@ export interface TimelineMessage extends DecryptedChatMessage {
     imported?: boolean;
     /** In this device's copy (else it comes from the server). */
     local?: boolean;
-    /** "Zero knowledge was switched on/off" instead of a message. */
-    notice?: { on: boolean };
+    /** Something about the chat ("zero knowledge was switched on") instead of a message. */
+    notice?: ChatNotice;
 }
 
 export interface TimelineView {
@@ -27,19 +28,25 @@ export interface TimelineView {
     /** Most recently pinned first. */
     pins: TimelineMessage[];
     responses: Record<string, CardResponses>;
+    /** Message id → emoji reactions to it. */
+    reactions: Record<string, Reactions>;
     /** Older messages exist, here or on the server. */
     hasMore: boolean;
     /** Deleted messages this device still stores, and changes to them. */
-    erase: { id: string; seq: number; keep: boolean }[];
+    erase: Erase[];
 }
 
+/** keep: the message stays as "deleted". */
+export type Erase = { id: string; seq: number; keep: boolean };
+
 /** A message or a notice, not a change to one. */
-const isShown = (m: TimelineMessage) => !m.op || m.op.type === 'mode';
+const isShown = (m: TimelineMessage) => !m.op || isNotice(m.op);
 const time = (iso: string) => new Date(iso).getTime();
 
 export class Timeline {
     private records = new Map<string, TimelineMessage>();
     private base: Record<string, CardResponses> = {};
+    private baseReactions: Record<string, Reactions> = {};
     private serverPins = new Map<string, TimelineMessage>();
     /** Oldest message loaded from the server, and whether it has older ones. */
     private oldest = Infinity;
@@ -98,11 +105,51 @@ export class Timeline {
 
     addResponses(list: DecryptedChatResponse[]) {
         for (const r of list) {
+            if (r.reaction !== undefined) {
+                const all = { ...(this.baseReactions[r.messageId] ?? {}) };
+                if (r.reaction) all[r.userId] = r.reaction;
+                else delete all[r.userId];
+                this.baseReactions = { ...this.baseReactions, [r.messageId]: all };
+                continue;
+            }
             const card = { ...(this.base[r.messageId] ?? {}) };
             if (r.response) card[r.userId] = r.response;
             else delete card[r.userId];
             this.base = { ...this.base, [r.messageId]: card };
         }
+    }
+
+    /** All responses to some messages again, from the server: what is missing was taken back. */
+    replaceResponses(messageIds: string[], list: DecryptedChatResponse[]) {
+        this.base = without(this.base, messageIds);
+        this.baseReactions = without(this.baseReactions, messageIds);
+        this.addResponses(list);
+    }
+
+    /** Removes what the server deleted: stored messages from before a time (ms). */
+    purge(before: number) {
+        const gone = (m: TimelineMessage) => !m.held && !m.local && !m.imported && time(m.createdAt) <= before;
+        const ids = [...this.records.values()].filter(gone).map(m => m.id);
+        ids.forEach(id => this.records.delete(id));
+        this.base = without(this.base, ids);
+        this.baseReactions = without(this.baseReactions, ids);
+        for (const [id, m] of this.serverPins) if (gone(m)) this.serverPins.delete(id);
+    }
+
+    /** Removes messages whose time is up; returns those this device still stores. */
+    expire(now = Date.now()): Erase[] {
+        const up = (m: TimelineMessage) => !!m.expiresAt && time(m.expiresAt) <= now;
+        const gone = [...this.records.values()].filter(up);
+        gone.forEach(m => this.records.delete(m.id));
+        for (const [id, m] of this.serverPins) if (up(m)) this.serverPins.delete(id);
+        return gone.filter(m => m.local || m.held).map(m => ({ id: m.id, seq: m.seq, keep: false }));
+    }
+
+    /** When the next message disappears (ms), or null. */
+    get nextExpiry(): number | null {
+        let next = Infinity;
+        for (const m of this.records.values()) if (m.expiresAt) next = Math.min(next, time(m.expiresAt));
+        return next === Infinity ? null : next;
     }
 
     /** For the server's next older page; null when it has none. */
@@ -149,6 +196,7 @@ export class Timeline {
         const all = this.sorted();
         const byId = new Map<string, TimelineMessage>();
         const responses: Record<string, CardResponses> = { ...this.base };
+        const reactions: Record<string, Reactions> = { ...this.baseReactions };
         const pinnedAt = new Map<string, number>();
         const changes: { id: string; seq: number; target: string }[] = [];
         for (const m of this.serverPins.values()) if (m.pinnedAt) pinnedAt.set(m.id, time(m.pinnedAt));
@@ -156,14 +204,14 @@ export class Timeline {
             if (!m.op) {
                 byId.set(m.id, m);
                 if (m.pinnedAt && !m.deleted) pinnedAt.set(m.id, time(m.pinnedAt));
-            } else if (m.op.type === 'mode') {
-                byId.set(m.id, { ...m, notice: { on: m.op.on } });
+            } else if (isNotice(m.op)) {
+                byId.set(m.id, { ...m, notice: m.op });
             }
         }
         for (const m of all) {
-            if (!m.op || m.op.type === 'mode' || m.op.type === 'unknown') continue;
-            if (m.local && (m.op.type === 'edit' || m.op.type === 'response')) changes.push({ id: m.id, seq: m.seq, target: m.op.target });
-            applyOp(m, m.op, byId, responses, pinnedAt);
+            if (!m.op || m.op.type === 'unknown' || isNotice(m.op)) continue;
+            if (m.local && ['edit', 'response', 'reaction'].includes(m.op.type)) changes.push({ id: m.id, seq: m.seq, target: m.op.target });
+            applyOp(m, m.op, byId, responses, reactions, pinnedAt);
         }
 
         const list = [...byId.values()].sort((a, b) => a.seq - b.seq);
@@ -178,7 +226,7 @@ export class Timeline {
             ...list.filter(m => m.deleted && m.local && !this.records.get(m.id)?.deleted).map(m => ({ id: m.id, seq: m.seq, keep: true })),
             ...changes.filter(c => byId.get(c.target)?.deleted).map(c => ({ id: c.id, seq: c.seq, keep: false })),
         ];
-        return { messages, pins, responses, hasMore: this.serverMore || reachable.length > messages.length, erase };
+        return { messages, pins, responses, reactions, hasMore: this.serverMore || reachable.length > messages.length, erase };
     }
 
     /** Takes over what eraseLocal() did on this device. */
@@ -192,6 +240,12 @@ export class Timeline {
     }
 }
 
+function without<T>(all: Record<string, T>, ids: string[]): Record<string, T> {
+    const next = { ...all };
+    for (const id of ids) delete next[id];
+    return next;
+}
+
 function asDeleted(m: TimelineMessage): TimelineMessage {
     const { reply: _r, poll: _p, card: _c, mentions: _m, ...rest } = m;
     return { ...rest, text: null, deleted: true };
@@ -200,9 +254,10 @@ function asDeleted(m: TimelineMessage): TimelineMessage {
 /** The same rules the server applies to messages it has. */
 function applyOp(
     m: TimelineMessage,
-    op: Exclude<ChatOp, { type: 'mode' | 'unknown' }>,
+    op: Exclude<ChatOp, ChatNotice | { type: 'unknown' }>,
     byId: Map<string, TimelineMessage>,
     responses: Record<string, CardResponses>,
+    reactions: Record<string, Reactions>,
     pinnedAt: Map<string, number>,
 ) {
     const target = byId.get(op.target);
@@ -217,6 +272,7 @@ function applyOp(
             byId.set(target.id, asDeleted(target));
             pinnedAt.delete(target.id);
             delete responses[target.id];
+            delete reactions[target.id];
             return;
         case 'pin':
             if (op.pinned) pinnedAt.set(target.id, time(m.createdAt));
@@ -227,6 +283,13 @@ function applyOp(
             if (op.data) card[m.senderId] = { data: op.data, at: time(m.createdAt) };
             else delete card[m.senderId];
             responses[target.id] = card;
+            return;
+        }
+        case 'reaction': {
+            const all = { ...(reactions[target.id] ?? {}) };
+            if (op.emoji) all[m.senderId] = { emoji: op.emoji, at: time(m.createdAt) };
+            else delete all[m.senderId];
+            reactions[target.id] = all;
         }
     }
 }

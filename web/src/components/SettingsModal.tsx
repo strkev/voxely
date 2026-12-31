@@ -9,7 +9,9 @@ import { ProfileTab } from '@/components/settings/ProfileTab';
 import { SecurityTab } from '@/components/settings/SecurityTab';
 import { InvitesSection } from '@/components/settings/InvitesSection';
 import { SettingsNavButton } from '@/components/ui/SettingsNavButton';
-import { Settings, Mic, Palette, Bell, User, Lock, ChevronRight, ChevronLeft, ShieldCheck } from '@/lib/icons';
+import { SettingsToggle } from '@/components/ui/SettingsToggle';
+import { toast } from '@/lib/toast';
+import { CheckCheck, Settings, Mic, Palette, Bell, User, Lock, ChevronRight, ChevronLeft, ShieldCheck } from '@/lib/icons';
 import { useAuthStore } from '@/store/useAuthStore';
 import type { SettingsTab } from '@/store/useUIStore';
 
@@ -29,7 +31,7 @@ const tabs: { id: TabId; label: string; icon: React.ElementType }[] = [
 ];
 
 export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
-    const { user, guestRoomId } = useAuthStore();
+    const { user, guestRoomId, readReceipts, setReadReceipts } = useAuthStore();
     const visibleTabs = guestRoomId ? tabs.filter(t => t.id !== 'account') : tabs;
     const devices = useDevices();
 
@@ -68,6 +70,13 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
                         <div className="h-px bg-line-subtle" />
                         <InvitesSection />
                         <div className="h-px bg-line-subtle" />
+                        <SettingsToggle
+                            icon={CheckCheck}
+                            label="Read receipts"
+                            description="Others see whether you have read their messages, and you see it of them. Off means neither."
+                            value={readReceipts}
+                            onChange={() => void setReadReceipts(!readReceipts).then(err => { if (err) toast.error(err); })}
+                        />
                         <button
                             type="button"
                             onClick={() => setSecurityOpen(true)}

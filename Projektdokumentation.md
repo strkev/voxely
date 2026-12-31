@@ -35,7 +35,8 @@ Docker, nginx, certbot, pm2.
 - `AuthProvider` – Sitzung prüfen (Cookie), Abmeldung bei Sitzungsende
 - `FriendsProvider` / `FriendsSidebar` – Freunde, Online-Status, Einladungen
 - `ChatSidebar` – verschlüsselter Chat (flüchtig in Räumen, dauerhaft in Gruppen und mit Freunden)
-- `DirectChatPanel` – 1:1-Chat mit eigener Topbar; `ChatPrivacy` – Zero Knowledge, Export, Import
+- `DirectChatPanel` – 1:1-Chat mit eigener Topbar; `ChatPrivacy` – Zero Knowledge, Löschfrist, Export, Import
+- `ChatStorage` – Speicheranzeige und Löschen von Älterem; `ContactSafety` – Sicherheitsnummer pro Freund
 - `EncryptionInfoModal` – Sicherheitsnummern der Raumteilnehmer
 - `voxy.tsx` / `TutorialSpotlight` – Maskottchen und geführte Tour
 
@@ -65,7 +66,10 @@ PostgreSQL speichert nur, was dauerhaft nötig ist:
 - **friendships**, **friend_requests**
 - **rooms**, **room_access** – Räume und wer sie betreten darf (Eingeladene, Angerufene)
 
-Keine Chatnachrichten. Ungenutzte Räume (30 Tage) und abgelaufene Sitzungen werden automatisch
+- **chat_messages**, **chat_epochs**, **chat_epoch_keys**, **chat_card_responses** – Chats von Gruppen und
+  Freunden, nur als Chiffretext (höchstens 100 MB pro Chat)
+
+Ungenutzte Räume (30 Tage) und abgelaufene Sitzungen werden automatisch
 gelöscht.
 
 ## 5. Betrieb und Verwaltung

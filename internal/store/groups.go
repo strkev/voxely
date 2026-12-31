@@ -35,6 +35,9 @@ type GroupMember struct {
 	AvatarColor string    `json:"avatarColor"`
 	Role        string    `json:"role"`
 	AddedAt     time.Time `json:"addedAt"`
+	// Read up to this message (seq). Nil unless this member and the user the
+	// group was loaded for both share read receipts.
+	ReadSeq *int64 `json:"readSeq,omitempty"`
 }
 
 type Group struct {
@@ -60,6 +63,13 @@ type Group struct {
 	// of those are unread (not in Unread).
 	Held       bool `json:"held"`
 	HeldUnread int  `json:"heldUnread"`
+	// New messages are deleted after this many seconds; nil = never.
+	ExpireAfter *int `json:"expireAfter"`
+	// What the chat takes up on the server, and how much it may.
+	StorageUsed  int64 `json:"storageUsed"`
+	StorageLimit int64 `json:"storageLimit"`
+
+	viewer string // the user it was loaded for
 }
 
 const (
@@ -89,12 +99,12 @@ var groupColumns = `r.id, r.kind, CASE WHEN r.kind = 'direct' THEN COALESCE((
 		EXISTS (SELECT 1 FROM chat_messages c
 			JOIN chat_epoch_keys k ON k.room_id = c.room_id AND k.epoch = c.epoch AND k.user_id = m.user_id
 			WHERE c.room_id = r.id AND c.held AND c.seq > m.stored_seq),
-		` + unreadSQL("c.held AND c.seq > m.stored_seq")
+		` + unreadSQL("c.held AND c.seq > m.stored_seq") + `, r.expire_after, r.chat_bytes, m.user_id::text`
 
 func scanGroup(row pgx.CollectableRow) (Group, error) {
-	var g Group
+	g := Group{StorageLimit: MaxChatBytes}
 	err := row.Scan(&g.ID, &g.Kind, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.LastReadSeq, &g.Pinned, &g.Position,
-		&g.ZeroKnowledge, &g.Held, &g.HeldUnread)
+		&g.ZeroKnowledge, &g.Held, &g.HeldUnread, &g.ExpireAfter, &g.StorageUsed, &g.viewer)
 	return g, err
 }
 
@@ -122,19 +132,13 @@ func (s *Store) CreateGroup(ctx context.Context, id, name, ownerID string, membe
 	})
 }
 
-func (s *Store) groupMembers(ctx context.Context, q pgx.Tx, roomID string) ([]GroupMember, error) {
-	var rows pgx.Rows
-	var err error
-	const sql = `
-		SELECT u.id::text, u.name, u.avatar_color, m.role, m.added_at
+func (s *Store) groupMembers(ctx context.Context, roomID, viewerID string) ([]GroupMember, error) {
+	rows, err := s.db.Query(ctx, `
+		SELECT u.id::text, u.name, u.avatar_color, m.role, m.added_at,
+		       CASE WHEN u.read_receipts AND (SELECT read_receipts FROM users WHERE id = $2) THEN m.last_read_seq END
 		FROM room_members m JOIN users u ON u.id = m.user_id
 		WHERE m.room_id = $1
-		ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, lower(u.name)`
-	if q != nil {
-		rows, err = q.Query(ctx, sql, roomID)
-	} else {
-		rows, err = s.db.Query(ctx, sql, roomID)
-	}
+		ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, lower(u.name)`, roomID, viewerID)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +163,7 @@ func (s *Store) chatsForUser(ctx context.Context, where string, args ...any) ([]
 		return nil, err
 	}
 	for i := range groups {
-		if groups[i].Members, err = s.groupMembers(ctx, nil, groups[i].ID); err != nil {
+		if groups[i].Members, err = s.groupMembers(ctx, groups[i].ID, groups[i].viewer); err != nil {
 			return nil, err
 		}
 	}

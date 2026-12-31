@@ -51,7 +51,7 @@ export function RoomInviteBanner() {
             <div className="room-invite-banner__content">
                 <div className="room-invite-banner__text">
                     <strong>{pendingInvitation.fromUserName}</strong> {pendingInvitation.participantCount && pendingInvitation.participantCount > 1 
-                        ? `invited you (${pendingInvitation.participantCount} in room)` 
+                        ? `invited you (${pendingInvitation.participantCount} in the call)` 
                         : "invited you to join"}
                 </div>
                 <div className="room-invite-banner__actions">

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useLocalParticipant, useParticipants } from '@/lib/livekit-react';
+import { useTalking } from '@/hooks/usePushToTalk';
 import { playSound } from '@/lib/sounds';
 import { useSettingsStore } from '@/store/useSettingsStore';
 
@@ -39,7 +40,7 @@ export function useRoomSounds() {
             return;
         }
         if (isMicrophoneEnabled !== prevMic.current) {
-            play(isMicrophoneEnabled ? 'unmute' : 'mute');
+            if (!useTalking.getState().talking) play(isMicrophoneEnabled ? 'unmute' : 'mute');
             prevMic.current = isMicrophoneEnabled;
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps

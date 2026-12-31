@@ -15,6 +15,8 @@ export interface GroupMember {
     avatarColor: string;
     role: GroupRole;
     addedAt: string;
+    /** Has read up to this message (seq); only if both of us have read receipts on. */
+    readSeq?: number;
 }
 
 /** A group, or a 1:1 chat (kind "direct": two members, no room, no roles). */
@@ -43,7 +45,16 @@ export interface Group {
     held: boolean;
     /** Unread among those (server; included in `unread` here). */
     heldUnread: number;
+    /** New messages disappear after so many seconds; null: they stay. */
+    expireAfter: number | null;
+    /** What the chat takes up on the server, in bytes, and how much it may. */
+    storageUsed: number;
+    storageLimit: number;
 }
+
+/** From here on the chat says that its storage fills up. */
+export const STORAGE_WARN = 0.7;
+export const storageLow = (g: Group) => !g.zeroKnowledge && g.storageLimit > 0 && g.storageUsed / g.storageLimit > STORAGE_WARN;
 
 export const MAX_PINNED = 3;
 
@@ -64,6 +75,9 @@ export const directWith = (directs: Group[], friendId: string) => directs.find(d
 
 /** The other person in a 1:1 chat. */
 export const otherMember = (d: Group, myId: string | undefined) => d.members.find(m => m.id !== myId);
+
+/** The friend's id if this is a 1:1 chat. */
+export const friendIn = (g: Group | undefined, myId: string | undefined) => (g?.kind === 'direct' ? otherMember(g, myId)?.id : undefined);
 
 interface GroupsState {
     groups: Group[];
@@ -90,6 +104,10 @@ interface GroupsState {
     markRead: (id: string, seq: number) => void;
     /** Read up to seq (here or on another device). */
     setReadSeq: (id: string, seq: number) => void;
+    /** Someone else has read up to seq. */
+    setMemberRead: (id: string, userId: string, seq: number) => void;
+    /** What a chat takes up on the server now. */
+    setStorageUsed: (id: string, bytes: number) => void;
     /** Saves the dashboard order (front to back) and pins; optimistic. */
     saveLayout: (order: string[], pinned: string[]) => Promise<string | null>;
 }
@@ -204,6 +222,10 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     setViewingChat: (id) => set({ viewingChat: id }),
     addUnread: (id) => set(patch(id, g => ({ ...g, unread: Math.min(100, g.unread + 1) }))),
     setReadSeq: (id, seq) => set(patch(id, g => (seq > (g.lastReadSeq ?? 0) ? { ...g, lastReadSeq: seq } : g))),
+    setMemberRead: (id, userId, seq) => set(patch(id, g => (g.members.some(m => m.id === userId && (m.readSeq ?? -1) < seq)
+        ? { ...g, members: g.members.map(m => (m.id === userId ? { ...m, readSeq: Math.max(m.readSeq ?? 0, seq) } : m)) }
+        : g))),
+    setStorageUsed: (id, bytes) => set(patch(id, g => (g.storageUsed === bytes ? g : { ...g, storageUsed: bytes }))),
     clearUnread: (id) => set(patch(id, g => (g.unread ? { ...g, unread: 0 } : g))),
     markRead: (id, seq) => {
         get().clearUnread(id);

@@ -17,6 +17,9 @@ interface AuthState {
     user: User | null;
     /** May open the read-only admin panel (granted with `voxely-admin admins allow`). */
     isAdmin: boolean;
+    /** Others see what this user has read, and the other way round. */
+    readReceipts: boolean;
+    setReadReceipts: (on: boolean) => Promise<string | null>;
     isLoading: boolean; // true while checkAuth is in progress
     /** Set while the user is a guest: no account, only this room (see lib/guest.ts). */
     guestRoomId: string | null;
@@ -40,6 +43,7 @@ interface AuthState {
 export const useAuthStore = create<AuthState>()((set, get) => ({
     user: null,
     isAdmin: false,
+    readReceipts: true,
     isLoading: true,
     guestRoomId: null,
     guestEnded: null,
@@ -48,13 +52,23 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
 
     checkAuth: async () => {
         set({ isLoading: true });
-        const r = await api<{ user: User; isAdmin?: boolean; guestRoomId?: string }>('/api/auth/me');
+        const r = await api<{ user: User; isAdmin?: boolean; readReceipts?: boolean; guestRoomId?: string }>('/api/auth/me');
         set({
             user: r.ok ? r.data.user : null,
             isAdmin: r.ok && !!r.data.isAdmin,
+            readReceipts: !r.ok || r.data.readReceipts !== false,
             guestRoomId: (r.ok && r.data.guestRoomId) || null,
             isLoading: false,
         });
+    },
+
+    setReadReceipts: async on => {
+        const before = get().readReceipts;
+        set({ readReceipts: on });
+        const r = await api('/api/auth/read-receipts', { method: 'PUT', body: { on } });
+        if (r.ok) return null;
+        set({ readReceipts: before });
+        return r.data.error ?? 'Could not be saved';
     },
 
     logout: async () => {

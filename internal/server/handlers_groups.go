@@ -104,7 +104,7 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request, u sto
 		return
 	}
 	if !s.roomLimiter.Allow(u.ID) {
-		writeError(w, http.StatusTooManyRequests, "Too many rooms created, please wait.")
+		writeError(w, http.StatusTooManyRequests, "Too many groups created, please wait.")
 		return
 	}
 	name, ok := validate.GroupName(req.Name)
