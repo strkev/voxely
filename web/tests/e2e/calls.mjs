@@ -232,6 +232,8 @@ test('a chat is exported, and imported on a device that has nothing', async () =
 });
 
 test('two people join and hear each other', async () => {
+    // For the numbers about the shared screen, below.
+    await ann.eval(`(() => { const s = JSON.parse(localStorage.getItem('user-settings')); s.state.showDevInfo = true; localStorage.setItem('user-settings', JSON.stringify(s)) })()`);
     await ann.goto(`${ORIGIN}/room/${group}`);
     await joined(ann);
     assert.deepEqual(await fileEntry(ann), { on: false, hint: 'Nobody else is in the call yet' });
@@ -251,6 +253,8 @@ test('a shared screen arrives, and ends', async () => {
     await ann.click('button:has(+ div + [title="Screen share quality"])');
     await ben.until(`!!document.querySelector('[data-lk-source=screen_share] video')`, 'the shared screen');
     await sees(ben, 'video/VP9');
+    const numbers = codec => ann.until(`/^\\d+×\\d+ ${codec}\\b.* · \\d+ fps captured, \\d+ sent/.test(document.querySelector('[data-stream-stats]')?.innerText)`, `numbers about the ${codec} stream`);
+    await numbers('VP9');
     await ann.shot('screen-share');
 
     // Another mode while sharing: the same capture goes on, in another codec.
@@ -258,10 +262,11 @@ test('a shared screen arrives, and ends', async () => {
         navigator.mediaDevices.getDisplayMedia = function (...a) { window.__asked++; return ask.apply(this, a) } })()`);
     await ann.click('[title="Screen share quality"]');
     await ann.click(/^Games and video/);
-    await ann.shot('screen-share-games');
     // Chromium builds without H.264 send VP8 instead.
     const codec = await ann.eval(`RTCRtpSender.getCapabilities('video').codecs.some(c => c.mimeType === 'video/H264') ? 'video/H264' : 'video/VP8'`);
     await sees(ben, codec);
+    await numbers(codec.slice(6));
+    await ann.shot('screen-share-games');
     // Twice in a row ends in the mode chosen last.
     await ann.click(/^Text and details/);
     await ann.click(/^Games and video/);
@@ -273,6 +278,7 @@ test('a shared screen arrives, and ends', async () => {
     await ann.click('[title="Screen share quality"]');
     await ann.click('button:has(+ div + [title="Screen share quality"])');
     await ben.until(`!document.querySelector('[data-lk-source=screen_share]')`, 'the end of the share');
+    await ann.click('[aria-label="Close stats"]');
 });
 
 test('someone can be turned up above 100 %, also in Firefox', async () => {
