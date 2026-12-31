@@ -21,7 +21,9 @@ export async function launch({ shots, net = '192.0.2' }) {
     const profile = mkdtempSync(path.join(tmpdir(), 'voxely-e2e-'));
     const proc = spawn(chromePath(), [
         '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--mute-audio',
-        '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required', 'about:blank',
+        '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--autoplay-policy=no-user-gesture-required',
+        // A computer with a mouse, also on a CI machine without one (the app hides push-to-talk on phones).
+        '--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4', 'about:blank',
     ], { stdio: ['ignore', 'ignore', 'pipe'] });
     const url = await new Promise((resolve, reject) => {
         let err = '';
@@ -156,7 +158,12 @@ export async function launch({ shots, net = '192.0.2' }) {
             // Chrome's crash handler and updater live on and hold this pipe: Node would wait for them.
             proc.stderr.destroy();
             ws.close();
-            rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+            // They may still write to the profile, too: what is left of it is in the temporary directory.
+            try {
+                rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+            } catch (err) {
+                console.warn('profile not removed:', err.message);
+            }
         },
     };
 }

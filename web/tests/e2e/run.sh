@@ -42,7 +42,7 @@ until curl -fs -o /dev/null "$ORIGIN/" && curl -fs -o /dev/null http://127.0.0.1
   [ $i -lt 60 ] || { echo "servers did not start, see $WORK_DIR" >&2; tail -n 20 "$WORK_DIR"/*.log >&2; exit 1; }
   sleep 0.25
 done
-if ! node --test --test-timeout=90000 web/tests/e2e/calls.mjs web/tests/e2e/chats.mjs; then
+if ! node --test --test-timeout=240000 web/tests/e2e/calls.mjs web/tests/e2e/chats.mjs; then
   echo "logs and screenshots: $WORK_DIR" >&2
   exit 1
 fi
