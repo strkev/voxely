@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { useRoomContext } from '@/lib/livekit-react';
-import { RoomEvent, Track, type LocalTrackPublication } from 'livekit-client';
+import { RoomEvent, Track, type LocalTrackPublication, type LocalVideoTrack } from 'livekit-client';
 import { useSettingsStore, VIDEO_PRESETS, SCREEN_SHARE_RESOLUTIONS } from '@/store/useSettingsStore';
+import { screenShareOptions, screenShareSettings } from '@/lib/screen-share';
 import { logger } from '@/lib/log';
 
 const log = logger('video-quality');
@@ -15,7 +16,7 @@ const log = logger('video-quality');
 async function applyScreenShareSettings(pub: LocalTrackPublication) {
     const track = pub.track;
     if (!track) return;
-    const { screenShareResolution: res, screenShareFps: fps } = useSettingsStore.getState();
+    const { resolution: res, fps } = screenShareSettings();
     const constraints: MediaTrackConstraints = { frameRate: fps };
     if (res !== 'Source') {
         const { width, height } = SCREEN_SHARE_RESOLUTIONS[res];
@@ -45,9 +46,34 @@ function screenSharePublications(room: ReturnType<typeof useRoomContext>) {
     );
 }
 
+/**
+ * The codec is fixed once a track is published. Another mode therefore means
+ * publishing the running capture again (viewers see a short gap, nobody is
+ * asked for the screen again).
+ */
+async function republishInCurrentMode(room: ReturnType<typeof useRoomContext>) {
+    for (const pub of screenSharePublications(room)) {
+        const track = pub.track as LocalVideoTrack;
+        const { publish } = screenShareOptions();
+        if (track.publishOptions?.degradationPreference === publish.degradationPreference) continue; // in this mode already
+        await room.localParticipant.unpublishTrack(track, false);
+        if (track.mediaStreamTrack.readyState !== 'live') continue; // sharing was stopped meanwhile
+        track.mediaStreamTrack.contentHint = 'motion'; // see screenShareOptions
+        try {
+            await room.localParticipant.publishTrack(track, publish);
+        } catch (err) {
+            // Nobody sees it any more: do not keep capturing.
+            track.stop();
+            await room.localParticipant.setScreenShareEnabled(false);
+            throw err;
+        }
+    }
+}
+
 export function useVideoQualitySync() {
     const room = useRoomContext();
     const videoQuality = useSettingsStore(s => s.videoQuality);
+    const screenShareMode = useSettingsStore(s => s.screenShareMode);
     const screenShareResolution = useSettingsStore(s => s.screenShareResolution);
     const screenShareFps = useSettingsStore(s => s.screenShareFps);
     const screenShareAudio = useSettingsStore(s => s.screenShareAudio);
@@ -79,6 +105,14 @@ export function useVideoQualitySync() {
     useEffect(() => {
         for (const pub of screenSharePublications(room)) void applyScreenShareSettings(pub);
     }, [room, screenShareResolution, screenShareFps]);
+
+    // One change of mode after the other: each looks at what is published by then.
+    const modeChange = useRef(Promise.resolve());
+    useEffect(() => {
+        modeChange.current = modeChange.current
+            .then(() => republishInCurrentMode(room))
+            .catch(err => log.warn('screen share mode not applied:', err));
+    }, [room, screenShareMode]);
 
     // Screen share audio is always captured (if the user ticks it in the
     // browser's picker) and only muted, so it can be switched on and off live.

@@ -252,6 +252,25 @@ test('a shared screen arrives, and ends', async () => {
     await ben.until(`!!document.querySelector('[data-lk-source=screen_share] video')`, 'the shared screen');
     await sees(ben, 'video/VP9');
     await ann.shot('screen-share');
+
+    // Another mode while sharing: the same capture goes on, in another codec.
+    await ann.eval(`(() => { const ask = navigator.mediaDevices.getDisplayMedia; window.__asked = 0;
+        navigator.mediaDevices.getDisplayMedia = function (...a) { window.__asked++; return ask.apply(this, a) } })()`);
+    await ann.click('[title="Screen share quality"]');
+    await ann.click(/^Games and video/);
+    await ann.shot('screen-share-games');
+    // Chromium builds without H.264 send VP8 instead.
+    const codec = await ann.eval(`RTCRtpSender.getCapabilities('video').codecs.some(c => c.mimeType === 'video/H264') ? 'video/H264' : 'video/VP8'`);
+    await sees(ben, codec);
+    // Twice in a row ends in the mode chosen last.
+    await ann.click(/^Text and details/);
+    await ann.click(/^Games and video/);
+    await sleep(1500);
+    await sees(ben, codec);
+    await ann.click(/^Text and details/);
+    await sees(ben, 'video/VP9');
+    assert.equal(await ann.eval('window.__asked'), 0, 'asked for the screen again');
+    await ann.click('[title="Screen share quality"]');
     await ann.click('button:has(+ div + [title="Screen share quality"])');
     await ben.until(`!document.querySelector('[data-lk-source=screen_share]')`, 'the end of the share');
 });
