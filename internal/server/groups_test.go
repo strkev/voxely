@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 )
 
@@ -204,5 +205,82 @@ func TestGroups(t *testing.T) {
 	}
 	if groupByID(t, carol, gid2) != nil {
 		t.Fatal("deleted group still listed")
+	}
+}
+
+// The list of groups loads all members at once: each group must get its own
+// ones, in order, with their own read state.
+func TestGroupListMembers(t *testing.T) {
+	e := setup(t)
+	names := []string{"alice", "bob", "carol", "dave"}
+	people, ids := map[string]*client{}, map[string]string{}
+	for _, n := range names {
+		people[n] = e.client()
+		ids[n] = people[n].registerWithKeys(n)
+	}
+	alice := people["alice"]
+	for _, n := range names[1:] {
+		befriend(t, alice, people[n], n)
+	}
+	want := map[string][]string{}
+	for name, members := range map[string][]string{"One": {"dave", "bob"}, "Two": {"carol"}, "Alone": {}, "All": {"dave", "carol", "bob"}} {
+		memberIDs := []string{}
+		for _, m := range members {
+			memberIDs = append(memberIDs, ids[m])
+		}
+		code, body := alice.do("POST", "/api/groups", map[string]any{"name": name, "memberIds": memberIDs})
+		if code != http.StatusCreated {
+			t.Fatalf("create group: %d %v", code, body)
+		}
+		slices.Sort(members)
+		want[body["group"].(map[string]any)["id"].(string)] = append([]string{"alice"}, members...)
+	}
+	// Bob has read a different number of messages in each group.
+	read := map[string]float64{}
+	for id, members := range want {
+		if !slices.Contains(members, "bob") {
+			continue
+		}
+		var userIDs []string
+		for _, m := range members {
+			userIDs = append(userIDs, ids[m])
+		}
+		if code, body := alice.do("POST", "/api/groups/"+id+"/chat/epochs", map[string]any{"epoch": 1, "keys": epochKeys(userIDs...)}); code != http.StatusNoContent {
+			t.Fatalf("epoch: %d %v", code, body)
+		}
+		for range len(read) + 1 {
+			_, body := postMsg(alice, id, 1)
+			read[id] = body["message"].(map[string]any)["seq"].(float64)
+		}
+		people["bob"].do("PUT", "/api/groups/"+id+"/chat/read", map[string]any{"seq": read[id]})
+	}
+
+	_, body := alice.do("GET", "/api/groups", nil)
+	groups := body["groups"].([]any)
+	if len(groups) != len(want) {
+		t.Fatalf("%d groups", len(groups))
+	}
+	for _, g := range groups {
+		id := g.(map[string]any)["id"].(string)
+		var got []string
+		for _, m := range g.(map[string]any)["members"].([]any) {
+			mm := m.(map[string]any)
+			got = append(got, mm["name"].(string))
+			if mm["name"] == "bob" && mm["readSeq"] != read[id] {
+				t.Errorf("bob read up to %v, want %v", mm["readSeq"], read[id])
+			}
+			if mm["id"] != ids[mm["name"].(string)] {
+				t.Errorf("%v has the id %v", mm["name"], mm["id"])
+			}
+		}
+		if !slices.Equal(got, want[id]) {
+			t.Errorf("members %v, want %v", got, want[id])
+		}
+	}
+	// Somebody without a group.
+	erin := e.client()
+	erin.register("erin")
+	if _, body := erin.do("GET", "/api/groups", nil); len(body["groups"].([]any)) != 0 {
+		t.Fatalf("erin's groups: %v", body)
 	}
 }
