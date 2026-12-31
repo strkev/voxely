@@ -133,6 +133,12 @@ abholen, den ganzen Verlauf lesen (seit dem eigenen Beitritt zur Gruppe). Kein a
 * **Browserdaten gelöscht** ist kein Problem mehr: Nach dem nächsten Login sind die Schlüssel
   wieder da.
 
+## Nachtrag: Zero Knowledge
+
+Pro Chat lässt sich einstellen, dass der Server Nachrichten nur bis zur Zustellung an alle
+verschlüsselt aufbewahrt. Verfahren und Grenzen stehen in
+[ARCHITECTURE.md](ARCHITECTURE.md) unter „1:1-Chats und Zero Knowledge“.
+
 ## Datenmodell (neu)
 
 | Tabelle | Inhalt |

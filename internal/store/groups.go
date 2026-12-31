@@ -23,6 +23,9 @@ const (
 	RoleAdmin  = "admin"
 	RoleMember = "member"
 
+	KindGroup  = "group"
+	KindDirect = "direct"
+
 	MaxGroupMembers = 100
 )
 
@@ -35,8 +38,10 @@ type GroupMember struct {
 }
 
 type Group struct {
-	ID        string        `json:"id"`
-	Name      string        `json:"name"`
+	ID string `json:"id"`
+	// Kind is "group", or "direct" for a 1:1 chat (see direct.go).
+	Kind      string        `json:"kind"`
+	Name      string        `json:"name"` // direct: the other one's name
 	CreatedAt time.Time     `json:"createdAt"`
 	Members   []GroupMember `json:"members"`
 	// Of the user the group was loaded for:
@@ -49,6 +54,12 @@ type Group struct {
 	Pinned      bool  `json:"pinned"`
 	// The user's own order on the dashboard; nil = not arranged yet.
 	Position *int `json:"position"`
+	// The chat's history is only on the members' devices (see heldchat.go).
+	ZeroKnowledge bool `json:"zeroKnowledge"`
+	// Messages wait here for this user's browser to store them, and how many
+	// of those are unread (not in Unread).
+	Held       bool `json:"held"`
+	HeldUnread int  `json:"heldUnread"`
 }
 
 const (
@@ -59,12 +70,33 @@ const (
 )
 
 // unreadSQL counts a member's unread messages from others in epochs they hold
-// a key for ($1 = room, $2 = user, $3 = last read seq).
-const unreadSQL = `(SELECT count(*) FROM (
+// a key for (r = room, m = membership); held ones apart: the browser counts
+// those it has stored itself.
+func unreadSQL(held string) string {
+	return `(SELECT count(*) FROM (
 		SELECT 1 FROM chat_messages c
 		JOIN chat_epoch_keys k ON k.room_id = c.room_id AND k.epoch = c.epoch AND k.user_id = m.user_id
 		WHERE c.room_id = r.id AND c.seq > m.last_read_seq AND c.sender_id <> m.user_id AND c.deleted_at IS NULL
+		  AND NOT c.silent AND ` + held + `
 		LIMIT 100) x)`
+}
+
+// groupColumns matches scanGroup (r = rooms, m = the user's room_members row).
+var groupColumns = `r.id, r.kind, CASE WHEN r.kind = 'direct' THEN COALESCE((
+			SELECT u.name FROM room_members o JOIN users u ON u.id = o.user_id
+			WHERE o.room_id = r.id AND o.user_id <> m.user_id), '') ELSE r.name END,
+		r.created_at, m.role, m.notify, ` + unreadSQL("NOT c.held") + `, m.last_read_seq, m.pinned, m.position, r.zero_knowledge,
+		EXISTS (SELECT 1 FROM chat_messages c
+			JOIN chat_epoch_keys k ON k.room_id = c.room_id AND k.epoch = c.epoch AND k.user_id = m.user_id
+			WHERE c.room_id = r.id AND c.held AND c.seq > m.stored_seq),
+		` + unreadSQL("c.held AND c.seq > m.stored_seq")
+
+func scanGroup(row pgx.CollectableRow) (Group, error) {
+	var g Group
+	err := row.Scan(&g.ID, &g.Kind, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.LastReadSeq, &g.Pinned, &g.Position,
+		&g.ZeroKnowledge, &g.Held, &g.HeldUnread)
+	return g, err
+}
 
 // CreateGroup stores a new group with its owner and initial members.
 func (s *Store) CreateGroup(ctx context.Context, id, name, ownerID string, memberIDs []string) error {
@@ -111,19 +143,18 @@ func (s *Store) groupMembers(ctx context.Context, q pgx.Tx, roomID string) ([]Gr
 
 // GroupsForUser lists the groups a user belongs to, with all members.
 func (s *Store) GroupsForUser(ctx context.Context, userID string) ([]Group, error) {
-	rows, err := s.db.Query(ctx, `
-		SELECT r.id, r.name, r.created_at, m.role, m.notify, `+unreadSQL+`, m.last_read_seq, m.pinned, m.position
-		FROM room_members m JOIN rooms r ON r.id = m.room_id
-		WHERE m.user_id = $1 AND r.kind = 'group'
+	return s.chatsForUser(ctx, `m.user_id = $1 AND r.kind = 'group'
 		ORDER BY m.pinned DESC, m.position NULLS LAST, lower(r.name), r.created_at`, userID)
+}
+
+// chatsForUser lists rooms with members; where picks them (r, m as in groupColumns).
+func (s *Store) chatsForUser(ctx context.Context, where string, args ...any) ([]Group, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+groupColumns+`
+		FROM room_members m JOIN rooms r ON r.id = m.room_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
-	groups, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Group, error) {
-		var g Group
-		err := row.Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.LastReadSeq, &g.Pinned, &g.Position)
-		return g, err
-	})
+	groups, err := pgx.CollectRows(rows, scanGroup)
 	if err != nil {
 		return nil, err
 	}
@@ -138,20 +169,24 @@ func (s *Store) GroupsForUser(ctx context.Context, userID string) ([]Group, erro
 // GroupForUser loads one group as seen by a member. ErrNotFound if the room
 // is not a group or the user is not a member.
 func (s *Store) GroupForUser(ctx context.Context, roomID, userID string) (Group, error) {
-	var g Group
-	err := s.db.QueryRow(ctx, `
-		SELECT r.id, r.name, r.created_at, m.role, m.notify, `+unreadSQL+`, m.last_read_seq, m.pinned, m.position
-		FROM room_members m JOIN rooms r ON r.id = m.room_id
-		WHERE r.id = $1 AND m.user_id = $2 AND r.kind = 'group'`, roomID, userID).
-		Scan(&g.ID, &g.Name, &g.CreatedAt, &g.MyRole, &g.Notify, &g.Unread, &g.LastReadSeq, &g.Pinned, &g.Position)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return g, ErrNotFound
-	}
+	return s.chatForUser(ctx, `r.id = $1 AND m.user_id = $2 AND r.kind = 'group'`, roomID, userID)
+}
+
+// ChatForUser is GroupForUser for anything with a stored chat: a group, or a
+// 1:1 chat while the two are friends.
+func (s *Store) ChatForUser(ctx context.Context, roomID, userID string) (Group, error) {
+	return s.chatForUser(ctx, `r.id = $1 AND m.user_id = $2 AND (r.kind = 'group' OR `+openDirect+`)`, roomID, userID)
+}
+
+func (s *Store) chatForUser(ctx context.Context, where string, args ...any) (Group, error) {
+	groups, err := s.chatsForUser(ctx, where, args...)
 	if err != nil {
-		return g, err
+		return Group{}, err
 	}
-	g.Members, err = s.groupMembers(ctx, nil, roomID)
-	return g, err
+	if len(groups) == 0 {
+		return Group{}, ErrNotFound
+	}
+	return groups[0], nil
 }
 
 // GroupRole returns the user's role in a group, or ErrNotFound.
@@ -338,7 +373,7 @@ type GroupMembership struct {
 
 func (s *Store) GroupMemberships(ctx context.Context, userID string) ([]GroupMembership, error) {
 	rows, err := s.db.Query(ctx, `SELECT r.id, r.name, m.role, m.added_at
-		FROM room_members m JOIN rooms r ON r.id = m.room_id WHERE m.user_id = $1 ORDER BY m.added_at`, userID)
+		FROM room_members m JOIN rooms r ON r.id = m.room_id WHERE m.user_id = $1 AND r.kind = 'group' ORDER BY m.added_at`, userID)
 	if err != nil {
 		return nil, err
 	}

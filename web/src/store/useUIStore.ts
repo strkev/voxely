@@ -27,6 +27,10 @@ interface UIState {
     /** Group chat opened on the dashboard (without joining the voice room). */
     groupChatId: string | null;
     setGroupChatId: (id: string | null) => void;
+    /** 1:1 chat on screen: over the dashboard ("page"), or in the room's right-hand panel. */
+    directChatId: string | null;
+    directChatAt: DirectChatPlace;
+    setDirectChatId: (id: string | null, at?: DirectChatPlace) => void;
     /** Camera effects panel (background blur / image) with a live preview. */
     effectsOpen: boolean;
     setEffectsOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
@@ -43,6 +47,11 @@ interface UIState {
     unread: number;
     setUnread: (count: number | ((prev: number) => number)) => void;
 }
+
+export type DirectChatPlace = 'page' | 'panel';
+
+/** The panels that share the right side of a room. */
+const NO_PANEL = { chatOpen: false, e2eeOpen: false, groupSettingsOpen: false, effectsOpen: false, directChatId: null };
 
 export const useUIStore = create<UIState>((set) => ({
     friendsSidebarOpen: false,
@@ -63,26 +72,29 @@ export const useUIStore = create<UIState>((set) => ({
     setIsRoomOpen: (open) => set({ isRoomOpen: open }),
     roomKind: 'room',
     setRoomKind: (kind) => set({ roomKind: kind }),
-    // Chat, encryption details, group settings and camera effects share the right-hand panel:
+    // Chats, encryption details, group settings and camera effects share the right-hand panel:
     // opening one closes the others.
     e2eeOpen: false,
-    setE2eeOpen: (open) => set(open ? { e2eeOpen: true, chatOpen: false, groupSettingsOpen: false, effectsOpen: false } : { e2eeOpen: false }),
+    setE2eeOpen: (open) => set(open ? { ...NO_PANEL, e2eeOpen: true } : { e2eeOpen: false }),
     groupChatId: null,
-    setGroupChatId: (id) => set({ groupChatId: id }),
+    setGroupChatId: (id) => set(id ? { groupChatId: id, directChatId: null } : { groupChatId: null }),
+    directChatId: null,
+    directChatAt: 'page',
+    setDirectChatId: (id, at = 'page') => set(id ? { ...NO_PANEL, groupChatId: null, directChatId: id, directChatAt: at } : { directChatId: null }),
     effectsOpen: false,
     setEffectsOpen: (open) => set((state) => {
         const next = typeof open === 'function' ? open(state.effectsOpen) : open;
-        return next ? { effectsOpen: true, chatOpen: false, e2eeOpen: false, groupSettingsOpen: false } : { effectsOpen: false };
+        return next ? { ...NO_PANEL, effectsOpen: true } : { effectsOpen: false };
     }),
     groupSettingsOpen: false,
     setGroupSettingsOpen: (open) => set((state) => {
         const next = typeof open === 'function' ? open(state.groupSettingsOpen) : open;
-        return next ? { groupSettingsOpen: true, chatOpen: false, e2eeOpen: false, effectsOpen: false } : { groupSettingsOpen: false };
+        return next ? { ...NO_PANEL, groupSettingsOpen: true } : { groupSettingsOpen: false };
     }),
     chatOpen: false,
     setChatOpen: (open) => set((state) => {
         const next = typeof open === 'function' ? open(state.chatOpen) : open;
-        return next ? { chatOpen: true, e2eeOpen: false, groupSettingsOpen: false, effectsOpen: false } : { chatOpen: false };
+        return next ? { ...NO_PANEL, chatOpen: true } : { chatOpen: false };
     }),
     chatSidebarWidth: 320,
     setChatSidebarWidth: (width) => set({ chatSidebarWidth: width }),

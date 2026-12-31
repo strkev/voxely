@@ -27,7 +27,7 @@ const DASHBOARD_STEPS: TutorialStep[] = [
     {
         targetSelector: '[data-tutorial="friends-sidebar"]',
         title: "Friends",
-        message: "See your friends, their status, and call them directly.",
+        message: "See your friends and their status. Click one to chat, call or invite them.",
         state: 'happy'
     },
     {

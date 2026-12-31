@@ -1,7 +1,11 @@
 import { create } from '@/lib/store';
 import { api } from '@/lib/api';
 import { rotateAfterMemberChange } from '@/lib/e2ee/group-chat';
+import { collect, countLocalUnread, forgetLocalChat } from '@/lib/e2ee/local-chat';
+import { logger } from '@/lib/log';
 import { useAuthStore } from '@/store/useAuthStore';
+
+const log = logger('groups');
 
 export type GroupRole = 'owner' | 'admin' | 'member';
 
@@ -13,8 +17,11 @@ export interface GroupMember {
     addedAt: string;
 }
 
+/** A group, or a 1:1 chat (kind "direct": two members, no room, no roles). */
 export interface Group {
     id: string;
+    kind: 'group' | 'direct';
+    /** 1:1 chat: the friend's name. */
     name: string;
     createdAt: string;
     members: GroupMember[];
@@ -30,6 +37,12 @@ export interface Group {
     pinned: boolean;
     /** The user's own order on the dashboard; null = not arranged yet. */
     position: number | null;
+    /** The history is only on the members' devices (lib/e2ee/local-chat.ts). */
+    zeroKnowledge: boolean;
+    /** The server holds messages this account has not stored yet. */
+    held: boolean;
+    /** Unread among those (server; included in `unread` here). */
+    heldUnread: number;
 }
 
 export const MAX_PINNED = 3;
@@ -42,10 +55,24 @@ export function arrangeGroups(groups: Group[]): Group[] {
         || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
 
+/** A group or 1:1 chat by its id. */
+export const findChat = (s: { groups: Group[]; directs: Group[] }, id: string | null) =>
+    s.groups.find(g => g.id === id) ?? s.directs.find(d => d.id === id);
+
+/** The 1:1 chat with a friend, if there is one yet. */
+export const directWith = (directs: Group[], friendId: string) => directs.find(d => d.members.some(m => m.id === friendId));
+
+/** The other person in a 1:1 chat. */
+export const otherMember = (d: Group, myId: string | undefined) => d.members.find(m => m.id !== myId);
+
 interface GroupsState {
     groups: Group[];
+    /** 1:1 chats with friends. */
+    directs: Group[];
     loaded: boolean;
     fetchGroups: () => Promise<void>;
+    /** Opens (or starts) the 1:1 chat with a friend; resolves to its id. */
+    openDirect: (friendId: string) => Promise<{ id?: string; error?: string }>;
     setPresence: (roomId: string, participants: string[]) => void;
     createGroup: (name: string, memberIds: string[]) => Promise<{ ok: boolean; error?: string; group?: Group }>;
     renameGroup: (id: string, name: string) => Promise<string | null>;
@@ -54,7 +81,7 @@ interface GroupsState {
     removeMember: (id: string, userId: string) => Promise<string | null>;
     setRole: (id: string, userId: string, role: 'admin' | 'member') => Promise<string | null>;
     setNotify: (id: string, notify: boolean) => Promise<string | null>;
-    /** The group chat open on this device (its messages are read as they come). */
+    /** The group or 1:1 chat open on this device (its messages are read as they come). */
     viewingChat: string | null;
     setViewingChat: (id: string | null) => void;
     addUnread: (id: string) => void;
@@ -83,13 +110,64 @@ function rotateChat(groupId: string) {
     if (me) void rotateAfterMemberChange(groupId, me);
 }
 
+/** Left or deleted: its keys are gone, so this device's copy is of no use. */
+function forgetHere(groupId: string) {
+    const me = useAuthStore.getState().user?.id;
+    if (me) void forgetLocalChat(me, groupId);
+}
+
+/** Applies a change to one chat, whichever list it is in. */
+const patch = (id: string, change: (g: Group) => Group) => (s: GroupsState) => {
+    const list = (all: Group[]) => (all.some(g => g.id === id) ? all.map(g => (g.id === id ? change(g) : g)) : all);
+    return { groups: list(s.groups), directs: list(s.directs) };
+};
+
+/** Unread messages: on the server, plus those only this device still has. */
+async function withLocalUnread(g: Group, me: string, stored: boolean): Promise<Group> {
+    const local = await countLocalUnread(me, g.id, g.lastReadSeq);
+    // Until they are stored here, held ones are only known to the server.
+    return { ...g, unread: Math.min(100, g.unread + (stored ? local : Math.max(local, g.heldUnread))) };
+}
+
+let fetches = 0;
+
 export const useGroupsStore = create<GroupsState>((set, get) => ({
     groups: [],
+    directs: [],
     loaded: false,
 
     fetchGroups: async () => {
-        const res = await api<{ groups: Group[] }>('/api/groups');
-        if (res.ok) set({ groups: res.data.groups ?? [], loaded: true });
+        const run = ++fetches;
+        const me = useAuthStore.getState().user?.id;
+        const res = await api<{ groups: Group[]; directs: Group[] }>('/api/groups');
+        if (!res.ok || !me) return;
+        const all = [...(res.data.groups ?? []), ...(res.data.directs ?? [])];
+        const shown = await Promise.all(all.map(g => withLocalUnread(g, me, false)));
+        if (run !== fetches || useAuthStore.getState().user?.id !== me) return; // a newer list is on its way
+        const viewing = get().viewingChat;
+        const list = shown.map(g => (g.id === viewing ? { ...g, unread: 0 } : g));
+        set({ groups: list.filter(g => g.kind !== 'direct'), directs: list.filter(g => g.kind === 'direct'), loaded: true });
+        // Take what the server holds for us, then count again.
+        for (const g of all.filter(x => x.held)) {
+            collect(me, g.id)
+                .then(() => withLocalUnread(g, me, true))
+                .then(({ unread }) => {
+                    // Read meanwhile (or a newer list came): that count is right already.
+                    const now = findChat(get(), g.id);
+                    if (run === fetches && now && now.lastReadSeq === g.lastReadSeq && get().viewingChat !== g.id) set(patch(g.id, x => ({ ...x, unread, held: false })));
+                })
+                .catch(err => log.warn('collect', err));
+        }
+    },
+
+    openDirect: async (friendId) => {
+        const known = directWith(get().directs, friendId);
+        if (known) return { id: known.id };
+        const res = await api<{ chat: Group }>(`/api/friends/${friendId}/chat`, { method: 'POST', body: {} });
+        if (!res.ok) return { error: res.data.error ?? 'Could not open the chat' };
+        const chat = res.data.chat;
+        set(s => (s.directs.some(d => d.id === chat.id) ? {} : { directs: [...s.directs, chat] }));
+        return { id: chat.id };
     },
 
     setPresence: (roomId, participants) =>
@@ -103,7 +181,11 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     },
 
     renameGroup: (id, name) => mutate(`/api/groups/${id}`, 'PATCH', { name }, get().fetchGroups),
-    deleteGroup: (id) => mutate(`/api/groups/${id}`, 'DELETE', undefined, get().fetchGroups),
+    deleteGroup: async (id) => {
+        const err = await mutate(`/api/groups/${id}`, 'DELETE', undefined, get().fetchGroups);
+        if (!err) forgetHere(id);
+        return err;
+    },
     addMember: async (id, userId) => {
         const err = await mutate(`/api/groups/${id}/members`, 'POST', { userId }, get().fetchGroups);
         if (!err) rotateChat(id);
@@ -111,7 +193,8 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     },
     removeMember: async (id, userId) => {
         const err = await mutate(`/api/groups/${id}/members/${userId}`, 'DELETE', undefined, get().fetchGroups);
-        if (!err && userId !== useAuthStore.getState().user?.id) rotateChat(id); // after leaving, the others do it
+        if (!err && userId === useAuthStore.getState().user?.id) forgetHere(id);
+        else if (!err) rotateChat(id); // after leaving, the others do it
         return err;
     },
     setRole: (id, userId, role) => mutate(`/api/groups/${id}/members/${userId}/role`, 'PUT', { role }, get().fetchGroups),
@@ -119,11 +202,9 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
 
     viewingChat: null,
     setViewingChat: (id) => set({ viewingChat: id }),
-    addUnread: (id) => set(s => ({ groups: s.groups.map(g => (g.id === id ? { ...g, unread: Math.min(100, g.unread + 1) } : g)) })),
-    setReadSeq: (id, seq) => set(s => ({
-        groups: s.groups.map(g => (g.id === id && seq > (g.lastReadSeq ?? 0) ? { ...g, lastReadSeq: seq } : g)),
-    })),
-    clearUnread: (id) => set(s => ({ groups: s.groups.map(g => (g.id === id && g.unread ? { ...g, unread: 0 } : g)) })),
+    addUnread: (id) => set(patch(id, g => ({ ...g, unread: Math.min(100, g.unread + 1) }))),
+    setReadSeq: (id, seq) => set(patch(id, g => (seq > (g.lastReadSeq ?? 0) ? { ...g, lastReadSeq: seq } : g))),
+    clearUnread: (id) => set(patch(id, g => (g.unread ? { ...g, unread: 0 } : g))),
     markRead: (id, seq) => {
         get().clearUnread(id);
         get().setReadSeq(id, seq);
@@ -140,3 +221,6 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
         return null;
     },
 }));
+
+/** Unread messages in all 1:1 chats (badge on the closed friends list). */
+export const useDirectUnread = () => useGroupsStore(s => s.directs.reduce((n, d) => n + d.unread, 0));

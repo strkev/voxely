@@ -366,3 +366,46 @@ export function findMentions(text: string, members: ChatMention[], myId?: string
     }
     return [...out.values()].slice(0, MAX_MENTIONS);
 }
+
+// ── Changes sent as messages ──────────────────────────────────────────────────
+// A message of a zero knowledge chat leaves the server once every member's
+// device has it. After that there is nothing on the server to edit, pin or
+// vote on, so the change itself is sent as an encrypted message and each
+// device applies it to its copy (see lib/e2ee/chat-timeline.ts).
+
+export type ChatOp =
+    | { type: 'edit'; target: string; text: string; mentions?: ChatMention[] }
+    | { type: 'delete'; target: string }
+    | { type: 'pin'; target: string; pinned: boolean }
+    /** null: the response is taken back. */
+    | { type: 'response'; target: string; data: Record<string, unknown> | null }
+    /** Zero knowledge was switched on or off (shown as a notice). */
+    | { type: 'mode'; on: boolean }
+    /** From a newer version, or malformed: ignored. */
+    | { type: 'unknown' };
+
+const UNKNOWN_OP: ChatOp = { type: 'unknown' };
+
+/** Keeps only a well-formed change ("unknown" otherwise). */
+export function cleanOp(o: unknown): ChatOp {
+    if (!o || typeof o !== 'object') return UNKNOWN_OP;
+    const { type, target, text, mentions, pinned, data, on } = o as Record<string, unknown>;
+    if (type === 'mode') return typeof on === 'boolean' ? { type, on } : UNKNOWN_OP;
+    if (typeof target !== 'string' || !target || target.length > 64) return UNKNOWN_OP;
+    switch (type) {
+        case 'edit': {
+            if (typeof text !== 'string' || !text.trim()) return UNKNOWN_OP;
+            const named = cleanMentions(mentions);
+            return { type, target, text, ...(named ? { mentions: named } : {}) };
+        }
+        case 'delete':
+            return { type, target };
+        case 'pin':
+            return typeof pinned === 'boolean' ? { type, target, pinned } : UNKNOWN_OP;
+        case 'response':
+            if (data === null) return { type, target, data };
+            return data && typeof data === 'object' && !Array.isArray(data) ? { type, target, data: data as Record<string, unknown> } : UNKNOWN_OP;
+        default:
+            return UNKNOWN_OP;
+    }
+}

@@ -214,7 +214,7 @@ func (h *Hub) RunReminders(ctx context.Context) {
 // ChatMessagePush notifies members who want it (and are not connected) that
 // a new group chat message arrived. The text stays end-to-end encrypted, so
 // the push only says who wrote. Throttled per member and group.
-func (h *Hub) ChatMessagePush(recipients []string, roomID, roomName, senderID, senderName string) {
+func (h *Hub) ChatMessagePush(recipients []string, roomID, title, body, senderID string) {
 	if h.notifier == nil {
 		return
 	}
@@ -234,7 +234,7 @@ func (h *Hub) ChatMessagePush(recipients []string, roomID, roomName, senderID, s
 			continue
 		}
 		if h.NotifyIfOffline(uid, push.Message{
-			Type: "group-message", Title: roomName, Body: senderName + " sent a message",
+			Type: "group-message", Title: title, Body: body,
 			Tag: "chat-" + roomID, URL: "/dashboard?chat=" + roomID, TTL: 6 * time.Hour,
 		}) == 0 {
 			// Not sent (online or no device): the next message may push again.

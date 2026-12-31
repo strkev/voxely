@@ -36,12 +36,27 @@ const isCorner = (v: unknown): v is MiniCallCorner =>
     && ((v as MiniCallCorner).h === 'left' || (v as MiniCallCorner).h === 'right')
     && ((v as MiniCallCorner).v === 'top' || (v as MiniCallCorner).v === 'bottom');
 
+/** Inviting and calling friends into the current call, from any page (set by the room). */
+export interface CallPeople {
+    invite: (friendId: string) => void;
+    call: (friendId: string) => void;
+    /** This friend is already in the call. */
+    here: (friendId: string) => boolean;
+    /** Why calling (or inviting) this friend into the call is not possible. */
+    disabledReason: (friendId: string) => string | undefined;
+}
+
 interface CallState {
     /** Room the user is connected to (null = no call). */
     activeRoomId: string | null;
     setActiveRoomId: (id: string | null) => void;
     /** When the current call started (for the call timer). */
     startedAt: number | null;
+    people: CallPeople | null;
+    setPeople: (p: CallPeople | null) => void;
+    /** A room opened to meet someone: they are invited once we are in it. */
+    inviteOnJoin: { roomId: string; friendId: string } | null;
+    setInviteOnJoin: (i: { roomId: string; friendId: string } | null) => void;
     /** Ends the call: the room host unmounts and disconnects. */
     endCall: () => void;
     mode: MiniCallMode;
@@ -54,6 +69,10 @@ export const useCallStore = create<CallState>((set) => ({
     activeRoomId: null,
     setActiveRoomId: (id) => set(s => (s.activeRoomId === id ? {} : { activeRoomId: id, startedAt: id ? Date.now() : null })),
     startedAt: null,
+    people: null,
+    setPeople: (people) => set({ people }),
+    inviteOnJoin: null,
+    setInviteOnJoin: (inviteOnJoin) => set({ inviteOnJoin }),
     endCall: () => set({ activeRoomId: null, startedAt: null }),
     mode: load(MODE_KEY, isMode, 'float'),
     setMode: (mode) => { save(MODE_KEY, mode); set({ mode }); },

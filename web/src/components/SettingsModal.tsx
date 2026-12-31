@@ -4,11 +4,12 @@ import { useDevices } from '@/hooks/useDevices';
 import { DevicesTab } from '@/components/settings/MediaDevicesTab';
 import { InterfaceTab } from '@/components/settings/InterfaceTab';
 import { SoundsTab } from '@/components/settings/SoundsTab';
+import { PrivacyNotice } from '@/components/settings/PrivacyNotice';
 import { ProfileTab } from '@/components/settings/ProfileTab';
 import { SecurityTab } from '@/components/settings/SecurityTab';
 import { InvitesSection } from '@/components/settings/InvitesSection';
 import { SettingsNavButton } from '@/components/ui/SettingsNavButton';
-import { Settings, Mic, Palette, Bell, User, Lock, ChevronRight, ChevronLeft } from '@/lib/icons';
+import { Settings, Mic, Palette, Bell, User, Lock, ChevronRight, ChevronLeft, ShieldCheck } from '@/lib/icons';
 import { useAuthStore } from '@/store/useAuthStore';
 import type { SettingsTab } from '@/store/useUIStore';
 
@@ -37,6 +38,7 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
     );
     // Login & Security is a page inside the Account tab.
     const [securityOpen, setSecurityOpen] = useState(defaultTab === 'security');
+    const [privacyOpen, setPrivacyOpen] = useState(false);
     if (!user) return null;
 
     const selectTab = (id: TabId) => {
@@ -80,6 +82,21 @@ export function SettingsModal({ onClose, defaultTab }: SettingsModalProps) {
                             </div>
                             <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
                         </button>
+                        <button
+                            type="button"
+                            onClick={() => setPrivacyOpen(true)}
+                            className="w-full flex items-center gap-3 p-4 rounded-2xl border border-line-subtle bg-surface-2 hover:bg-tint transition-colors text-left"
+                        >
+                            <div className="w-10 h-10 shrink-0 rounded-2xl bg-surface flex items-center justify-center shadow-sm">
+                                <ShieldCheck className="w-5 h-5 text-primary" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                                <p className="text-sm font-bold text-text-main">Privacy notice</p>
+                                <p className="text-xs text-text-muted">What is stored, how and when</p>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-text-muted shrink-0" />
+                        </button>
+                        {privacyOpen && <PrivacyNotice onClose={() => setPrivacyOpen(false)} />}
                     </>
                 );
             default:

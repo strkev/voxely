@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useFriendsStore } from '@/store/useFriendsStore';
 
 export function useWindowWidth(defaultWidth: number = 1200) {
     const [windowWidth, setWindowWidth] = useState(typeof window !== 'undefined' ? window.innerWidth : defaultWidth);
@@ -28,6 +29,13 @@ export function useRightPanelLayout(width: number) {
     const windowWidth = useWindowWidth();
     const full = windowWidth - width < MIN_ROOM_WIDTH;
     return { full, width: full ? windowWidth : width };
+}
+
+/** Width of the docked friends list (on phones it is an overlay). */
+export function useFriendsListWidth() {
+    const windowWidth = useWindowWidth(1200);
+    const collapsed = useFriendsStore(s => s.isSidebarCollapsed);
+    return windowWidth < 640 ? 0 : collapsed ? 40 : 260;
 }
 
 export function useThemeBackground(theme: string, enabled = true) {

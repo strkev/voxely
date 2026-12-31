@@ -1,6 +1,6 @@
 import React from 'react';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
-import type { DecryptedChatMessage } from '@/lib/e2ee/group-chat';
+import type { TimelineMessage } from '@/lib/e2ee/chat-timeline';
 import { CARD_LABEL, cleanChoice, mentionSpans, type CardResponses, type ChatCard, type ChatMention, type ChatPoll } from '@/lib/chat-message';
 
 /** A poll with its votes counted, as the poll card shows it. */
@@ -49,7 +49,7 @@ export interface CardContext {
 }
 
 /** A stored group chat message as the chat panel shows it. */
-export function fromGroupMessage(m: DecryptedChatMessage & { history?: boolean }, cards?: CardContext): ChatMessage {
+export function fromGroupMessage(m: TimelineMessage, cards?: CardContext): ChatMessage {
     const undecryptable = m.text === null && !m.deleted;
     return {
         id: m.id,
@@ -67,6 +67,8 @@ export function fromGroupMessage(m: DecryptedChatMessage & { history?: boolean }
             : undefined,
         card: m.card && !m.deleted && !undecryptable ? { card: m.card, responses: cards?.responses[m.id] ?? {} } : undefined,
         mentions: m.deleted || undecryptable ? undefined : m.mentions,
+        notice: m.notice,
+        imported: m.imported,
     };
 }
 

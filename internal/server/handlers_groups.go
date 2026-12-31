@@ -38,7 +38,40 @@ func (s *Server) handleGroups(w http.ResponseWriter, r *http.Request, u store.Pu
 	for _, g := range groups {
 		out = append(out, s.groupView(g))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"groups": out})
+	directs, err := s.store.DirectChatsForUser(r.Context(), u.ID)
+	if err != nil {
+		s.internalError(w, "list 1:1 chats", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"groups": out, "directs": directs})
+}
+
+// handleOpenDirectChat returns the caller's 1:1 chat with a friend, made on
+// first use.
+func (s *Server) handleOpenDirectChat(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	fid := r.PathValue("friendId")
+	if !validate.UUID(fid) {
+		writeError(w, http.StatusBadRequest, "Invalid friend ID")
+		return
+	}
+	id, created, err := s.store.OpenDirectChat(r.Context(), validate.NewRoomID(), u.ID, fid)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusForbidden, "You can only chat with your friends")
+		return
+	}
+	if err != nil {
+		s.internalError(w, "open 1:1 chat", err)
+		return
+	}
+	g, err := s.store.ChatForUser(r.Context(), id, u.ID)
+	if err != nil {
+		s.internalError(w, "load 1:1 chat", err)
+		return
+	}
+	if created {
+		s.hub.GroupsChanged(fid)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"chat": g})
 }
 
 // friendsOnly keeps the ids that are friends of userID (deduplicated).
@@ -301,7 +334,7 @@ func (s *Server) handleSetGroupNotify(w http.ResponseWriter, r *http.Request, u 
 	if !readJSON(w, r, &req) {
 		return
 	}
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}

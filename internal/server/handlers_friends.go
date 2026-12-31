@@ -139,6 +139,7 @@ func (s *Server) handleAcceptRequest(w http.ResponseWriter, r *http.Request, u s
 	}
 	s.hub.InvalidateFriends(r.Context(), u.ID, fr.SenderID)
 	s.hub.EmitToUser(fr.SenderID, "friend:request-accepted", map[string]any{"requestId": id, "friend": u})
+	s.hub.GroupsChanged(u.ID, fr.SenderID) // an earlier 1:1 chat is back
 	// Exchange presence immediately.
 	if st, online := s.hub.Presence(u.ID); online {
 		s.hub.EmitToUser(fr.SenderID, "friend:online", map[string]any{"userId": u.ID, "status": st})
@@ -197,5 +198,6 @@ func (s *Server) handleRemoveFriend(w http.ResponseWriter, r *http.Request, u st
 	}
 	s.hub.InvalidateFriends(r.Context(), u.ID, fid)
 	s.hub.EmitToUser(fid, "friend:removed", map[string]string{"userId": u.ID})
+	s.hub.GroupsChanged(u.ID, fid) // their 1:1 chat is closed
 	writeJSON(w, http.StatusOK, map[string]string{"message": "Friend removed"})
 }

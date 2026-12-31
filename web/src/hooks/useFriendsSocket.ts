@@ -6,7 +6,9 @@ import { useRouter } from '@/lib/router';
 import { toast } from '@/lib/toast';
 import { useUIStore } from '@/store/useUIStore';
 import { showMentionToast, showReminderToast } from '@/lib/chat-reminder-toast';
-import { useGroupsStore } from '@/store/useGroupsStore';
+import { findChat, useGroupsStore } from '@/store/useGroupsStore';
+import type { StoredChatMessage } from '@/lib/e2ee/group-chat';
+import { collectSoon, storeMessages } from '@/lib/e2ee/local-chat';
 import { resetCalls, useCallsStore } from '@/store/useCallsStore';
 
 /**
@@ -29,6 +31,14 @@ function finishInRoomCall(call: OutgoingCall, outcome: NonNullable<OutgoingCall[
     setTimeout(() => {
         if (useFriendsStore.getState().outgoingCall === next) useFriendsStore.getState().clearOutgoingCall();
     }, ms);
+}
+
+/** Zero knowledge: the server only holds this message until we have it. */
+function keepHere(me: string, groupId: string, message: StoredChatMessage) {
+    storeMessages(me, groupId, [message]).then(
+        () => collectSoon(me, groupId),
+        () => {}, // no storage (private window): it stays on the server
+    );
 }
 
 export function useFriendsSocket(userId: string | null) {
@@ -109,12 +119,21 @@ export function useFriendsSocket(userId: string | null) {
         on('groups:changed', () => {
             void useGroupsStore.getState().fetchGroups();
         });
-        // Group chat badge: count messages from others in chats not open here.
-        on('chat:message', ({ groupId, message }: { groupId: string; message?: { senderId?: string } }) => {
+        // Chat badge: count messages from others in chats not open here.
+        on('chat:message', ({ groupId, message }: { groupId: string; message?: StoredChatMessage }) => {
             const groups = useGroupsStore.getState();
-            if (typeof groupId !== 'string' || groups.viewingChat === groupId) return;
-            if (message?.senderId && message.senderId === useAuthStore.getState().user?.id) return;
+            const me = useAuthStore.getState().user?.id;
+            if (typeof groupId !== 'string' || !message || !me) return;
+            if (message.held) keepHere(me, groupId, message);
+            // The first message of a chat someone else started.
+            if (groups.loaded && !findChat(groups, groupId)) void groups.fetchGroups();
+            if (message.senderId === me || message.silent || groups.viewingChat === groupId) return;
             groups.addUnread(groupId);
+        });
+        // Deleted while it waited here for someone.
+        on('chat:update', ({ groupId, message }: { groupId: string; message?: StoredChatMessage }) => {
+            const me = useAuthStore.getState().user?.id;
+            if (typeof groupId === 'string' && message?.held && me) keepHere(me, groupId, message);
         });
         // Mentioned with @ in a group chat that is not open here.
         on('chat:mention', (d: { groupId: string; groupName: string; senderName: string }) => {
@@ -257,7 +276,7 @@ export function useFriendsSocket(userId: string | null) {
             offs.forEach(off => off());
             socket.disconnect();
             useFriendsStore.getState().reset();
-            useGroupsStore.setState({ groups: [], loaded: false });
+            useGroupsStore.setState({ groups: [], directs: [], loaded: false });
             resetCalls();
         };
     }, [userId, setOnlineList, setUserOnline, setUserOffline, setUserStatus, setMyStatus, setInvitation, setOpenRooms, addIncomingRequest, removeIncomingRequest, removeOutgoingRequest, addFriend, removeFriendById, updateFriendProfile, fetchFriends, fetchRequests, setIncomingCall, clearIncomingCall, setOutgoingCall, clearOutgoingCall, router]);

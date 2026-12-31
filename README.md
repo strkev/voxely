@@ -19,9 +19,13 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
   Raumschlüssel wird pro Teilnehmer verschlüsselt verteilt und rotiert, sobald jemand den Raum
   verlässt. Der Server sieht nie einen Raumschlüssel. Sicherheitsnummern im Raum (Schild-Symbol)
   erlauben den Abgleich gegen Man-in-the-Middle.
-* **Chat:** In Räumen und Anrufen existieren Nachrichten nur im Speicher der Teilnehmer. Gruppen
-  haben einen dauerhaften Chat, den der Server nur Ende-zu-Ende-verschlüsselt speichert, mit
-  Karten wie Umfrage, Terminfindung (`/when`), Event und Checkliste.
+* **Chat:** In Räumen und Anrufen existieren Nachrichten nur im Speicher der Teilnehmer. Freunde
+  (1:1) und Gruppen haben einen dauerhaften Chat, den der Server nur Ende-zu-Ende-verschlüsselt
+  speichert, mit Karten wie Umfrage, Terminfindung (`/when`), Event und Checkliste.
+* **Zero Knowledge pro Chat:** Auf Wunsch liegen die Nachrichten nur auf den Geräten der
+  Beteiligten. Ist jemand offline, wartet eine Nachricht verschlüsselt auf dem Server, bis alle sie
+  haben, und wird dann gelöscht. Chats lassen sich als Backup (auch mit Passwort) oder Text
+  exportieren und auf einem Gerät wieder importieren.
 * **Freunde, Anrufe, Einladungen:** Freundesliste mit Online-Status, Direktanrufe,
   Raumeinladungen. Freunde lassen sich auch anrufen, wenn sie offline sind (per Push).
   Eine Anrufliste zeigt verpasste Anrufe der letzten 30 Tage.
@@ -210,7 +214,7 @@ Beim ersten Start wird `.env.development` angelegt – dort ggf. `DATABASE_URL` 
 | `make` | Frontend + Binary für diesen Rechner (`bin/voxely`) |
 | `make test` | Go-Tests; Integrationstest mit `VOXELY_TEST_DATABASE_URL=postgres://…` (löscht diese DB!) |
 | `make test-web` | Frontend-Tests in Node: Verschlüsselung (Konto, Gruppenchat, Anruf-Schlüssel) gegen einen nachgebauten, auch böswilligen Server, Lautstärke-Ausgleich |
-| `make test-e2e` | Ganze Anrufe in echten Browsern: Ton, Gruppenchat, Dateien, Gäste, eingefrorener Tab, Lautstärke, Passwort-Reset, Medienserver weg. Braucht Chrome, `livekit-server` und `VOXELY_E2E_DATABASE_URL=postgres://…` (eigene Test-DB) |
+| `make test-e2e` | Ganze Anrufe in echten Browsern: Ton, Gruppen- und 1:1-Chat, Zero Knowledge, Export und Import, Dateien, Gäste, eingefrorener Tab, Lautstärke, Passwort-Reset, Medienserver weg. Braucht Chrome, `livekit-server` und `VOXELY_E2E_DATABASE_URL=postgres://…` (eigene Test-DB) |
 | `make check` | `go vet`, staticcheck, govulncheck, TypeScript-Typprüfung |
 | `make release` | Linux amd64/arm64-Binaries + `SHA256SUMS` in `bin/` |
 

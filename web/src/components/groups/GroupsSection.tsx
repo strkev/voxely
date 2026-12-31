@@ -129,6 +129,7 @@ export function GroupsSection() {
     const loaded = useGroupsStore(s => s.loaded);
     const saveLayout = useGroupsStore(s => s.saveLayout);
     const setGroupChatId = useUIStore(s => s.setGroupChatId);
+    const directs = useGroupsStore(s => s.directs);
     const params = useSearchParams();
     const router = useRouter();
     const [creating, setCreating] = useState(false);
@@ -144,9 +145,10 @@ export function GroupsSection() {
     const chatParam = params.get('chat');
     useEffect(() => {
         if (!chatParam || !loaded) return;
-        if (groups.some(g => g.id === chatParam)) setGroupChatId(chatParam);
         router.replace('/dashboard');
-    }, [chatParam, loaded, groups, setGroupChatId, router]);
+        if (groups.some(g => g.id === chatParam)) setGroupChatId(chatParam);
+        else if (directs.some(d => d.id === chatParam)) useUIStore.getState().setDirectChatId(chatParam);
+    }, [chatParam, loaded, groups, directs, setGroupChatId, router]);
     // Leaving the dashboard closes the chat.
     useEffect(() => () => setGroupChatId(null), [setGroupChatId]);
 

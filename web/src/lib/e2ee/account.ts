@@ -224,7 +224,19 @@ async function prelogin(name: string): Promise<Prelogin> {
     return r.data;
 }
 
-function newKdf(): KdfParams {
+/** A key for a password that is not the account's (a chat backup file). */
+export async function filePasswordKey(password: string, kdf: KdfParams): Promise<CryptoKey> {
+    const stretched = await argon2id(password, kdf);
+    const base = await crypto.subtle.importKey('raw', stretched as Uint8Array<ArrayBuffer>, 'HKDF', false, ['deriveKey']);
+    stretched.fill(0);
+    return crypto.subtle.deriveKey(
+        { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: new TextEncoder().encode('voxely/v1/chat-export') },
+        base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
+    );
+}
+
+/** Current parameters with a fresh salt. */
+export function newKdf(): KdfParams {
     return { salt: b64(crypto.getRandomValues(new Uint8Array(16))), ...DEFAULT_KDF };
 }
 

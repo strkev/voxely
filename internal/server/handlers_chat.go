@@ -13,16 +13,36 @@ import (
 	"github.com/strkev/voxely/internal/validate"
 )
 
-// Group chat: persistent and end-to-end encrypted (see store/chat.go and
-// KONZEPT_GRUPPENCHAT.md). The server checks membership, epochs and sizes;
-// it never sees a key or a plaintext. Every endpoint is members only.
+// Stored chat of a group or of two friends: end-to-end encrypted (see
+// store/chat.go and KONZEPT_GRUPPENCHAT.md). The server checks membership,
+// epochs and sizes; it never sees a key or a plaintext. Every endpoint is
+// members only. For zero knowledge chats see store/heldchat.go.
+
+// chatActor loads the chat (a group or a 1:1 chat) for one of its members.
+func (s *Server) chatActor(w http.ResponseWriter, r *http.Request, u store.PublicUser) (store.Group, bool) {
+	id := r.PathValue("id")
+	if !validate.RoomID(id) {
+		writeError(w, http.StatusNotFound, "Chat not found")
+		return store.Group{}, false
+	}
+	g, err := s.store.ChatForUser(r.Context(), id, u.ID)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "Chat not found")
+		return g, false
+	}
+	if err != nil {
+		s.internalError(w, "load chat", err)
+		return g, false
+	}
+	return g, true
+}
 
 // handleChatKeys returns everything a member's browser needs to read and
 // write: the current epoch and whether it is still valid, the epoch keys
 // wrapped for the caller, and the members' public account keys (to wrap the
 // next epoch for them).
 func (s *Server) handleChatKeys(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -55,7 +75,7 @@ func (s *Server) handleCreateChatEpoch(w http.ResponseWriter, r *http.Request, u
 	if !readJSONLimit(w, r, &req, 64<<10) {
 		return
 	}
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -81,7 +101,7 @@ func (s *Server) handleCreateChatEpoch(w http.ResponseWriter, r *http.Request, u
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "The group members changed", "code": "members_changed"})
 		return
 	case errors.Is(err, store.ErrNoAccountKeys):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Sign in again to unlock the group chat", "code": "no_account_keys"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Sign in again to unlock the chat", "code": "no_account_keys"})
 		return
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "Group not found")
@@ -95,7 +115,7 @@ func (s *Server) handleCreateChatEpoch(w http.ResponseWriter, r *http.Request, u
 }
 
 func (s *Server) handleChatMessages(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -133,12 +153,15 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 		// Members named with @ in the (encrypted) text: they get a push even
 		// with the group muted. The server learns who, not what.
 		Mentions []string `json:"mentions"`
+		// An encrypted change to an earlier message (zero knowledge chats):
+		// no badge and no push. The server learns that, not which change.
+		Silent bool `json:"silent"`
 	}
 	// Base64 makes the ciphertext a third larger.
 	if !readJSONLimit(w, r, &req, store.MaxChatCiphertext*4/3+1024) {
 		return
 	}
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -146,8 +169,7 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusTooManyRequests, "You are sending messages too fast.")
 		return
 	}
-	// 12-byte IV + 16-byte tag at least.
-	if !validate.UUID(req.ID) || req.Epoch < 1 || len(req.Ciphertext) < 28 || len(req.Ciphertext) > store.MaxChatCiphertext {
+	if !validChatMessage(req.ID, req.Epoch, req.Ciphertext) {
 		writeError(w, http.StatusBadRequest, "Invalid message")
 		return
 	}
@@ -156,22 +178,15 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 		writeError(w, http.StatusBadRequest, "Invalid mentions")
 		return
 	}
-	m, err := s.store.PostChatMessage(r.Context(), g.ID, u.ID, req.ID, req.Epoch, req.Ciphertext)
-	switch {
-	case errors.Is(err, store.ErrEpochStale):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "The chat key changed", "code": "epoch_stale"})
-		return
-	case errors.Is(err, store.ErrConflict):
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Message already sent", "code": "duplicate"})
-		return
-	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "Group not found")
-		return
-	case err != nil:
-		s.internalError(w, "post chat message", err)
+	m, err := s.store.PostChatMessage(r.Context(), g.ID, u.ID, store.NewChatMessage{ID: req.ID, Epoch: req.Epoch, Ciphertext: req.Ciphertext, Silent: req.Silent})
+	if !s.postChatError(w, err, "post chat message") {
 		return
 	}
 	s.hub.ChatMessage(memberIDs(g), g.ID, m)
+	if req.Silent {
+		writeJSON(w, http.StatusCreated, map[string]any{"message": m})
+		return
+	}
 	// The sender has read everything up to their own message.
 	if err := s.store.MarkGroupChatRead(r.Context(), g.ID, u.ID, m.Seq); err != nil {
 		slog.Warn("mark own message read", "err", err)
@@ -179,10 +194,131 @@ func (s *Server) handlePostChatMessage(w http.ResponseWriter, r *http.Request, u
 	if notify, err := s.store.GroupMemberIDs(r.Context(), g.ID, true); err != nil {
 		slog.Error("chat push members", "err", err)
 	} else {
-		s.hub.ChatMessagePush(without(notify, mentioned), g.ID, g.Name, u.ID, u.Name)
+		title, body := g.Name, u.Name+" sent a message"
+		if g.Kind == store.KindDirect {
+			title, body = u.Name, "sent you a message"
+		}
+		s.hub.ChatMessagePush(without(notify, mentioned), g.ID, title, body, u.ID)
 	}
 	s.hub.ChatMentionPush(mentioned, g.ID, g.Name, u.Name)
 	writeJSON(w, http.StatusCreated, map[string]any{"message": m})
+}
+
+// validChatMessage: 12-byte IV + 16-byte tag at least.
+func validChatMessage(id string, epoch int, ciphertext []byte) bool {
+	return validate.UUID(id) && epoch >= 1 && len(ciphertext) >= 28 && len(ciphertext) <= store.MaxChatCiphertext
+}
+
+// postChatError answers a message that was not stored; true when err is nil.
+func (s *Server) postChatError(w http.ResponseWriter, err error, what string) bool {
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, store.ErrEpochStale):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "The chat key changed", "code": "epoch_stale"})
+	case errors.Is(err, store.ErrConflict):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Message already sent", "code": "duplicate"})
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "Chat not found")
+	default:
+		s.internalError(w, what, err)
+	}
+	return false
+}
+
+// handleSetZeroKnowledge switches zero knowledge for everyone in the chat:
+// either friend in a 1:1 chat, the owner and admins in a group. The request
+// carries the encrypted notice for the members, so both happen or neither.
+func (s *Server) handleSetZeroKnowledge(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	var req struct {
+		On     bool `json:"on"`
+		Notice struct {
+			ID         string `json:"id"`
+			Epoch      int    `json:"epoch"`
+			Ciphertext []byte `json:"ciphertext"`
+		} `json:"notice"`
+	}
+	if !readJSONLimit(w, r, &req, 4<<10) {
+		return
+	}
+	g, ok := s.chatActor(w, r, u)
+	if !ok {
+		return
+	}
+	if g.Kind == store.KindGroup && g.MyRole == store.RoleMember {
+		writeError(w, http.StatusForbidden, "Only the group's admins can change this")
+		return
+	}
+	if !s.chatLimiter.Allow(u.ID) {
+		writeError(w, http.StatusTooManyRequests, "You are switching too fast.")
+		return
+	}
+	if !validChatMessage(req.Notice.ID, req.Notice.Epoch, req.Notice.Ciphertext) {
+		writeError(w, http.StatusBadRequest, "Invalid notice")
+		return
+	}
+	m, err := s.store.SetZeroKnowledge(r.Context(), g.ID, u.ID, req.On, store.NewChatMessage{
+		ID: req.Notice.ID, Epoch: req.Notice.Epoch, Ciphertext: req.Notice.Ciphertext,
+	})
+	if errors.Is(err, store.ErrUnchanged) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Someone else just switched it", "code": "unchanged"})
+		return
+	}
+	if !s.postChatError(w, err, "set zero knowledge") {
+		return
+	}
+	s.hub.ChatMessage(memberIDs(g), g.ID, m)
+	s.hub.GroupsChanged(memberIDs(g)...)
+	writeJSON(w, http.StatusOK, map[string]any{"message": m})
+}
+
+// handleHeldMessages returns messages waiting to be stored by the caller's
+// browser: ?after=seq.
+func (s *Server) handleHeldMessages(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	g, ok := s.chatActor(w, r, u)
+	if !ok {
+		return
+	}
+	var after int64
+	if v := r.URL.Query().Get("after"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "Invalid cursor")
+			return
+		}
+		after = n
+	}
+	held, err := s.store.HeldMessages(r.Context(), g.ID, u.ID, after, store.ChatPageMax)
+	if err != nil {
+		s.internalError(w, "held messages", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, held)
+}
+
+// handleMarkStored: the caller's browser has stored the held messages up to
+// seq. Those everyone has are deleted.
+func (s *Server) handleMarkStored(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	var req struct {
+		Seq   int64 `json:"seq"`
+		Round int   `json:"round"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	g, ok := s.chatActor(w, r, u)
+	if !ok {
+		return
+	}
+	if req.Seq < 1 {
+		writeError(w, http.StatusBadRequest, "Invalid position")
+		return
+	}
+	if _, err := s.store.MarkStored(r.Context(), g.ID, u.ID, req.Round, req.Seq); err != nil {
+		s.internalError(w, "mark stored", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleEditChatMessage replaces the ciphertext of one of the caller's own
@@ -194,7 +330,7 @@ func (s *Server) handleEditChatMessage(w http.ResponseWriter, r *http.Request, u
 	if !readJSONLimit(w, r, &req, store.MaxChatCiphertext*4/3+1024) {
 		return
 	}
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -218,7 +354,7 @@ func (s *Server) handleEditChatMessage(w http.ResponseWriter, r *http.Request, u
 // handleDeleteChatMessage deletes the text of one of the caller's own
 // messages for everyone. A tombstone stays in its place.
 func (s *Server) handleDeleteChatMessage(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -244,7 +380,7 @@ func (s *Server) handleDeleteChatMessage(w http.ResponseWriter, r *http.Request,
 
 // handleChatPins lists the pinned messages the caller can read.
 func (s *Server) handleChatPins(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -259,7 +395,7 @@ func (s *Server) handleChatPins(w http.ResponseWriter, r *http.Request, u store.
 // handlePinChatMessage pins (PUT) or unpins (DELETE) a message for the whole
 // group. Any member can, for a message they can read.
 func (s *Server) handlePinChatMessage(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -283,7 +419,7 @@ func (s *Server) handlePinChatMessage(w http.ResponseWriter, r *http.Request, u 
 // handleChatResponses returns the encrypted responses to some cards (votes,
 // RSVPs, ticked items, random seeds): ?ids=id,id.
 func (s *Server) handleChatResponses(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -316,7 +452,7 @@ func (s *Server) handleRespondToCard(w http.ResponseWriter, r *http.Request, u s
 	if r.Method == http.MethodPut && !readJSONLimit(w, r, &req, store.MaxChatResponse*4/3+256) {
 		return
 	}
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -351,7 +487,7 @@ func (s *Server) handleRespondToCard(w http.ResponseWriter, r *http.Request, u s
 
 // handleChatReminders lists the caller's reminders in a group.
 func (s *Server) handleChatReminders(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -373,7 +509,7 @@ func (s *Server) handleChatReminder(w http.ResponseWriter, r *http.Request, u st
 	if r.Method == http.MethodPut && !readJSONLimit(w, r, &req, 256) {
 		return
 	}
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}
@@ -412,6 +548,8 @@ func (s *Server) chatMessageError(w http.ResponseWriter, err error, what string)
 		writeError(w, http.StatusForbidden, "You can only change your own messages")
 	case errors.Is(err, store.ErrMessageDeleted):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "The message was deleted", "code": "deleted"})
+	case errors.Is(err, store.ErrMessageHeld):
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "This chat was switched to zero knowledge", "code": "held"})
 	case errors.Is(err, store.ErrEditWindow):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "Messages can only be edited for 30 minutes", "code": "edit_window"})
 	case errors.Is(err, store.ErrEpochStale):
@@ -435,7 +573,7 @@ func (s *Server) handleChatRead(w http.ResponseWriter, r *http.Request, u store.
 		writeError(w, http.StatusBadRequest, "Invalid position")
 		return
 	}
-	g, ok := s.groupActor(w, r, u)
+	g, ok := s.chatActor(w, r, u)
 	if !ok {
 		return
 	}

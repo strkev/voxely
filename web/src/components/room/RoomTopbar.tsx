@@ -12,12 +12,13 @@ import { toast } from '@/lib/toast';
 import { GroupSettings } from '@/components/groups/GroupModals';
 import { RightPanel } from '@/components/room/RightPanel';
 import { CameraEffectsPanel } from '@/components/room/CameraEffectsPanel';
-import { useGroupsStore } from '@/store/useGroupsStore';
 import type { ChatMention, ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 import type { CardView, PollView } from '@/components/chat/utils';
 import { fromGroupMessage, pollView, previewText } from '@/components/chat/utils';
 import { User, useAuthStore } from '@/store/useAuthStore';
+import { storageNote } from '@/components/chat/ChatPrivacy';
+import { useDirectUnread, useGroupsStore } from '@/store/useGroupsStore';
 import { GuestInviteButton } from '@/components/room/GuestInvite';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
 
@@ -48,6 +49,10 @@ export interface ChatMessage {
     card?: CardView;
     /** Members named with @ in the text. */
     mentions?: ChatMention[];
+    /** Not a message: zero knowledge was switched on or off by this person. */
+    notice?: { on: boolean };
+    /** From a backup file on this device: read only, nobody vouches for it. */
+    imported?: boolean;
 }
 
 export interface TypingUser {
@@ -102,6 +107,7 @@ export function RoomTopbar({
     handleShowToast,
 }: RoomTopbarProps) {
     const setFriendsSidebarOpen = useUIStore(s => s.setFriendsSidebarOpen);
+    const friendsNews = incomingRequests.length + useDirectUnread();
     const chatOpen = useUIStore(s => s.chatOpen);
     const setChatOpen = useUIStore(s => s.setChatOpen);
     const unread = useUIStore(s => s.unread);
@@ -234,7 +240,7 @@ export function RoomTopbar({
             const lastMsg = messages[messages.length - 1];
             
             // Only process if it's a message from someone else and we haven't processed it yet
-            if (!lastMsg.history && lastMsg.userId !== user?.id && lastNotifiedMsgIdRef.current !== lastMsg.id) {
+            if (!lastMsg.history && !lastMsg.notice && lastMsg.userId !== user?.id && lastNotifiedMsgIdRef.current !== lastMsg.id) {
                 lastNotifiedMsgIdRef.current = lastMsg.id;
                 
                 if (!chatOpen) {
@@ -273,9 +279,9 @@ export function RoomTopbar({
             >
                 <div className="relative flex items-center justify-center">
                     <Users className="w-4 h-4" />
-                    {incomingRequests.length > 0 && (
+                    {friendsNews > 0 && (
                         <span className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-danger-strong text-xs font-bold text-white border border-white/90 sm:border-white shadow-sm pointer-events-none">
-                            {badgeCount(incomingRequests.length)}
+                            {badgeCount(friendsNews)}
                         </span>
                     )}
                 </div>
@@ -356,7 +362,7 @@ export function RoomTopbar({
                 respond={respondToCard}
                 nameOf={nameOf}
                 reminders={isGroup ? groupChat.reminders : undefined}
-                remind={isGroup ? remind : undefined}
+                remind={isGroup && !group?.zeroKnowledge ? remind : undefined}
                 memberNames={participants.map(p => p.name || nameOf(p.identity))}
                 mentionables={mentionables}
                 cardKinds={isGroup ? ['event', 'when', 'checklist', 'random', 'countdown'] : ['checklist', 'random', 'countdown']}
@@ -379,6 +385,7 @@ export function RoomTopbar({
                 maxFileSize={maxFileSize}
                 title={isGroup ? 'Group Chat' : undefined}
                 persistent={isGroup}
+                storageNote={group ? storageNote(group) : undefined}
                 unavailableText={chatUnavailable}
                 hasOlder={isGroup && groupChat.hasMore}
                 loadingOlder={groupChat.loadingOlder}

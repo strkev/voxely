@@ -4,7 +4,10 @@ import { useRouter } from '@/lib/router';
 import { Button } from '@/components/ui/Button';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useFriendsStore, Friend } from '@/store/useFriendsStore';
+import { useCallStore } from '@/store/useCallStore';
 import { useFriends } from '@/components/FriendsProvider';
+import { DirectChatPanel } from '@/components/direct/DirectChatPanel';
+import { openDirectChat } from '@/lib/open-chat';
 import { FriendsSidebar } from '@/components/FriendsSidebar';
 import { FriendRequestsModal } from '@/components/FriendRequestsModal';
 import { RoomInviteBanner } from '@/components/RoomInviteBanner';
@@ -19,6 +22,8 @@ import { toast } from '@/lib/toast';
 import { useUIStore } from '@/store/useUIStore';
 import { MobileFriendsButton } from '@/components/MobileFriendsButton';
 import { preloadRoom } from '@/components/call/CallHost';
+
+const openChat = (friendId: string) => void openDirectChat(friendId, 'page');
 
 export default function DashboardPage() {
     const [mounted, setMounted] = useState(false);
@@ -38,7 +43,14 @@ export default function DashboardPage() {
     const { isActive, currentStep, steps, nextStep, prevStep, endTutorial } = useTutorialStore();
     const currentTutorialStep = steps[currentStep];
 
+
     const { initiateCall } = useFriends();
+    /** From the call list; with a call going on (minimised) into that one. */
+    const callFriend = (friendId: string) => {
+        const people = useCallStore.getState().people;
+        if (people) people.call(friendId);
+        else initiateCall(friendId);
+    };
 
     useEffect(() => {
         setMounted(true);
@@ -85,7 +97,7 @@ export default function DashboardPage() {
         <div className="flex flex-1 h-[calc(100dvh-var(--header-height))]">
             {/* Friends Sidebar – hidden on mobile by default, toggled via button */}
             <div className={`hidden sm:block`}>
-                <FriendsSidebar onOpenRequests={() => setShowFriendsModal(true)} onCall={initiateCall} />
+                <FriendsSidebar onOpenRequests={() => setShowFriendsModal(true)} onOpenChat={openChat} onCall={callFriend} />
             </div>
 
             {/* Mobile Friends Sidebar Overlay */}
@@ -96,7 +108,8 @@ export default function DashboardPage() {
                         <FriendsSidebar
                             onOpenRequests={() => setShowFriendsModal(true)}
                             onClose={() => setMobileFriendsOpen(false)}
-                            onCall={initiateCall}
+                            onOpenChat={openChat}
+                            onCall={callFriend}
                         />
                     </div>
                 </div>
@@ -276,6 +289,8 @@ export default function DashboardPage() {
                 </div>
 
             </div>
+
+            <DirectChatPanel at="page" />
 
             {/* Room Invite Banner */}
             <RoomInviteBanner />

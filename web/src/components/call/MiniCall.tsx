@@ -17,6 +17,7 @@ import { create } from '@/lib/store';
 import { useCallStore } from '@/store/useCallStore';
 import { leaveAsGuest } from '@/lib/guest';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useUIStore } from '@/store/useUIStore';
 import { useFriendsStore } from '@/store/useFriendsStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { getContrastColor } from '@/lib/colors';
@@ -28,8 +29,9 @@ import { useCompactUI } from '@/hooks/useRoomHooks';
 // ─── Frame: position and size of the room container ──────────────────────────
 
 const MARGIN = 16;
-/** Phones: keep clear of the floating friends button (bottom right). */
-const bottomInset = (vw: number) => (vw < 640 ? 88 : MARGIN);
+/** Keep clear of the floating friends button (phones) and of the box one writes a message in. */
+const bottomInset = (vw: number, chatOpen = !!openChat(useUIStore.getState())) => (vw < 640 || chatOpen ? 88 : MARGIN);
+const openChat = (s: { directChatId: string | null; groupChatId: string | null }) => s.directChatId ?? s.groupChatId;
 const headerHeight = () => (document.querySelector('header') as HTMLElement | null)?.offsetHeight ?? 64;
 
 function useViewportWidth() {
@@ -61,6 +63,7 @@ export function useMiniFrame(mini: boolean): { className: string; style: CSSProp
     const corner = useCallStore(s => s.corner);
     const dragPos = useDragStore(s => s.pos);
     const vw = useViewportWidth();
+    const chatOpen = useUIStore(s => !!openChat(s));
 
     if (!mini) return { className: 'fixed inset-0 top-(--header-height) overflow-hidden transition-[padding] duration-300 bg-background', style: {} };
 
@@ -69,7 +72,7 @@ export function useMiniFrame(mini: boolean): { className: string; style: CSSProp
     // (resizing the window or switching float ↔ bar keeps that corner).
     const pos: CSSProperties = dragPos
         ? { left: dragPos.left, top: dragPos.top }
-        : { [corner.h]: MARGIN, [corner.v]: corner.v === 'top' ? headerHeight() + MARGIN : bottomInset(vw) };
+        : { [corner.h]: MARGIN, [corner.v]: corner.v === 'top' ? headerHeight() + MARGIN : bottomInset(vw, chatOpen) };
     return {
         // Height animates when folding window ↔ bar; the anchored corner stays put.
         className: 'fixed z-(--z-call-mini) overflow-hidden rounded-2xl bg-surface border border-line shadow-2xl group/mini touch-none transition-[height] duration-300 ease-out',

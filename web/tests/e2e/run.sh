@@ -24,11 +24,13 @@ webhook: {api_key: $KEY, urls: ["http://127.0.0.1:28080/api/livekit/webhook"]}
 logging: {level: warn}
 EOF
 PIDS=
-trap 'kill $PIDS 2>/dev/null || true' EXIT
+# Asked nicely, LiveKit waits for running calls and keeps its ports for the next run.
+trap 'kill -9 $PIDS 2>/dev/null || true' EXIT
 "$LIVEKIT" --config "$WORK_DIR/livekit.yaml" >"$WORK_DIR/livekit.log" 2>&1 &
 LIVEKIT_PID=$!
 PIDS=$LIVEKIT_PID
 case $BIN in /*) ;; *) BIN=$PWD/$BIN ;; esac
+export VOXELY_TRUST_PROXY=true # every page says who it is (browser.mjs)
 export VOXELY_BIN="$BIN" DATABASE_URL="$VOXELY_E2E_DATABASE_URL" VOXELY_ENV=development
 export VOXELY_PUBLIC_ORIGIN=http://localhost:28080 ORIGIN=http://localhost:28080 INVITE_CODE=E2ECODE1 WORK_DIR LIVEKIT_PID
 VOXELY_HTTP_ADDR=127.0.0.1:28080 INVITE_CODES=$INVITE_CODE LIVEKIT_API_KEY=$KEY LIVEKIT_API_SECRET=$SECRET \

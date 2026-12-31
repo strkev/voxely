@@ -659,6 +659,12 @@ func (h *Hub) RunJanitor(ctx context.Context) {
 		if n, err := h.store.PurgeCalls(ctx, store.CallHistoryAge); err == nil && n > 0 {
 			slog.Info("purged old calls", "count", n)
 		}
+		if n, err := h.store.PurgeClosedChats(ctx, store.ClosedChatAge); err == nil && n > 0 {
+			slog.Info("purged closed 1:1 chats", "count", n)
+		}
+		if n, err := h.store.PurgeDelivered(ctx); err == nil && n > 0 {
+			slog.Info("purged delivered messages", "count", n)
+		}
 		h.mu.Lock()
 		for k, pc := range h.pendingCalls {
 			if time.Now().After(pc.deadline) {

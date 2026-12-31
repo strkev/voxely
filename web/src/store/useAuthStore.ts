@@ -3,6 +3,7 @@ import { api } from '@/lib/api';
 import { realtime } from '@/lib/realtime';
 import { resetIdentity } from '@/lib/e2ee/identity';
 import { forgetAccountKeys, passwordChange, passwordProof } from '@/lib/e2ee/account';
+import { forgetLocalChat } from '@/lib/e2ee/local-chat';
 
 export interface User {
     id: string;
@@ -77,6 +78,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
         realtime.disconnect();
         await resetIdentity();
         await forgetAccountKeys();
+        await forgetLocalChat(user.id);
         set({ user: null });
         return null;
     },

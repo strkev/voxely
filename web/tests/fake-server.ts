@@ -32,6 +32,10 @@ export interface Message {
     createdAt: string;
     ciphertext: string | null;
     editedAt?: string;
+    deletedAt?: string;
+    pinnedAt?: string;
+    held?: boolean;
+    silent?: boolean;
 }
 
 export interface StoredResponse {
@@ -49,6 +53,11 @@ interface Group {
     keys: EpochKey[];
     messages: Message[];
     responses: StoredResponse[];
+    /** Zero knowledge (see internal/store/heldchat.go). */
+    zk: boolean;
+    round: number;
+    stored: Map<string, number>;
+    seq: number;
 }
 
 const json = (status: number, body: unknown) =>
@@ -94,7 +103,7 @@ export class FakeServer {
     }
 
     createGroup(id: string, members: string[]) {
-        this.groups.set(id, { members: new Set(members), epoch: 0, current: false, keys: [], messages: [], responses: [] });
+        this.groups.set(id, { members: new Set(members), epoch: 0, current: false, keys: [], messages: [], responses: [], zk: false, round: 0, stored: new Map(), seq: 0 });
     }
 
     setMembers(group: string, members: string[]) {
@@ -181,15 +190,58 @@ export class FakeServer {
         }
         if (rest === 'messages' && method === 'POST') {
             if (!g.current || b.epoch !== g.epoch) return json(409, { error: 'stale', code: 'epoch_stale' });
-            const msg: Message = { id: b.id, seq: g.messages.length + 1, epoch: b.epoch, senderId: me.id, senderName: me.name, createdAt: new Date().toISOString(), ciphertext: b.ciphertext };
+            const held = g.zk || !!b.silent;
+            const msg: Message = {
+                id: b.id, seq: ++g.seq, epoch: b.epoch, senderId: me.id, senderName: me.name, createdAt: new Date().toISOString(), ciphertext: b.ciphertext,
+                ...(held ? { held } : {}), ...(b.silent ? { silent: true } : {}),
+            };
             g.messages.push(msg);
             return json(201, { message: msg });
+        }
+        const readable = (x: Message) => g.keys.some(k => k.epoch === x.epoch && k.userId === me.id);
+        if (rest === 'messages') {
+            const before = Number(url.searchParams.get('before') ?? 0) || Infinity;
+            const limit = Number(url.searchParams.get('limit') ?? 50);
+            const page = g.messages.filter(x => x.seq < before && readable(x)).slice(-limit);
+            return json(200, { messages: page, hasMore: page.length === limit });
+        }
+        if (rest === 'pins') return json(200, { pins: g.messages.filter(x => x.pinnedAt && x.ciphertext && readable(x)) });
+        if (rest === 'zero-knowledge') {
+            if (!g.current || b.notice.epoch !== g.epoch) return json(409, { error: 'stale', code: 'epoch_stale' });
+            if (g.zk === b.on) return json(409, { error: 'unchanged', code: 'unchanged' });
+            g.zk = b.on;
+            if (b.on) {
+                g.round++;
+                g.stored = new Map();
+                g.messages.forEach(x => (x.held = true));
+            }
+            const msg: Message = { id: b.notice.id, seq: ++g.seq, epoch: b.notice.epoch, senderId: me.id, senderName: me.name, createdAt: new Date().toISOString(), ciphertext: b.notice.ciphertext, held: true, silent: true };
+            g.messages.push(msg);
+            return json(200, { message: msg });
+        }
+        if (rest === 'held') {
+            const after = Number(url.searchParams.get('after') ?? 0);
+            const page = g.messages.filter(x => x.held && x.seq > after && readable(x)).slice(0, 100);
+            return json(200, { messages: page, responses: g.responses.filter(r => page.some(x => x.id === r.messageId)), hasMore: page.length === 100, round: g.round });
+        }
+        if (rest === 'stored') {
+            if (b.round !== g.round) return json(204, null);
+            g.stored.set(me.id, Math.max(g.stored.get(me.id) ?? 0, Math.min(b.seq, g.seq)));
+            g.messages = g.messages.filter(x => !x.held || g.keys.some(k => k.epoch === x.epoch && g.members.has(k.userId) && (g.stored.get(k.userId) ?? 0) < x.seq));
+            return json(204, null);
         }
         const edit = rest.match(/^messages\/([^/]+)$/);
         if (edit && method === 'PATCH') {
             const msg = g.messages.find(x => x.id === edit[1] && x.senderId === me.id);
             if (!msg) return json(404, { error: 'Not found' });
+            if (msg.held) return json(409, { error: 'held', code: 'held' });
             Object.assign(msg, { ciphertext: b.ciphertext, editedAt: new Date().toISOString() });
+            return json(200, { message: msg });
+        }
+        if (edit && method === 'DELETE') {
+            const msg = g.messages.find(x => x.id === edit[1] && x.senderId === me.id);
+            if (!msg) return json(404, { error: 'Not found' });
+            Object.assign(msg, { ciphertext: null, deletedAt: new Date().toISOString() });
             return json(200, { message: msg });
         }
         const resp = rest.match(/^messages\/([^/]+)\/response$/);

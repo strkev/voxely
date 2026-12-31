@@ -1,12 +1,12 @@
 import { badgeCount } from '@/lib/badge';
 import React, { useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert, Pin, Search } from '@/lib/icons';
+import { MessageSquare, ChevronRight, ChevronDown, ShieldCheck, ShieldAlert, ShieldOff, Pin, Search, X } from '@/lib/icons';
 import { ChatSearchBar, searchableText } from '@/components/chat/ChatSearch';
 import type { FileTransferInfo } from '@/lib/file-utils';
 import { ChatMessage, TypingUser } from '@/components/room/RoomTopbar';
 import { Mascot } from '@/components/voxy';
-import { useRightPanelLayout } from '@/hooks/useRoomHooks';
+import { useFriendsListWidth, useRightPanelLayout, useWindowWidth } from '@/hooks/useRoomHooks';
 
 // ── Extracted sub-components ──────────────────────────────────────────────────
 import { MessageBubble } from '@/components/chat/MessageBubble';
@@ -17,6 +17,8 @@ import { MessageMenu } from '@/components/chat/MessageMenu';
 import { CHAT_EDIT_WINDOW_MS, REPLY_EXCERPT, findMentions, newPoll, type CardKind, type ChatCard, type ChatMention, type ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 import { CardComposer, type CardDraft } from '@/components/chat/cards/CardComposer';
+import { usePathname } from '@/lib/router';
+import { useCallStore } from '@/store/useCallStore';
 import { CardActionsProvider, formatWhen, type CardActions } from '@/components/chat/cards/context';
 import { PollComposer } from '@/components/chat/PollComposer';
 import { previewText } from '@/components/chat/utils';
@@ -79,8 +81,18 @@ interface ChatSidebarProps {
     maxFileSize?: number;
     // Stored history (group chat)
     title?: string;
-    /** Messages are kept (group chat): different empty state and notes. */
+    /** Messages are kept (group and 1:1 chat): different empty state and notes. */
     persistent?: boolean;
+    /** Where they are kept (see storageNote). */
+    storageNote?: string;
+    /** Covers the dashboard next to the friends list, instead of a panel at the right. */
+    fill?: boolean;
+    /** Replaces icon and title at the left of the header. */
+    heading?: React.ReactNode;
+    /** More buttons in the header. */
+    headerActions?: React.ReactNode;
+    /** Settings of this chat, over its right side. */
+    sidePanel?: React.ReactNode;
     /** Shown instead of "Connecting…" when the chat cannot be used. */
     unavailableText?: string;
     hasOlder?: boolean;
@@ -92,6 +104,21 @@ interface ChatSidebarProps {
     onShowEncryption?: () => void;
     /** A safety number changed: the shield turns amber. */
     encryptionWarning?: boolean;
+}
+
+/** Icon buttons in the chat's header. */
+export const headerButton = 'w-8 h-8 max-sm:w-9 max-sm:h-9 inline-flex items-center justify-center rounded-lg transition-colors hover:bg-tint disabled:opacity-35 disabled:cursor-not-allowed';
+
+const noticeTime = (at: Date) => (at.toDateString() === new Date().toDateString()
+    ? at.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    : formatWhen(at.getTime()));
+
+/** Corner of the minimised call, if there is one. */
+function useMiniCallCorner() {
+    const inCall = useCallStore(s => !!s.activeRoomId);
+    const corner = useCallStore(s => s.corner);
+    const path = usePathname();
+    return inCall && !path.startsWith('/room/') ? corner : null;
 }
 
 const NO_MENTIONABLES: ChatMention[] = [];
@@ -134,6 +161,11 @@ export function ChatSidebar({
     maxFileSize = 50 * 1024 * 1024,
     title = 'Room Chat',
     persistent = false,
+    storageNote = '',
+    fill = false,
+    heading,
+    headerActions,
+    sidePanel,
     unavailableText,
     hasOlder = false,
     loadingOlder = false,
@@ -156,6 +188,18 @@ export function ChatSidebar({
     const [isResizing, setIsResizing] = useState(false);
     // Too wide for the room to fit next to it → the chat takes the whole width.
     const panel = useRightPanelLayout(width);
+    const listWidth = useFriendsListWidth();
+    // Wide: a readable column in the middle.
+    const column = fill ? 'px-[max(0.75rem,calc((100%-48rem)/2))]' : 'px-3';
+    // The minimised call floats over the dashboard: keep messages clear of it.
+    const windowWidth = useWindowWidth(1200);
+    const chatWidth = fill ? windowWidth - listWidth : panel.width;
+    const miniCall = useMiniCallCorner();
+    const clearance = !miniCall ? undefined
+        : fill && chatWidth >= 860 ? { [miniCall.h === 'right' ? 'paddingRight' : 'paddingLeft']: 352 }
+            : miniCall.v === 'bottom' && (fill || miniCall.h === 'right') ? { paddingBottom: 212 } : undefined;
+    /** Name and buttons do not fit next to each other. */
+    const narrow = !!heading && chatWidth < 480;
 
     useEffect(() => {
         if (!isResizing) return;
@@ -358,18 +402,21 @@ export function ChatSidebar({
         if (compose && (!composeTarget || composeTarget.deleted)) setCompose(null);
     }, [compose, composeTarget]);
 
-    const submit = useCallback((text: string) => {
+    /** false: not sent, the text goes back into the box. */
+    const submit = useCallback(async (text: string): Promise<boolean> => {
         if (compose?.mode === 'edit') {
             if (text !== compose.msg.text) editMessage?.(compose.msg.id, text);
             setCompose(null);
-            return;
+            return true;
         }
         const reply: ChatReply | undefined = compose?.mode === 'reply'
             ? { id: compose.msg.id, senderId: compose.msg.userId, name: compose.msg.name, text: previewText(compose.msg).slice(0, REPLY_EXCERPT) }
             : undefined;
         const mentions = findMentions(text, mentionables, currentUserId);
-        sendMessage(text, reply || mentions.length ? { ...(reply ? { reply } : {}), ...(mentions.length ? { mentions } : {}) } : undefined);
         setCompose(null);
+        const sent = await sendMessage(text, reply || mentions.length ? { ...(reply ? { reply } : {}), ...(mentions.length ? { mentions } : {}) } : undefined) !== false;
+        if (!sent && reply) setCompose(c => c ?? compose);
+        return sent;
     }, [compose, editMessage, sendMessage, mentionables, currentUserId]);
 
     // Creating a poll or card (from the + menu or a /command); null: closed.
@@ -558,27 +605,27 @@ export function ChatSidebar({
                         className={`
                             fixed top-(--header-height) right-0 bottom-0 z-(--z-panel)
                             flex flex-col overscroll-contain
-                            bg-background border-l border-line-subtle
+                            bg-background ${fill ? '' : 'border-l border-line-subtle'}
                             ${isOpen ? 'flex' : 'hidden'}
                         `}
-                        style={{ width: panel.full ? '100%' : `${panel.width}px` }}
+                        style={fill ? { left: listWidth } : { width: panel.full ? '100%' : `${panel.width}px` }}
                     >
                         {/* Drag Handle (at full width it sits on the left edge, so the chat can be dragged narrower again) */}
-                        <div
+                        {!fill && <div
                             className={`hidden sm:block absolute top-0 left-0 bottom-0 w-1.5 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 z-10 transition-colors ${panel.full ? '' : '-ml-1.5'}`}
                             onMouseDown={(e) => {
                                 e.preventDefault();
                                 setIsResizing(true);
                             }}
-                        />
+                        />}
                         {/* Header */}
-                        <div className={`
-                    flex items-center justify-between px-4 py-3 border-b shrink-0
-                    border-line-subtle bg-surface
-                `}>
-                            <div className="flex items-center gap-2">
-                                <MessageSquare className="w-4 h-4 text-primary" />
-                                <span className={`font-semibold text-sm text-text-main`}>{title}</span>
+                        <div className={`px-4 border-b shrink-0 border-line-subtle bg-surface ${heading ? 'py-2' : 'py-3'}`}>
+                        <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                                {heading ?? <>
+                                    <MessageSquare className="w-4 h-4 shrink-0 text-primary" />
+                                    <span className="font-semibold text-sm text-text-main truncate">{title}</span>
+                                </>}
                                 {/* Connection indicator; in a room it opens the encryption details */}
                                 {onShowEncryption ? (
                                     <button
@@ -590,7 +637,7 @@ export function ChatSidebar({
                                         {encryptionWarning || !connected ? <ShieldAlert className="w-4 h-4" /> : <ShieldCheck className="w-4 h-4" />}
                                     </button>
                                 ) : connected ? (
-                                    <span title={persistent ? 'End-to-end encrypted, kept until the group is deleted' : 'e2e encryption active'} className="flex items-center justify-center">
+                                    <span title={persistent ? `End-to-end encrypted. ${storageNote}` : 'e2e encryption active'} className="flex items-center justify-center">
                                         <ShieldCheck className="w-4 h-4 text-success hover:opacity-80 transition-colors" />
                                     </span>
                                 ) : (
@@ -599,14 +646,15 @@ export function ChatSidebar({
                                     </span>
                                 )}
                             </div>
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1 shrink-0">
+                            {!narrow && headerActions}
                             {connected && (
                                 <button
                                     onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
                                     aria-label="Search in chat"
                                     aria-pressed={searchOpen}
                                     title="Search in chat"
-                                    className={`p-1 rounded-lg transition-colors hover:bg-tint ${searchOpen ? 'text-primary' : 'text-text-muted hover:text-text-main'}`}
+                                    className={`${headerButton} ${searchOpen ? 'text-primary' : 'text-text-muted hover:text-text-main'}`}
                                 >
                                     <Search className="w-4 h-4" />
                                 </button>
@@ -614,13 +662,17 @@ export function ChatSidebar({
                             <button
                                 onClick={onToggle}
                                 aria-label="Close chat"
-                                className="p-1 rounded-lg text-text-muted transition-colors hover:bg-tint hover:text-text-main"
+                                title="Close chat"
+                                className={`${headerButton} text-text-muted hover:text-text-main`}
                             >
-                                <ChevronRight className="w-4 h-4" />
+                                {fill ? <X className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
                             </button>
                             </div>
                         </div>
+                        {narrow && headerActions && <div className="flex items-center justify-end gap-1 pt-1 -mb-1">{headerActions}</div>}
+                        </div>
 
+                        <div className="relative flex-1 min-h-0 flex flex-col">
                         {connected && searchOpen && (
                             <ChatSearchBar
                                 query={query}
@@ -672,7 +724,8 @@ export function ChatSidebar({
                             ref={messagesContainerRef}
                             onScroll={handleScroll}
                             data-chat-scroll
-                            className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 space-y-3 scroll-smooth relative"
+                            className={`flex-1 overflow-y-auto overscroll-contain ${column} py-4 space-y-3 scroll-smooth relative`}
+                            style={clearance}
                         >
                             {!connected && unavailableText ? (
                                 <div className="h-full flex flex-col items-center justify-center text-center text-text-muted px-4">
@@ -707,7 +760,7 @@ export function ChatSidebar({
                                     <p className="text-xs opacity-60">Be the first to say something!</p>
                                     {persistent && (
                                         <p className="text-xs opacity-60 mt-3 max-w-[16rem]">
-                                            Messages stay end-to-end encrypted until the group is deleted. New members can't read earlier messages.
+                                            {storageNote}
                                         </p>
                                     )}
                                 </div>
@@ -725,7 +778,7 @@ export function ChatSidebar({
                                     </div>
                                 ) : (
                                     <p className="text-center text-xs text-text-muted opacity-70 px-4">
-                                        Start of the history you can read. Messages stay end-to-end encrypted until the group is deleted.
+                                        Start of the history you can read. {storageNote}
                                     </p>
                                 ))}
                                 {mergedMessages.map(msg => (
@@ -737,7 +790,16 @@ export function ChatSidebar({
                                             <span className="flex-1 h-px bg-primary/40" />
                                         </div>
                                     )}
-                                    {msg.fileTransfer ? (
+                                    {msg.notice ? (
+                                        <p id={`chat-msg-${msg.id}`} role="note" className="flex justify-center px-4 py-1">
+                                            <span className="inline-flex items-center gap-2 rounded-2xl bg-tint px-3 py-1.5 text-xs text-text-muted text-center">
+                                                {msg.notice.on ? <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-success" /> : <ShieldOff className="w-3.5 h-3.5 shrink-0" />}
+                                                <span>
+                                                    {msg.userId === currentUserId ? 'You' : msg.name} turned zero knowledge {msg.notice.on ? 'on' : 'off'} · {noticeTime(new Date(msg.timestamp))}
+                                                </span>
+                                            </span>
+                                        </p>
+                                    ) : msg.fileTransfer ? (
                                         <FileBubble
                                             key={msg.id}
                                             transfer={{
@@ -767,7 +829,7 @@ export function ChatSidebar({
                                             onOpenMenu={connected && !msg.deleted && !(msg.undecryptable && msg.userId !== currentUserId) ? openMenu : undefined}
                                             menuOpen={menu?.msg.id === msg.id}
                                             onJumpTo={jumpTo}
-                                            onVote={connected && respond ? vote : undefined}
+                                            onVote={connected && respond && !msg.imported ? vote : undefined}
                                             highlighted={highlightId === msg.id}
                                         />
                                     )}
@@ -819,11 +881,11 @@ export function ChatSidebar({
                                         () => toast.error('Could not copy', { id: 'chat-copy' }),
                                     );
                                 } : undefined}
-                                onEdit={menuOwn && menuUsable && !menuMsg.poll && !menuMsg.card && editMessage && Date.now() - new Date(menuMsg.timestamp).getTime() < CHAT_EDIT_WINDOW_MS
+                                onEdit={menuOwn && menuUsable && !menuMsg.imported && !menuMsg.poll && !menuMsg.card && editMessage && Date.now() - new Date(menuMsg.timestamp).getTime() < CHAT_EDIT_WINDOW_MS
                                     ? () => setCompose({ mode: 'edit', msg: menuMsg })
                                     : undefined}
-                                onPin={menuUsable && pinMessage ? () => pinMessage(menuMsg.id, !pinnedIds.has(menuMsg.id)) : undefined}
-                                onDelete={menuOwn && !menuMsg.deleted && deleteMessage ? () => deleteMessage(menuMsg.id) : undefined}
+                                onPin={menuUsable && !menuMsg.imported && pinMessage ? () => pinMessage(menuMsg.id, !pinnedIds.has(menuMsg.id)) : undefined}
+                                onDelete={menuOwn && !menuMsg.deleted && !menuMsg.imported && deleteMessage ? () => deleteMessage(menuMsg.id) : undefined}
                             />
                         )}
 
@@ -836,6 +898,7 @@ export function ChatSidebar({
 
                         {/* Input area — extracted component */}
                         <ChatInput
+                            className={column}
                             connected={connected}
                             isDark={isDark}
                             sendMessage={submit}
@@ -850,6 +913,8 @@ export function ChatSidebar({
                             onSendFile={onSendFile}
                             maxFileSize={maxFileSize}
                         />
+                        {sidePanel}
+                        </div>
                     </div>
                 </CardActionsProvider>,
                 document.body

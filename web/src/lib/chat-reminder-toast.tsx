@@ -1,7 +1,6 @@
 import React from 'react';
 import { toast } from '@/lib/toast';
-import { useUIStore } from '@/store/useUIStore';
-import { navigate } from '@/lib/router';
+import { openChatById } from '@/lib/open-chat';
 
 /** A reminder of an event or countdown went off (see realtime "chat:reminder"). */
 export function showReminderToast(d: { groupId: string; groupName: string; messageId: string; kind: string }) {
@@ -12,10 +11,7 @@ export function showReminderToast(d: { groupId: string; groupName: string; messa
             className="text-left"
             onClick={() => {
                 toast.dismiss(`reminder-${d.messageId}`);
-                // In a call the chat is one click away; elsewhere open the group's chat.
-                if (location.pathname.startsWith('/room/')) return;
-                if (location.pathname === '/dashboard') useUIStore.getState().setGroupChatId(d.groupId);
-                else navigate(`/dashboard?chat=${d.groupId}`);
+                openChatById(d.groupId);
             }}
         >
             <span className="block font-semibold">⏰ {d.groupName}</span>
@@ -34,9 +30,7 @@ export function showMentionToast(d: { groupId: string; groupName: string; sender
             className="text-left"
             onClick={() => {
                 toast.dismiss(id);
-                if (location.pathname.startsWith('/room/')) return;
-                if (location.pathname === '/dashboard') useUIStore.getState().setGroupChatId(d.groupId);
-                else navigate(`/dashboard?chat=${d.groupId}`);
+                openChatById(d.groupId);
             }}
         >
             <span className="block font-semibold">@ {d.groupName}</span>

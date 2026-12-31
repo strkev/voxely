@@ -124,6 +124,10 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 		if err := handOverGroups(ctx, tx, id); err != nil {
 			return err
 		}
+		// Before the user goes: that would take only the direct_chats rows.
+		if _, err := tx.Exec(ctx, `DELETE FROM rooms WHERE id IN (SELECT room_id FROM direct_chats WHERE $1 IN (user_a, user_b))`, id); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
 		if err != nil {
 			return err
@@ -232,10 +236,18 @@ func (s *Store) AreFriends(ctx context.Context, a, b string) (bool, error) {
 	return ok, err
 }
 
-func (s *Store) RemoveFriendship(ctx context.Context, a, b string) (bool, error) {
-	tag, err := s.db.Exec(ctx, `
-		DELETE FROM friendships WHERE (user_id = $1 AND friend_id = $2) OR (user_id = $2 AND friend_id = $1)`, a, b)
-	return tag.RowsAffected() > 0, err
+// RemoveFriendship ends a friendship and closes the 1:1 chat.
+func (s *Store) RemoveFriendship(ctx context.Context, a, b string) (removed bool, err error) {
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			DELETE FROM friendships WHERE (user_id = $1 AND friend_id = $2) OR (user_id = $2 AND friend_id = $1)`, a, b)
+		if err != nil {
+			return err
+		}
+		removed = tag.RowsAffected() > 0
+		return setDirectChatClosed(ctx, tx, a, b, true)
+	})
+	return removed, err
 }
 
 type FriendRequest struct {
@@ -333,9 +345,11 @@ func (s *Store) AcceptRequest(ctx context.Context, r FriendRequest) error {
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO friendships (user_id, friend_id) VALUES ($1, $2), ($2, $1)
-			ON CONFLICT DO NOTHING`, r.SenderID, r.ReceiverID)
-		return err
+		if _, err = tx.Exec(ctx, `INSERT INTO friendships (user_id, friend_id) VALUES ($1, $2), ($2, $1)
+			ON CONFLICT DO NOTHING`, r.SenderID, r.ReceiverID); err != nil {
+			return err
+		}
+		return setDirectChatClosed(ctx, tx, r.SenderID, r.ReceiverID, false)
 	})
 }
 
@@ -399,7 +413,7 @@ func (s *Store) DeleteRoom(ctx context.Context, id string) error {
 // (call rooms are removed by the realtime hub as soon as they are empty).
 // Groups are never purged: they live until deleted or left by everyone.
 func (s *Store) PurgeInactiveRooms(ctx context.Context, maxAge time.Duration) (int64, error) {
-	tag, err := s.db.Exec(ctx, `DELETE FROM rooms WHERE kind <> 'group' AND last_active_at < now() - make_interval(secs => $1)`,
+	tag, err := s.db.Exec(ctx, `DELETE FROM rooms WHERE kind IN ('room', 'call') AND last_active_at < now() - make_interval(secs => $1)`,
 		maxAge.Seconds())
 	return tag.RowsAffected(), err
 }
@@ -415,6 +429,7 @@ type Export struct {
 	Outgoing     []FriendRequest   `json:"friendRequestsSent"`
 	RoomsCreated []Room            `json:"roomsCreated"`
 	Groups       []GroupMembership `json:"groups"`
+	DirectChats  []DirectChat      `json:"directChats"`
 	Calls        []Call            `json:"calls"`
 	Sessions     []map[string]any  `json:"sessions"`
 	Invites      []Invite          `json:"invitesCreated"`
@@ -427,7 +442,7 @@ func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
 	}
 	ex := Export{
 		ExportedAt: time.Now().UTC(),
-		Note:       "Datenauskunft gemäß DSGVO Art. 15. Medien, Dateien und Chats in Räumen und Anrufen werden Ende-zu-Ende-verschlüsselt übertragen und nicht gespeichert. Gruppenchats sind nur Ende-zu-Ende-verschlüsselt gespeichert und für den Betreiber nicht lesbar.",
+		Note:       "Datenauskunft gemäß DSGVO Art. 15. Medien, Dateien und Chats in Räumen und Anrufen werden Ende-zu-Ende-verschlüsselt übertragen und nicht gespeichert. Einzel- und Gruppenchats sind nur Ende-zu-Ende-verschlüsselt gespeichert und für den Betreiber nicht lesbar, mit Zero Knowledge nur bis zur Zustellung.",
 		Profile: map[string]any{
 			"id": u.ID, "name": u.Name, "avatarColor": u.AvatarColor,
 			"createdAt": u.CreatedAt, "updatedAt": u.UpdatedAt,
@@ -451,6 +466,9 @@ func (s *Store) ExportUser(ctx context.Context, id string) (Export, error) {
 		return ex, err
 	}
 	if ex.Groups, err = s.GroupMemberships(ctx, id); err != nil {
+		return ex, err
+	}
+	if ex.DirectChats, err = s.DirectChats(ctx, id); err != nil {
 		return ex, err
 	}
 	if ex.Calls, err = s.calls(ctx, id, true, 100_000); err != nil {

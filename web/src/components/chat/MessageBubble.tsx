@@ -74,6 +74,7 @@ export function BubbleBody({ msg, isOwn, currentUserId, quoted, onJumpTo, pinned
                 title={new Date(msg.timestamp).toLocaleString()}
             >
                 {pinned && <Pin className="w-3 h-3" aria-label="Pinned" />}
+                {msg.imported && <span title="From a backup file on this device">imported · </span>}
                 {msg.edited && 'edited · '}
                 {formatTime(msg.timestamp)}
             </span>

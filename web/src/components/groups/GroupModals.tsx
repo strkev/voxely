@@ -6,7 +6,8 @@ import { useFriendsStore } from '@/store/useFriendsStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { DEFAULT_AVATAR_COLOR, getContrastColor } from '@/lib/colors';
 import { toast } from '@/lib/toast';
-import { getPushState } from '@/lib/push';
+import { usePushEnabled } from '@/lib/push';
+import { ChatPrivacySection } from '@/components/chat/ChatPrivacy';
 import { X, Crown, ShieldCheck, ShieldOff, Bell, BellOff, Trash2, LogOut, Plus, Check, Pencil, UserMinus, UserPlus } from '@/lib/icons';
 import { Button, buttonClasses } from '@/components/ui/Button';
 
@@ -226,17 +227,6 @@ export function GroupSettingsModal({ groupId, onClose }: { groupId: string; onCl
     );
 }
 
-/** Push notifications are on for this device (Settings → Notifications). */
-function usePushEnabled(): boolean {
-    const [on, setOn] = useState(false);
-    useEffect(() => {
-        let alive = true;
-        void getPushState().then(st => { if (alive) setOn(st === 'on'); });
-        return () => { alive = false; };
-    }, []);
-    return on;
-}
-
 /** Rename, notifications, members, leave/delete: in the dashboard's modal and the room's side panel. */
 export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: () => void }) {
     const group = useGroupsStore(s => s.groups.find(g => g.id === groupId));
@@ -320,6 +310,12 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
                 <input type="checkbox" className="accent-[var(--color-primary)] w-4 h-4 shrink-0" checked={group.notify}
                     onChange={e => run(() => setNotify(group.id, e.currentTarget.checked))} />
             </label>}
+
+            {/* Chat: zero knowledge, export and import */}
+            <section>
+                <h3 className={heading}>Chat</h3>
+                <ChatPrivacySection chat={group} />
+            </section>
 
             {/* Members */}
             <section>

@@ -202,10 +202,26 @@
 .friends-sidebar__item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 7px 8px;
+  gap: 4px;
+  padding-right: 6px;
   border-radius: 10px;
   transition: background-color 0.15s ease;
+}
+
+.friends-sidebar__item--open {
+  background: var(--color-tint-strong);
+}
+
+/* The whole row but its buttons opens the chat. */
+.friends-sidebar__person {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0 7px 8px;
+  border-radius: 10px;
+  text-align: left;
 }
 
 .friends-sidebar__item:hover {
@@ -268,6 +284,31 @@
   }
 }
 
+/* Unread messages, top right of the avatar */
+.friends-sidebar__unread {
+  position: absolute;
+  top: -7px;
+  right: -8px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 3px;
+  border-radius: 10px;
+  background: var(--color-primary);
+  border: 2px solid var(--color-surface);
+  color: white;
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.friends-sidebar__name--unread {
+  font-weight: 700;
+  opacity: 1;
+}
+
 .friends-sidebar__name {
   flex: 1;
   font-size: 0.8rem;
@@ -295,8 +336,7 @@
 /* Removed hover requirement for visibility */
 
 .friends-sidebar__invite-btn,
-.friends-sidebar__call-btn,
-.friends-sidebar__remove-btn {
+.friends-sidebar__call-btn {
   width: 24px;
   height: 24px;
   display: flex;
@@ -344,16 +384,10 @@
   }
 }
 
-.friends-sidebar__remove-btn:hover {
-  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
-  color: var(--color-primary);
-}
-
 /* Increase button sizes on mobile for better touch accessibility */
 @media (max-width: 639px) {
 
   .friends-sidebar__invite-btn,
-  .friends-sidebar__remove-btn,
   .friends-sidebar__call-btn,
   .friends-sidebar__invited-indicator {
     width: 38px;
@@ -362,7 +396,6 @@
   }
 
   .friends-sidebar__invite-btn svg,
-  .friends-sidebar__remove-btn svg,
   .friends-sidebar__call-btn svg,
   .friends-sidebar__invited-indicator svg {
     width: 1.25rem !important;
@@ -371,55 +404,5 @@
 
   .friends-sidebar__item-actions {
     gap: 6px;
-  }
-}
-
-.friends-sidebar__confirm-remove {
-  display: flex;
-  gap: 4px;
-}
-
-.friends-sidebar__confirm-yes,
-.friends-sidebar__confirm-no {
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  font-size: 0.7rem;
-  font-weight: 600;
-  padding: 0 8px;
-  transition: all 0.15s ease;
-}
-
-.friends-sidebar__confirm-yes {
-  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
-  color: var(--color-primary);
-}
-
-.friends-sidebar__confirm-yes:hover {
-  background: var(--color-primary);
-  color: white;
-}
-
-.friends-sidebar__confirm-no {
-  background: var(--color-tint);
-  color: var(--color-text-muted);
-}
-
-.friends-sidebar__confirm-no:hover {
-  background: var(--color-tint-strong);
-  color: var(--color-text-main);
-}
-
-/* Mobile adjustments */
-@media (max-width: 639px) {
-
-  .friends-sidebar__confirm-yes,
-  .friends-sidebar__confirm-no {
-    height: 38px;
-    padding: 0 14px;
-    font-size: 0.85rem;
-    border-radius: 10px;
   }
 }

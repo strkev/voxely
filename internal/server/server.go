@@ -151,6 +151,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/groups/{id}/members/{userId}/role", s.requireAuth(s.handleSetGroupRole))
 	mux.Handle("PUT /api/groups/{id}/notify", s.requireAuth(s.handleSetGroupNotify))
 	mux.Handle("PUT /api/groups/layout", s.requireAuth(s.handleGroupLayout))
+	mux.Handle("POST /api/friends/{friendId}/chat", s.requireAuth(s.handleOpenDirectChat))
+	// {id}: a group, or a 1:1 chat for everything under /chat and /notify.
+	mux.Handle("PUT /api/groups/{id}/chat/zero-knowledge", s.requireAuth(s.handleSetZeroKnowledge))
+	mux.Handle("GET /api/groups/{id}/chat/held", s.requireAuth(s.handleHeldMessages))
+	mux.Handle("PUT /api/groups/{id}/chat/stored", s.requireAuth(s.handleMarkStored))
 	mux.Handle("PUT /api/groups/{id}/chat/read", s.requireAuth(s.handleChatRead))
 	mux.Handle("GET /api/groups/{id}/chat/keys", s.requireAuth(s.handleChatKeys))
 	mux.Handle("POST /api/groups/{id}/chat/epochs", s.requireAuth(s.handleCreateChatEpoch))

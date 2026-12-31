@@ -1,11 +1,13 @@
 import { badgeCount } from '@/lib/badge';
 import { useState, useMemo } from 'react';
-import { useFriendsStore, Friend, UserStatus } from '@/store/useFriendsStore';
-import { Search, UserPlus, X, UserMinus, Mail, ChevronLeft, Check, Lock, Unlock, Phone, History } from '@/lib/icons';
+import { useFriendsStore, UserStatus } from '@/store/useFriendsStore';
+import { Search, UserPlus, X, Mail, MessageSquare, ChevronLeft, Check, Lock, Unlock, Phone, History } from '@/lib/icons';
 import { getContrastColor } from '@/lib/colors';
 import { Mascot } from '@/components/voxy';
 import { CallListModal } from '@/components/CallListModal';
 import { useMissedCalls } from '@/store/useCallsStore';
+import { directWith, useDirectUnread, useGroupsStore } from '@/store/useGroupsStore';
+import { useUIStore } from '@/store/useUIStore';
 
 interface FriendsSidebarProps {
     /** Current room ID when user is in a room — enables invite buttons */
@@ -24,16 +26,22 @@ interface FriendsSidebarProps {
     onCall?: (friendId: string) => void;
     /** Why calling this friend from here is not possible (button greyed out). */
     callDisabledReason?: (friendId: string) => string | undefined;
+    /** Opens the chat with a friend (a call goes on minimised). */
+    onOpenChat: (friendId: string) => void;
+    /** In a room: opens the chat next to the call. */
+    onChatHere?: (friendId: string) => void;
     /** IDs of users already in the current room */
     inRoomUserIds?: Set<string>;
 }
 
-export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequests, onClose, onToggleOpen, onCall, callDisabledReason, inRoomUserIds }: FriendsSidebarProps) {
-    const { friends, userStatuses, incomingRequests, removeFriend, isSidebarCollapsed, setSidebarCollapsed } = useFriendsStore();
+export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequests, onClose, onToggleOpen, onCall, callDisabledReason, onOpenChat, onChatHere, inRoomUserIds }: FriendsSidebarProps) {
+    const { friends, userStatuses, incomingRequests, isSidebarCollapsed, setSidebarCollapsed } = useFriendsStore();
     const missedCalls = useMissedCalls();
     const [callsOpen, setCallsOpen] = useState(false);
     const [search, setSearch] = useState('');
-    const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
+    const directs = useGroupsStore(s => s.directs);
+    const unreadTotal = useDirectUnread();
+    const openChatId = useUIStore(s => s.directChatId);
     const [invitedFriendIds, setInvitedFriendIds] = useState<Set<string>>(new Set());
 
     // Filter friends by search query (client-side)
@@ -59,11 +67,6 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
     }, [filteredFriends, userStatuses]);
 
     const onlineCount = friends.filter(f => userStatuses.has(f.id)).length;
-
-    const handleRemoveFriend = async (friend: Friend) => {
-        await removeFriend(friend.id);
-        setConfirmRemove(null);
-    };
 
     const getInitials = (name: string) =>
         name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
@@ -93,6 +96,7 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
         onToggleOpen?.(!isRoomOpen);
     };
 
+    const news = incomingRequests.length + missedCalls + unreadTotal;
     if (isSidebarCollapsed && !onClose) {
         return (
             <div className="friends-sidebar friends-sidebar--collapsed">
@@ -103,12 +107,12 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                 >
                     <ChevronLeft className="w-4 h-4 rotate-180" />
                 </button>
-                {incomingRequests.length + missedCalls > 0 && (
+                {news > 0 && (
                     <div
                         className="friends-sidebar__badge-collapsed animate-pulse-soft"
-                        title={[incomingRequests.length && `${incomingRequests.length} friend request${incomingRequests.length === 1 ? '' : 's'}`, missedCalls && `${missedCalls} missed call${missedCalls === 1 ? '' : 's'}`].filter(Boolean).join(', ')}
+                        title={[unreadTotal && `${unreadTotal} unread message${unreadTotal === 1 ? '' : 's'}`, incomingRequests.length && `${incomingRequests.length} friend request${incomingRequests.length === 1 ? '' : 's'}`, missedCalls && `${missedCalls} missed call${missedCalls === 1 ? '' : 's'}`].filter(Boolean).join(', ')}
                     >
-                        {badgeCount(incomingRequests.length + missedCalls)}
+                        {badgeCount(news)}
                     </div>
                 )}
             </div>
@@ -226,91 +230,82 @@ export function FriendsSidebar({ currentRoomId, isRoomOpen, onInvite, onOpenRequ
                             : friendStatus === 'away'
                                 ? 'friends-sidebar__status-dot--away'
                                 : '';
+                        const chat = directWith(directs, friend.id);
+                        const unread = chat?.unread ?? 0;
+                        const blocked = callDisabledReason?.(friend.id);
                         return (
-                            <div key={friend.id} className="friends-sidebar__item">
-                                {/* Avatar + status dot */}
-                                <div className="friends-sidebar__avatar-wrap">
-                                    <div
-                                        className="friends-sidebar__avatar"
-                                        style={{
-                                            backgroundColor: friend.avatarColor || '#FF5A5F',
-                                            color: getContrastColor(friend.avatarColor || '#FF5A5F')
-                                        }}
-                                    >
-                                        {getInitials(friend.name)}
-                                    </div>
-                                    <span
-                                        className={`friends-sidebar__status-dot ${dotClass}`}
-                                        aria-label={friendStatus ?? 'Offline'}
-                                    />
-                                </div>
+                            <div key={friend.id} className={`friends-sidebar__item ${chat && chat.id === openChatId ? 'friends-sidebar__item--open' : ''}`}>
+                                <button
+                                    type="button"
+                                    className="friends-sidebar__person"
+                                    onClick={() => onOpenChat(friend.id)}
+                                    aria-label={`Open chat with ${friend.name}${unread ? `, ${unread} unread` : ''}`}
+                                    title={friend.name}
+                                >
+                                    {/* Avatar, status dot and unread messages */}
+                                    <span className="friends-sidebar__avatar-wrap">
+                                        <span
+                                            className="friends-sidebar__avatar"
+                                            style={{
+                                                backgroundColor: friend.avatarColor || '#FF5A5F',
+                                                color: getContrastColor(friend.avatarColor || '#FF5A5F')
+                                            }}
+                                        >
+                                            {getInitials(friend.name)}
+                                        </span>
+                                        <span className={`friends-sidebar__status-dot ${dotClass}`} />
+                                        {unread > 0 && <span className="friends-sidebar__unread">{badgeCount(unread)}</span>}
+                                    </span>
+                                    <span className={`friends-sidebar__name ${isOnline ? '' : 'friends-sidebar__name--offline'} ${unread ? 'friends-sidebar__name--unread' : ''}`}>
+                                        {friend.name}
+                                    </span>
+                                </button>
 
-                                {/* Name */}
-                                <span className={`friends-sidebar__name ${isOnline ? '' : 'friends-sidebar__name--offline'}`}>
-                                    {friend.name}
-                                </span>
-
-                                {/* Actions */}
-                                <div className="friends-sidebar__item-actions">
-                                    {confirmRemove === friend.id ? (
-                                        <div className="friends-sidebar__confirm-remove animate-pop-in">
+                                {/* In a call: reach them without leaving it */}
+                                {currentRoomId && (
+                                    <div className="friends-sidebar__item-actions">
+                                        {onChatHere && (
                                             <button
-                                                onClick={() => handleRemoveFriend(friend)}
-                                                className="friends-sidebar__confirm-yes"
-                                                aria-label="Confirm remove"
-                                                title="Remove friend"
+                                                type="button"
+                                                onClick={() => onChatHere(friend.id)}
+                                                className="friends-sidebar__call-btn"
+                                                title="Chat"
+                                                aria-label={`Message ${friend.name}`}
                                             >
-                                                Remove
+                                                <MessageSquare className="w-3.5 h-3.5" />
                                             </button>
-                                            <button
-                                                onClick={() => setConfirmRemove(null)}
-                                                className="friends-sidebar__confirm-no"
-                                                aria-label="Cancel remove"
-                                                title="Cancel"
-                                            >
-                                                Cancel
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <>
-                                            {onCall && !inRoomUserIds?.has(friend.id) && (
+                                        )}
+                                        {onInvite && !inRoomUserIds?.has(friend.id) && (
+                                            invitedFriendIds.has(friend.id) ? (
+                                                <span className="friends-sidebar__invited-indicator" title="Invited!">
+                                                    <Check className="w-3.5 h-3.5 text-success" />
+                                                </span>
+                                            ) : (
                                                 <button
-                                                    onClick={() => onCall(friend.id)}
-                                                    disabled={!!callDisabledReason?.(friend.id)}
-                                                    className="friends-sidebar__call-btn disabled:opacity-35 disabled:cursor-not-allowed disabled:pointer-events-auto"
-                                                    title={callDisabledReason?.(friend.id) ?? 'Call'}
-                                                    aria-label={callDisabledReason?.(friend.id) ? `Call ${friend.name}: ${callDisabledReason(friend.id)}` : `Call ${friend.name}`}
+                                                    type="button"
+                                                    onClick={() => handleInvite(friend.id)}
+                                                    className="friends-sidebar__invite-btn"
+                                                    title="Invite to room"
+                                                    aria-label={`Invite ${friend.name} to room`}
                                                 >
-                                                    <Phone className="w-3.5 h-3.5" />
+                                                    <Mail className="w-3.5 h-3.5" />
                                                 </button>
-                                            )}
-                                            {currentRoomId && onInvite && !inRoomUserIds?.has(friend.id) && (
-                                                invitedFriendIds.has(friend.id) ? (
-                                                    <span className="friends-sidebar__invited-indicator" title="Invited!">
-                                                        <Check className="w-3.5 h-3.5 text-success" />
-                                                    </span>
-                                                ) : (
-                                                    <button
-                                                        onClick={() => handleInvite(friend.id)}
-                                                        className="friends-sidebar__invite-btn"
-                                                        title="Invite to room"
-                                                        aria-label={`Invite ${friend.name} to room`}
-                                                    >
-                                                        <Mail className="w-3.5 h-3.5" />
-                                                    </button>
-                                                )
-                                            )}
+                                            )
+                                        )}
+                                        {onCall && !inRoomUserIds?.has(friend.id) && (
                                             <button
-                                                onClick={() => setConfirmRemove(friend.id)}
-                                                className="friends-sidebar__remove-btn"
-                                                title="Remove friend"
-                                                aria-label={`Remove ${friend.name}`}
+                                                type="button"
+                                                onClick={() => onCall(friend.id)}
+                                                disabled={!!blocked}
+                                                className="friends-sidebar__call-btn disabled:opacity-35 disabled:cursor-not-allowed disabled:pointer-events-auto"
+                                                title={blocked ?? 'Call'}
+                                                aria-label={blocked ? `Call ${friend.name}: ${blocked}` : `Call ${friend.name}`}
                                             >
-                                                <UserMinus className="w-3.5 h-3.5" />
+                                                <Phone className="w-3.5 h-3.5" />
                                             </button>
-                                        </>
-                                    )}
-                                </div>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                         );
                     })

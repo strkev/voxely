@@ -37,6 +37,7 @@ export async function launch({ shots }) {
     let lastId = 0;
     const waiting = new Map();
     const pages = new Map();
+    let people = 0;
     const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
         waiting.set(++lastId, { resolve, reject });
         ws.send(JSON.stringify({ id: lastId, method, params, sessionId }));
@@ -65,6 +66,9 @@ export async function launch({ shots }) {
         await cdp('Runtime.enable');
         await cdp('Page.enable');
         await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+        // Everyone has an address of their own (the server limits requests per address).
+        await cdp('Network.enable');
+        await cdp('Network.setExtraHTTPHeaders', { headers: { 'X-Forwarded-For': `192.0.2.${++people}` } });
         // Lets the tests ask WebRTC what really arrived.
         await cdp('Page.addScriptToEvaluateOnNewDocument', {
             source: 'window.__pcs=[];window.RTCPeerConnection=class extends RTCPeerConnection{constructor(...a){super(...a);window.__pcs.push(this)}};',
@@ -89,7 +93,7 @@ export async function launch({ shots }) {
                     if (await page.eval(expression).catch(() => false)) return;
                     await sleep(100);
                 }
-                await page.shot('failed');
+                await Promise.all([...pages.values()].map(p => p.shot('failed')));
                 const seen = await page.eval('location.pathname + "\\n" + document.body.innerText.slice(0, 800)').catch(String);
                 throw new Error(`${name}: waited ${ms / 1000} s for: ${what}\n--- the page shows ---\n${seen}`);
             },
@@ -104,7 +108,7 @@ export async function launch({ shots }) {
                 await page.eval(`${el}.click()`);
             },
             async type(selector, text, index = 0) {
-                const el = `document.querySelectorAll(${JSON.stringify(selector)})[${index}]`;
+                const el = `[...document.querySelectorAll(${JSON.stringify(selector)})].filter(e => e.offsetParent)[${index}]`;
                 await page.until(`!!${el} && !${el}.disabled`, `the field ${selector}`);
                 await page.eval(`${el}.focus()`);
                 await cdp('Input.insertText', { text });
@@ -113,10 +117,10 @@ export async function launch({ shots }) {
                 await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: code, text: key === 'Enter' ? '\r' : undefined });
                 await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
             },
-            async chooseFile(file) {
-                await page.until(`!!document.querySelector('input[type=file]')`, 'the file input');
+            async chooseFile(file, selector = 'input[type=file]') {
+                await page.until(`!!document.querySelector(${JSON.stringify(selector)})`, 'the file input');
                 const { root } = await cdp('DOM.getDocument', {});
-                const { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });
+                const { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector });
                 await cdp('DOM.setFileInputFiles', { nodeId, files: [file] });
             },
             /** Stops the page's JavaScript; its connections stay open, as in a frozen tab. */

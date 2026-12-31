@@ -3,6 +3,7 @@
  * closed. The server encrypts every message for this browser (RFC 8291);
  * the browser's push service only relays ciphertext.
  */
+import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { logger } from '@/lib/log';
 import { IS_IOS } from '@/lib/browser';
@@ -100,4 +101,15 @@ export async function syncPush(): Promise<void> {
     } catch {
         /* best effort */
     }
+}
+
+/** Push notifications are on for this device (Settings → Notifications). */
+export function usePushEnabled(): boolean {
+    const [on, setOn] = useState(false);
+    useEffect(() => {
+        let alive = true;
+        void getPushState().then(st => { if (alive) setOn(st === 'on'); });
+        return () => { alive = false; };
+    }, []);
+    return on;
 }

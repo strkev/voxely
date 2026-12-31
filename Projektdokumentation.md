@@ -34,7 +34,8 @@ Docker, nginx, certbot, pm2.
 **Wichtige Komponenten**
 - `AuthProvider` – Sitzung prüfen (Cookie), Abmeldung bei Sitzungsende
 - `FriendsProvider` / `FriendsSidebar` – Freunde, Online-Status, Einladungen
-- `ChatSidebar` – flüchtiger, verschlüsselter Chat
+- `ChatSidebar` – verschlüsselter Chat (flüchtig in Räumen, dauerhaft in Gruppen und mit Freunden)
+- `DirectChatPanel` – 1:1-Chat mit eigener Topbar; `ChatPrivacy` – Zero Knowledge, Export, Import
 - `EncryptionInfoModal` – Sicherheitsnummern der Raumteilnehmer
 - `voxy.tsx` / `TutorialSpotlight` – Maskottchen und geführte Tour
 
@@ -43,7 +44,8 @@ Docker, nginx, certbot, pm2.
 - **Ende-zu-Ende-Verschlüsselung** für Audio, Video, Bildschirm, Chat und Dateien – auch mit
   mehreren Teilnehmern. Raumschlüssel werden nur zwischen den Geräten ausgetauscht und beim
   Verlassen eines Teilnehmers erneuert. Sicherheitsnummern zum Gegenprüfen.
-- **Kein Chatverlauf auf dem Server.**
+- **Chatverlauf nur verschlüsselt auf dem Server** (Gruppen, Freunde), mit Zero Knowledge nur auf
+  den Geräten; der Chat anderer Räume wird nicht gespeichert.
 - **Passwörter:** Argon2id (übernommene alte bcrypt-Passwörter werden beim ersten Login umgestellt).
 - **Konto löschen** nur mit Passwort; Anrufe können nur angenommen werden, solange sie klingeln.
 - **Sitzungen:** zufälliges Token im `HttpOnly`-Cookie, in der Datenbank nur als Hash; sofort

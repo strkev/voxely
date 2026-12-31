@@ -83,10 +83,12 @@ scripts/               dev.sh, install-tools.sh
 | `room_members` | Mitglieder einer Gruppe: Rolle (`owner` / `admin` / `member`, genau ein Owner), Push bei Aktivität ja/nein, hinzugefügt am |
 | `chat_epochs` | Gruppenchat: Epochen-Nummer pro Gruppe, Erzeuger (ohne Fremdschlüssel) und dessen öffentliche Kontoschlüssel zum Zeitpunkt der Erzeugung |
 | `chat_epoch_keys` | Epochen-Schlüssel, im Browser für das Konto eines Mitglieds verpackt und vom Erzeuger signiert |
-| `chat_messages` | Gruppenchat-Nachrichten als Chiffretext (max. 16 KiB): ID (vom Absender), laufende Nummer, Epoche, Absender, Zeit |
+| `chat_messages` | Gruppenchat-Nachrichten als Chiffretext (max. 16 KiB): ID (vom Absender), laufende Nummer, Epoche, Absender, Zeit; `held`: wartet nur auf Zustellung (Zero Knowledge), `silent`: kein Chattext (Änderung, Hinweis) |
+| `direct_chats` | 1:1-Chat zweier Freunde: Raum (`rooms.kind = 'direct'`), beide Konten, geschlossen am (Freundschaft beendet) |
 
-Gespeichert wird nur der Chat von **Gruppen**, Ende-zu-Ende-verschlüsselt (siehe
-„Dauerhafter Gruppenchat“); er hängt per `ON DELETE CASCADE` an der Gruppe. Der Chat anderer
+Gespeichert wird nur der Chat von **Gruppen** und **Freunden (1:1)**, Ende-zu-Ende-verschlüsselt
+(siehe „Dauerhafter Gruppenchat“ und „1:1-Chats und Zero Knowledge“); er hängt per
+`ON DELETE CASCADE` am Raum. Der Chat anderer
 Räume wird nicht gespeichert. Abgelaufene Sitzungen und Räume, die 30 Tage unbenutzt waren,
 werden stündlich gelöscht – Gruppen ausgenommen. Ebenso Einträge der Anrufliste nach 30 Tagen.
 
@@ -343,6 +345,38 @@ könnte für ein Mitglied einen eigenen unterschieben und bekäme ab der nächst
 (Abhilfe: Sicherheitsnummern pro Konto, Schritt 3 im Konzept). Innerhalb einer Epoche gibt es
 keine Vorwärtssicherheit. Metadaten (wer wann wie viel schreibt) sieht der Server.
 
+### 1:1-Chats und Zero Knowledge
+
+Code: `internal/store/direct.go`, `heldchat.go`; im Browser `web/src/lib/e2ee/local-chat.ts`
+(Gerätespeicher), `chat-timeline.ts` (führt Server, Gerät und Import zusammen), `chat-archive.ts`.
+
+Ein **1:1-Chat** ist eine Gruppe mit genau zwei festen Mitgliedern und demselben Verfahren, aber ohne
+Sprachraum. Er entsteht beim ersten Öffnen, schließt mit dem Ende der Freundschaft und wird 30 Tage
+später gelöscht, wenn sie nicht erneuert wird; mit einem der Konten sofort.
+
+**Zero Knowledge** (`rooms.zero_knowledge`) gilt für alle im Chat. Umschalten kann jeder der beiden
+Freunde, in Gruppen Owner und Admins; ein Hinweis im Chat zeigt es an.
+
+* Nachrichten werden als `held` gespeichert, weiter nur als Chiffretext. Jedes Mitglied holt sie ab
+  (`GET …/chat/held`), legt sie in IndexedDB ab und meldet das erst danach (`PUT …/chat/stored`).
+  Haben alle sie, die den Epochen-Schlüssel besitzen, löscht der Server sie. Ganz ohne Zwischenlager
+  ginge es nur, wenn alle gleichzeitig online sind. Eine Frist gibt es nicht: Wer nie wiederkommt,
+  hält seine Nachrichten auf dem Server.
+* Beim Einschalten wird auch der bisherige Verlauf `held` und wandert so auf die Geräte. Jedes
+  Einschalten beginnt eine neue Runde (`rooms.held_round`); Meldungen aus einer älteren zählen nicht,
+  sonst ginge verloren, was dazwischen gespeichert wurde. Ausschalten lädt nichts wieder hoch.
+* Bearbeiten, Löschen, Anheften und Abstimmen gehen als verschlüsselte, stille Nachrichten, denn der
+  Server hat die ursprüngliche nicht mehr. Erinnerungen entfallen: Der Server müsste die Zeit kennen.
+* Auf dem Gerät liegt derselbe Chiffretext, lesbar nur mit den Kontoschlüsseln. Pro **Gerät**
+  (Browser) gibt es nur, was es selbst empfangen hat. Gelöschte Browserdaten heißen: Verlauf weg.
+  Nach einem Passwort-Reset durch den Admin ist der alte Verlauf nicht mehr lesbar.
+* Der Server sieht weiterhin, wer wann mit wem schreibt und wie viel.
+
+**Export und Import** passieren nur im Browser. Das Backup (JSON) lässt sich mit einem Passwort
+verschlüsseln; der Text-Export ist nur zum Lesen. Ein Import geht nur in denselben Chat, bleibt
+verschlüsselt auf dem Gerät und wird nicht verteilt. Weil eine Datei veränderbar ist, sind importierte
+Nachrichten als „imported“ markiert und nie Grundlage für Änderungen am Chat.
+
 ## Auslieferung des Frontends
 
 Alle Dateien sind ins Binary eingebettet. Der Build legt für JS, CSS, WASM usw. eine
@@ -387,13 +421,14 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `GET`, `POST /api/invites`, `DELETE /api/invites/{code}` | eigene Einladungscodes (nur mit Einladungsrecht) |
 | `GET /api/push`, `POST`, `DELETE /api/push/subscription` | VAPID-Schlüssel / Push-Abo dieses Geräts |
 | `GET /api/friends`, `DELETE /api/friends/{friendId}` | Freunde |
+| `POST /api/friends/{friendId}/chat` | 1:1-Chat öffnen (legt ihn beim ersten Mal an) |
 | `GET /api/calls`, `POST /api/calls/seen`, `DELETE /api/calls` | Anrufliste lesen / verpasste als gesehen markieren / eigene Liste leeren |
 | `POST /api/friends/request`, `GET /api/friends/requests` | Anfrage senden / offene Anfragen |
 | `POST /api/friends/requests/{id}/accept`, `DELETE /api/friends/requests/{id}` | annehmen / ablehnen |
 | `POST /api/rooms`, `GET /api/rooms/{id}` | Raum anlegen / Zugriff prüfen |
 | `POST /api/rooms/{id}/guest-links`, `DELETE /api/rooms/{id}/guests/{guestId}` | Gast-Link erzeugen / Gast entfernen (nur wer im Raum ist) |
 | `POST /api/guest/check`, `POST /api/guest/join`, `POST /api/guest/leave` | Gast-Link prüfen / einlösen (setzt Gast-Cookie) / Besuch beenden |
-| `GET`, `POST /api/groups` | eigene Gruppen (mit Anwesenden) / Gruppe anlegen |
+| `GET`, `POST /api/groups` | eigene Gruppen (mit Anwesenden) und 1:1-Chats (`directs`) / Gruppe anlegen |
 | `PATCH`, `DELETE /api/groups/{id}` | umbenennen (Owner/Admin) / löschen (Owner) |
 | `POST /api/groups/{id}/members`, `DELETE /api/groups/{id}/members/{userId}` | Freund hinzufügen / entfernen bzw. austreten |
 | `PUT /api/groups/{id}/members/{userId}/role` | Admin ernennen oder zurückstufen (Owner) |
@@ -402,6 +437,8 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `POST /api/groups/{id}/chat/epochs` | neue Epoche mit verpackten Schlüsseln für genau die Mitglieder (nur Mitglieder) |
 | `GET /api/groups/{id}/chat/messages?before=&limit=` | Verlauf seitenweise, neueste zuerst, nur lesbare Epochen (nur Mitglieder) |
 | `POST /api/groups/{id}/chat/messages` | verschlüsselte Nachricht speichern und live verteilen (nur Mitglieder, nur in der aktuellen Epoche) |
+| `PUT /api/groups/{id}/chat/zero-knowledge` | Zero Knowledge ein/aus, mit verschlüsseltem Hinweis für den Chat |
+| `GET /api/groups/{id}/chat/held?after=`, `PUT /api/groups/{id}/chat/stored` | wartende Nachrichten abholen / auf dem Gerät gespeichert melden |
 | `POST /api/livekit/token` | Medien-Token (nur nach `room:join`) |
 | `GET /ws` | Echtzeit-Hub |
 | `/rtc` | Proxy zur LiveKit-Signalisierung |
