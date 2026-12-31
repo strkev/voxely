@@ -2,22 +2,28 @@ import { badgeCount } from '@/lib/badge';
 import { CallTimer } from '@/components/call/CallTimer';
 import React, { useCallback, useEffect } from 'react';
 import { Users, Unlock, Lock, LogOut, ImageIcon, Settings } from '@/lib/icons';
-import { EncryptionSidebar, useKeyWarnings } from '@/components/room/EncryptionSidebar';
-import { useLocalParticipant, useChat, useConnectionState, useParticipants } from '@/lib/livekit-react';
+import { EncryptionSidebar, useKeyState, useKeyWarnings } from '@/components/room/EncryptionSidebar';
+import { useLocalParticipant, useChat, useConnectionState, useKeyManager, useParticipants } from '@/lib/livekit-react';
 import { ConnectionState } from 'livekit-client';
 import { ChatSidebar } from '@/components/ChatSidebar';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
 import { useGroupChat } from '@/hooks/useGroupChat';
+import { useTyping } from '@/hooks/useTyping';
+import { keyWarning } from '@/components/chat/StoredChat';
+import { KeyBanner, useMemberKeys } from '@/components/chat/ContactSafety';
+import { StorageBadge } from '@/components/chat/ChatStorage';
 import { toast } from '@/lib/toast';
 import { GroupSettings } from '@/components/groups/GroupModals';
 import { RightPanel } from '@/components/room/RightPanel';
 import { CameraEffectsPanel } from '@/components/room/CameraEffectsPanel';
-import { useGroupsStore } from '@/store/useGroupsStore';
-import type { ChatMention, ChatReply } from '@/lib/chat-message';
+import type { ChatMention, ChatNotice, ChatReply } from '@/lib/chat-message';
+import { groupReactions, type ReactionGroup } from '@/lib/reactions';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
 import type { CardView, PollView } from '@/components/chat/utils';
 import { fromGroupMessage, pollView, previewText } from '@/components/chat/utils';
 import { User, useAuthStore } from '@/store/useAuthStore';
+import { storageNote } from '@/components/chat/ChatPrivacy';
+import { useDirectUnread, useGroupsStore } from '@/store/useGroupsStore';
 import { GuestInviteButton } from '@/components/room/GuestInvite';
 import { FriendRequestIncoming } from '@/store/useFriendsStore';
 
@@ -48,6 +54,16 @@ export interface ChatMessage {
     card?: CardView;
     /** Members named with @ in the text. */
     mentions?: ChatMention[];
+    /** Emoji reactions, counted per emoji. */
+    reactions?: ReactionGroup[];
+    /** Own stored message: who has read it, and whether that is everyone who shares it. */
+    receipt?: { readBy: string[]; all: boolean };
+    /** Disappears then. */
+    expiresAt?: string;
+    /** Not a message: this person changed something about the chat. */
+    notice?: ChatNotice;
+    /** From a backup file on this device: read only, nobody vouches for it. */
+    imported?: boolean;
 }
 
 export interface TypingUser {
@@ -102,6 +118,7 @@ export function RoomTopbar({
     handleShowToast,
 }: RoomTopbarProps) {
     const setFriendsSidebarOpen = useUIStore(s => s.setFriendsSidebarOpen);
+    const friendsNews = incomingRequests.length + useDirectUnread();
     const chatOpen = useUIStore(s => s.chatOpen);
     const setChatOpen = useUIStore(s => s.setChatOpen);
     const unread = useUIStore(s => s.unread);
@@ -126,7 +143,7 @@ export function RoomTopbar({
     const e2eeFromChat = React.useRef(false);
 
     // End-to-end encrypted chat over the LiveKit data channel (gone when the call ends)
-    const { send, change, pin, respond, chatMessages, pins: roomPins, responses: roomResponses } = useChat();
+    const { send, change, pin, respond, react, chatMessages, pins: roomPins, responses: roomResponses, reactions: roomReactions } = useChat();
     const participants = useParticipants();
     const connectionState = useConnectionState();
     const isGroup = roomKind === 'group';
@@ -155,7 +172,7 @@ export function RoomTopbar({
     const messages = React.useMemo<ChatMessage[]>(() => {
         const myId = user?.id ?? '';
         if (isGroup) {
-            return groupChat.messages.map(m => fromGroupMessage(m, { responses: groupChat.responses, myId, nameOf }));
+            return groupChat.messages.map(m => fromGroupMessage(m, { responses: groupChat.responses, reactions: groupChat.reactions, myId, nameOf, members: group?.members }));
         }
         return chatMessages.map((m) => ({
             id: m.id,
@@ -169,15 +186,19 @@ export function RoomTopbar({
             poll: m.poll && !m.deleted ? pollView(m.poll, roomResponses[m.id], myId, nameOf) : undefined,
             card: m.card && !m.deleted ? { card: m.card, responses: roomResponses[m.id] ?? {} } : undefined,
             mentions: m.deleted ? undefined : m.mentions,
+            reactions: m.deleted ? undefined : groupReactions(roomReactions[m.id], myId, nameOf),
         }));
-    }, [isGroup, groupChat.messages, groupChat.responses, chatMessages, roomResponses, user?.id, nameOf]);
+    }, [isGroup, groupChat.messages, groupChat.responses, groupChat.reactions, group?.members, chatMessages, roomResponses, roomReactions, user?.id, nameOf]);
 
     const pinned = React.useMemo<ChatMessage[]>(() => {
         if (isGroup) return groupChat.pins.map(m => fromGroupMessage(m));
         return roomPins.map(id => messages.find(m => m.id === id)).filter((m): m is ChatMessage => !!m);
     }, [isGroup, groupChat.pins, roomPins, messages]);
 
-    const { send: sendGroup, edit: editGroup, remove: removeGroup, pin: pinGroup, respond: respondGroup, remind: remindGroup } = groupChat;
+    const { typingUsers, sendTyping } = useTyping(isGroup && hasChat ? roomId : null, nameOf);
+    const changedKeys = keyWarning(useMemberKeys(user?.id, groupChat.members), false, nameOf);
+
+    const { send: sendGroup, edit: editGroup, remove: removeGroup, pin: pinGroup, respond: respondGroup, react: reactGroup, remind: remindGroup } = groupChat;
     const respondToCard = useCallback((id: string, data: Record<string, unknown> | null) => {
         if (isGroup) {
             void respondGroup(id, data).then(err => { if (err) toast.error(err); });
@@ -185,6 +206,13 @@ export function RoomTopbar({
         }
         respond(id, data).catch(err => toast.error((err as Error).message));
     }, [isGroup, respondGroup, respond]);
+    const reactTo = useCallback((id: string, emoji: string | null) => {
+        if (isGroup) {
+            void reactGroup(id, emoji).then(err => { if (err) toast.error(err); });
+            return;
+        }
+        react(id, emoji).catch(err => toast.error((err as Error).message));
+    }, [isGroup, reactGroup, react]);
     const remind = useCallback((id: string, kind: 'event' | 'countdown', at: Date | null) => {
         void remindGroup(id, kind, at).then(err => { if (err) toast.error(err); });
     }, [remindGroup]);
@@ -234,7 +262,7 @@ export function RoomTopbar({
             const lastMsg = messages[messages.length - 1];
             
             // Only process if it's a message from someone else and we haven't processed it yet
-            if (!lastMsg.history && lastMsg.userId !== user?.id && lastNotifiedMsgIdRef.current !== lastMsg.id) {
+            if (!lastMsg.history && !lastMsg.notice && lastMsg.userId !== user?.id && lastNotifiedMsgIdRef.current !== lastMsg.id) {
                 lastNotifiedMsgIdRef.current = lastMsg.id;
                 
                 if (!chatOpen) {
@@ -259,8 +287,15 @@ export function RoomTopbar({
     });
 
     const handleSendFile = useCallback((file: File) => {
-        sendFile(file, user?.name ?? 'Anonymous', user?.id ?? '');
+        sendFile(file, user?.name ?? 'Anonymous', user?.id ?? '').catch(err => toast.error((err as Error).message, { id: 'chat-file' }));
     }, [sendFile, user?.name, user?.id]);
+
+    // Files only reach who is here now: not offered while that is nobody
+    // (guests of a group call do not get them).
+    const { members: inCall } = useKeyState(useKeyManager());
+    const fileUnavailable = participants.some(p => !p.isLocal && (!isGroup || inCall.some(m => m.userId === p.identity && !m.guest)))
+        ? undefined
+        : isGroup && participants.length > 1 ? 'No group member is in the call yet' : 'Nobody else is in the call yet';
 
     return (
         <>
@@ -273,9 +308,9 @@ export function RoomTopbar({
             >
                 <div className="relative flex items-center justify-center">
                     <Users className="w-4 h-4" />
-                    {incomingRequests.length > 0 && (
+                    {friendsNews > 0 && (
                         <span className="absolute -top-1.5 -right-1.5 flex h-[18px] min-w-[18px] px-1 items-center justify-center rounded-full bg-danger-strong text-xs font-bold text-white border border-white/90 sm:border-white shadow-sm pointer-events-none">
-                            {badgeCount(incomingRequests.length)}
+                            {badgeCount(friendsNews)}
                         </span>
                     )}
                 </div>
@@ -285,7 +320,7 @@ export function RoomTopbar({
             {/* Open Room Status Indicator (groups are members-only, so no toggle) */}
             {roomKind !== 'group' && !isGuest && <button
                 onClick={() => handleToggleOpenRoom(!isRoomOpen)}
-                title={isRoomOpen ? 'Room is open to friends (click to close)' : 'Room is closed (click to open)'}
+                title={isRoomOpen ? 'Call is open to friends (click to close)' : 'Call is closed (click to open)'}
                 className={`hidden sm:flex shrink-0 items-center justify-center h-[42px] w-[42px] rounded-2xl text-sm font-medium transition-all duration-150 backdrop-blur-md shadow-sm border leading-none ${isRoomOpen ? 'bg-primary/10 hover:bg-primary/20 text-primary border-primary/20 hover:border-primary/40' : 'bg-glass hover:bg-surface text-text-muted hover:text-primary border-glass-line hover:border-primary/40'}`}
             >
                 {isRoomOpen ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
@@ -304,11 +339,12 @@ export function RoomTopbar({
                 <button
                     onClick={() => setShowGroupSettings(o => !o)}
                     aria-expanded={showGroupSettings}
-                    className={`min-w-0 flex items-center justify-center gap-2 h-[42px] ${isCompact ? 'w-[42px] shrink-0' : 'px-3.5'} rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border text-text-main hover:bg-surface hover:border-primary/40 transition-colors ${showGroupSettings ? 'bg-primary/10 border-primary/40' : 'bg-glass border-glass-line'}`}
+                    className={`relative min-w-0 flex items-center justify-center gap-2 h-[42px] ${isCompact ? 'w-[42px] shrink-0' : 'px-3.5'} rounded-2xl text-sm font-semibold backdrop-blur-md shadow-sm border text-text-main hover:bg-surface hover:border-primary/40 transition-colors ${showGroupSettings ? 'bg-primary/10 border-primary/40' : 'bg-glass border-glass-line'}`}
                     title={`${group?.name || roomName}: members and settings`}
                     aria-label={`Group ${group?.name || roomName}: members and settings`}
                 >
                     <Settings className="w-4 h-4 shrink-0 text-primary" />
+                    <StorageBadge chat={group} />
                     {/* Narrow screens: icon only, like the other top bar buttons */}
                     {!isCompact && <span className="truncate max-w-[10rem] sm:max-w-[16rem]">{group?.name || roomName}</span>}
                 </button>
@@ -347,16 +383,17 @@ export function RoomTopbar({
                 roomId={roomId}
                 currentUserId={user?.id ?? ''}
                 messages={messages}
-                typingUsers={[]} // Currently disabled for LiveKit native chat
+                typingUsers={typingUsers} // stored chats only
                 sendMessage={sendMessage}
                 editMessage={editMessage}
                 deleteMessage={deleteMessage}
                 pinned={pinned}
                 pinMessage={pinMessage}
                 respond={respondToCard}
+                react={reactTo}
                 nameOf={nameOf}
                 reminders={isGroup ? groupChat.reminders : undefined}
-                remind={isGroup ? remind : undefined}
+                remind={isGroup && !group?.zeroKnowledge ? remind : undefined}
                 memberNames={participants.map(p => p.name || nameOf(p.identity))}
                 mentionables={mentionables}
                 cardKinds={isGroup ? ['event', 'when', 'checklist', 'random', 'countdown'] : ['checklist', 'random', 'countdown']}
@@ -364,7 +401,8 @@ export function RoomTopbar({
                 loadOlderPage={isGroup ? groupChat.loadOlderPage : undefined}
                 unreadFrom={isGroup ? (groupChat.unreadFrom ?? null) : null}
                 unreadPending={isGroup && chatOpen && groupChat.unreadFrom === undefined}
-                sendTyping={() => {}} // Disabled
+                sendTyping={sendTyping}
+                banner={changedKeys && <KeyBanner {...changedKeys} />}
                 connected={chatConnected}
                 isOpen={chatOpen}
                 onToggle={() => setChatOpen(o => !o)}
@@ -375,10 +413,12 @@ export function RoomTopbar({
                 forceCompact={isCompact}
                 isDark={isDark}
                 fileTransfers={transfers}
-                onSendFile={handleSendFile}
+                onSendFile={fileUnavailable ? undefined : handleSendFile}
+                fileUnavailable={fileUnavailable}
                 maxFileSize={maxFileSize}
                 title={isGroup ? 'Group Chat' : undefined}
                 persistent={isGroup}
+                storageNote={group ? storageNote(group) : undefined}
                 unavailableText={chatUnavailable}
                 hasOlder={isGroup && groupChat.hasMore}
                 loadingOlder={groupChat.loadingOlder}

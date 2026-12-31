@@ -133,7 +133,7 @@ export function DeleteUserModal({ user, onClose, onDeleted }: { user: AdminUser;
                 </div>
                 <h2 id="admin-delete-title" className="text-xl font-bold text-text-main text-center">Delete {user.name}?</h2>
                 <p className="text-sm text-text-muted text-center leading-relaxed">
-                    The account, its friendships, requests, devices and room access are deleted permanently. This <strong>cannot be undone</strong>.
+                    The account, its friendships, requests, devices and access to calls are deleted permanently. This <strong>cannot be undone</strong>.
                     Export the data first if the user asked for it.
                 </p>
                 {error && <div className="p-3 bg-danger-soft text-danger rounded-xl text-sm text-center">{error}</div>}

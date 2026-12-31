@@ -155,11 +155,16 @@ func (c *client) ws() *wsConn {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	before := c.e.hub.Snapshot().Connections
 	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(c.e.srv.URL, "http")+"/ws", &websocket.DialOptions{HTTPHeader: hdr})
 	if err != nil {
 		c.e.t.Fatal(err)
 	}
 	c.e.t.Cleanup(func() { ws.CloseNow() })
+	// The hub knows the connection only shortly after the handshake.
+	for i := 0; i < 50 && c.e.hub.Snapshot().Connections <= before; i++ {
+		time.Sleep(2 * time.Millisecond)
+	}
 	return &wsConn{t: c.e.t, ws: ws}
 }
 

@@ -3,6 +3,8 @@
  * and the ephemeral room chat (lib/livekit/data.ts).
  */
 
+import { cleanEmoji } from './reactions';
+
 /** Own messages can be edited this long after sending; deleting has no limit. */
 export const CHAT_EDIT_WINDOW_MS = 30 * 60 * 1000;
 
@@ -365,4 +367,78 @@ export function findMentions(text: string, members: ChatMention[], myId?: string
         if (m) out.set(m.id, m);
     }
     return [...out.values()].slice(0, MAX_MENTIONS);
+}
+
+// ── Changes sent as messages ──────────────────────────────────────────────────
+// A message of a zero knowledge chat leaves the server once every member's
+// device has it. After that there is nothing on the server to edit, pin or
+// vote on, so the change itself is sent as an encrypted message and each
+// device applies it to its copy (see lib/e2ee/chat-timeline.ts).
+
+/** Something about the chat itself, shown between the messages. */
+export type ChatNotice =
+    /** Zero knowledge was switched on or off. */
+    | { type: 'mode'; on: boolean }
+    /** New messages disappear after this time (0: they stay). */
+    | { type: 'expiry'; seconds: number }
+    /** What was stored from more than so many days ago was deleted (0: everything). */
+    | { type: 'purge'; days: number };
+
+export const isNotice = (op: ChatOp): op is ChatNotice => op.type === 'mode' || op.type === 'expiry' || op.type === 'purge';
+
+const DAY = 86_400;
+const days = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
+/** "24 hours", "7 days" */
+export const expiryLabel = (seconds: number) => (seconds < 2 * DAY ? `${Math.round(seconds / 3600)} hours` : days(Math.round(seconds / DAY)));
+
+/** What someone did, for "Kim …". */
+export function noticeText(n: ChatNotice): string {
+    if (n.type === 'mode') return `turned zero knowledge ${n.on ? 'on' : 'off'}`;
+    if (n.type === 'expiry') return n.seconds ? `set new messages to disappear after ${expiryLabel(n.seconds)}` : 'turned disappearing messages off';
+    return n.days ? `deleted messages older than ${days(n.days)}` : 'deleted all earlier messages';
+}
+
+export type ChatOp =
+    | { type: 'edit'; target: string; text: string; mentions?: ChatMention[] }
+    | { type: 'delete'; target: string }
+    | { type: 'pin'; target: string; pinned: boolean }
+    /** null: the response is taken back. */
+    | { type: 'response'; target: string; data: Record<string, unknown> | null }
+    /** null: the reaction is taken back. */
+    | { type: 'reaction'; target: string; emoji: string | null }
+    | ChatNotice
+    /** From a newer version, or malformed: ignored. */
+    | { type: 'unknown' };
+
+const UNKNOWN_OP: ChatOp = { type: 'unknown' };
+const isCount = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) < 1e9;
+
+/** Keeps only a well-formed change ("unknown" otherwise). */
+export function cleanOp(o: unknown): ChatOp {
+    if (!o || typeof o !== 'object') return UNKNOWN_OP;
+    const { type, target, text, mentions, pinned, data, emoji, on, seconds, days } = o as Record<string, unknown>;
+    if (type === 'mode') return typeof on === 'boolean' ? { type, on } : UNKNOWN_OP;
+    if (type === 'expiry') return isCount(seconds) ? { type, seconds } : UNKNOWN_OP;
+    if (type === 'purge') return isCount(days) ? { type, days } : UNKNOWN_OP;
+    if (typeof target !== 'string' || !target || target.length > 64) return UNKNOWN_OP;
+    switch (type) {
+        case 'edit': {
+            if (typeof text !== 'string' || !text.trim()) return UNKNOWN_OP;
+            const named = cleanMentions(mentions);
+            return { type, target, text, ...(named ? { mentions: named } : {}) };
+        }
+        case 'delete':
+            return { type, target };
+        case 'pin':
+            return typeof pinned === 'boolean' ? { type, target, pinned } : UNKNOWN_OP;
+        case 'response':
+            if (data === null) return { type, target, data };
+            return data && typeof data === 'object' && !Array.isArray(data) ? { type, target, data: data as Record<string, unknown> } : UNKNOWN_OP;
+        case 'reaction': {
+            const one = emoji === null ? null : cleanEmoji(emoji);
+            return one === undefined ? UNKNOWN_OP : { type, target, emoji: one };
+        }
+        default:
+            return UNKNOWN_OP;
+    }
 }

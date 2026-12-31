@@ -9,6 +9,7 @@ import {
 import { useKeyManager, useRoomContext } from './context';
 import { CHAT_EDIT_WINDOW_MS, cleanCard, cleanMentions, cleanPoll, cleanReply, type CardResponses, type ChatCard, type ChatMention, type ChatPoll, type ChatReply } from '@/lib/chat-message';
 import type { ChatExtras } from '@/lib/e2ee/group-chat';
+import { cleanEmoji, type Reactions } from '@/lib/reactions';
 
 // ── Encrypted data channel ───────────────────────────────────────────────────
 
@@ -82,6 +83,8 @@ class ChatLog {
     pins: string[] = [];
     /** Responses to polls and cards: message id → participant identity → response. */
     responses: Record<string, CardResponses> = {};
+    /** Emoji reactions: message id → participant identity → theirs. */
+    reactions: Record<string, Reactions> = {};
     private listeners = new Set<() => void>();
     subscribe = (l: () => void) => {
         this.listeners.add(l);
@@ -90,6 +93,7 @@ class ChatLog {
     get = () => this.messages;
     getPins = () => this.pins;
     getResponses = () => this.responses;
+    getReactions = () => this.reactions;
     private emit() {
         this.listeners.forEach(l => l());
     }
@@ -115,6 +119,8 @@ class ChatLog {
             this.pins = this.pins.filter(p => p !== id);
             const { [id]: _gone, ...rest } = this.responses;
             this.responses = rest;
+            const { [id]: _all, ...others } = this.reactions;
+            this.reactions = others;
         }
         this.emit();
         return true;
@@ -127,6 +133,17 @@ class ChatLog {
         if (data && typeof data === 'object' && !Array.isArray(data)) current[identity] = { data: data as Record<string, unknown>, at: Date.now() };
         else delete current[identity];
         this.responses = { ...this.responses, [id]: current };
+        this.emit();
+        return true;
+    }
+    /** A participant's reaction to a message (their latest counts; null takes it back). */
+    react(id: string, identity: string | undefined, emoji: string | null): boolean {
+        const m = this.messages.find(x => x.id === id);
+        if (!identity || !m || m.deleted) return false;
+        const all = { ...(this.reactions[id] ?? {}) };
+        if (emoji) all[identity] = { emoji, at: Date.now() };
+        else delete all[identity];
+        this.reactions = { ...this.reactions, [id]: all };
         this.emit();
         return true;
     }
@@ -146,11 +163,12 @@ const chatLogs = new WeakMap<Room, ChatLog>();
  * On the wire: a new message { id, message, timestamp, reply? }, or a change
  * of an own message { op: 'edit', id, message } / { op: 'delete', id }, or a
  * pin for everyone { op: 'pin' | 'unpin', id }, or a response to a poll or card
- * { op: 'respond', id, data } (data null: taken back). A poll is a message with
+ * { op: 'respond', id, data } (data null: taken back), or an emoji reaction
+ * { op: 'react', id, emoji } (null: taken back). A poll is a message with
  * `poll` (its text is the question), a card one with `card` (text: its title).
  * Older clients ignore changes: an edit repeats a known id, a delete has no text.
  */
-type ChatWire = { op?: unknown; id?: unknown; message?: unknown; timestamp?: unknown; reply?: unknown; poll?: unknown; card?: unknown; mentions?: unknown; data?: unknown };
+type ChatWire = { op?: unknown; id?: unknown; message?: unknown; timestamp?: unknown; reply?: unknown; poll?: unknown; card?: unknown; mentions?: unknown; data?: unknown; emoji?: unknown };
 
 export function useChat() {
     const room = useRoomContext();
@@ -171,6 +189,11 @@ export function useChat() {
                     const obj = JSON.parse(dec.decode(msg.payload)) as ChatWire;
                     if (obj.op === 'respond') {
                         if (typeof obj.id === 'string' && msg.payload.length <= MAX_RESPONSE + 200) chatLog.respond(obj.id, msg.from?.identity, obj.data);
+                        return;
+                    }
+                    if (obj.op === 'react') {
+                        const emoji = obj.emoji === null ? null : cleanEmoji(obj.emoji);
+                        if (typeof obj.id === 'string' && emoji !== undefined) chatLog.react(obj.id, msg.from?.identity, emoji);
                         return;
                     }
                     if (obj.op === 'pin' || obj.op === 'unpin') {
@@ -249,8 +272,17 @@ export function useChat() {
         [sendRaw, encd, chatLog, room],
     );
 
+    const react = useCallback(
+        async (id: string, emoji: string | null) => {
+            if (!chatLog.react(id, room.localParticipant.identity, emoji)) throw new Error('Could not be saved');
+            await sendRaw(encd.encode(JSON.stringify({ op: 'react', id, emoji })), { reliable: true });
+        },
+        [sendRaw, encd, chatLog, room],
+    );
+
     const chatMessages = useSyncExternalStore(chatLog.subscribe, chatLog.get);
     const responses = useSyncExternalStore(chatLog.subscribe, chatLog.getResponses);
     const pins = useSyncExternalStore(chatLog.subscribe, chatLog.getPins);
-    return { send, change, pin, respond, chatMessages, pins, responses, isSending: false };
+    const reactions = useSyncExternalStore(chatLog.subscribe, chatLog.getReactions);
+    return { send, change, pin, respond, react, chatMessages, pins, responses, reactions, isSending: false };
 }

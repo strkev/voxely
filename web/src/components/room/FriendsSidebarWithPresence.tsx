@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useParticipants } from '@/lib/livekit-react';
 import { FriendsSidebar } from '@/components/FriendsSidebar';
+import { openDirectChat } from '@/lib/open-chat';
 
 /** The friends sidebar inside a room: marks friends who are already in it. */
 export function FriendsSidebarWithPresence({
@@ -43,6 +44,8 @@ export function FriendsSidebarWithPresence({
             onCall={onCall}
             callDisabledReason={callDisabledReason}
             inRoomUserIds={inRoomUserIds}
+            onOpenChat={id => void openDirectChat(id, 'page')}
+            onChatHere={id => void openDirectChat(id, 'panel')}
         />
     );
 }

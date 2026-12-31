@@ -96,7 +96,7 @@ export function EventCard({ id, title, card, responses, own }: Props) {
                 <div className={`flex items-center gap-2 mt-3 pt-2.5 border-t ${st.line}`}>
                     {canJoin && (
                         <button type="button" onClick={onJoinRoom} className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${st.chosen}`}>
-                            <LogIn className="w-3.5 h-3.5" /> Join room
+                            <LogIn className="w-3.5 h-3.5" /> Join call
                         </button>
                     )}
                     {remind && upcoming && (

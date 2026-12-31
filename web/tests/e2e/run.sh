@@ -1,5 +1,5 @@
 #!/bin/sh
-# Browser tests of whole calls. Starts LiveKit and Voxely on ports of their
+# Browser tests of whole calls and of chats (side by side). Starts LiveKit and Voxely on ports of their
 # own, and stops them again. Needs a built binary, PostgreSQL and Chrome:
 #   make build && VOXELY_E2E_DATABASE_URL=postgres://… ./web/tests/e2e/run.sh
 # The database gets test accounts; use one of its own.
@@ -24,11 +24,13 @@ webhook: {api_key: $KEY, urls: ["http://127.0.0.1:28080/api/livekit/webhook"]}
 logging: {level: warn}
 EOF
 PIDS=
-trap 'kill $PIDS 2>/dev/null || true' EXIT
+# Asked nicely, LiveKit waits for running calls and keeps its ports for the next run.
+trap 'kill -9 $PIDS 2>/dev/null || true' EXIT
 "$LIVEKIT" --config "$WORK_DIR/livekit.yaml" >"$WORK_DIR/livekit.log" 2>&1 &
 LIVEKIT_PID=$!
 PIDS=$LIVEKIT_PID
 case $BIN in /*) ;; *) BIN=$PWD/$BIN ;; esac
+export VOXELY_TRUST_PROXY=true # every page says who it is (browser.mjs)
 export VOXELY_BIN="$BIN" DATABASE_URL="$VOXELY_E2E_DATABASE_URL" VOXELY_ENV=development
 export VOXELY_PUBLIC_ORIGIN=http://localhost:28080 ORIGIN=http://localhost:28080 INVITE_CODE=E2ECODE1 WORK_DIR LIVEKIT_PID
 VOXELY_HTTP_ADDR=127.0.0.1:28080 INVITE_CODES=$INVITE_CODE LIVEKIT_API_KEY=$KEY LIVEKIT_API_SECRET=$SECRET \
@@ -40,7 +42,7 @@ until curl -fs -o /dev/null "$ORIGIN/" && curl -fs -o /dev/null http://127.0.0.1
   [ $i -lt 60 ] || { echo "servers did not start, see $WORK_DIR" >&2; tail -n 20 "$WORK_DIR"/*.log >&2; exit 1; }
   sleep 0.25
 done
-if ! node --test --test-timeout=90000 web/tests/e2e/calls.mjs; then
+if ! node --test --test-timeout=240000 web/tests/e2e/calls.mjs web/tests/e2e/chats.mjs; then
   echo "logs and screenshots: $WORK_DIR" >&2
   exit 1
 fi

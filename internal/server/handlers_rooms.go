@@ -19,7 +19,7 @@ import (
 
 func defaultRoomName() string {
 	n, _ := rand.Int(rand.Reader, big.NewInt(90000))
-	return fmt.Sprintf("Room %d", 10000+n.Int64())
+	return fmt.Sprintf("Call %d", 10000+n.Int64())
 }
 
 func (s *Server) handleCreateRoom(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
@@ -32,12 +32,12 @@ func (s *Server) handleCreateRoom(w http.ResponseWriter, r *http.Request, u stor
 		}
 	}
 	if !s.roomLimiter.Allow(u.ID) {
-		writeError(w, http.StatusTooManyRequests, "Too many rooms created, please wait.")
+		writeError(w, http.StatusTooManyRequests, "Too many calls started, please wait.")
 		return
 	}
 	name, ok := validate.RoomName(req.Name)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "Room name must be at most 60 characters")
+		writeError(w, http.StatusBadRequest, "Call name must be at most 60 characters")
 		return
 	}
 	if name == "" {
@@ -54,16 +54,16 @@ func (s *Server) handleCreateRoom(w http.ResponseWriter, r *http.Request, u stor
 
 func (s *Server) roomAccess(w http.ResponseWriter, r *http.Request, userID, roomID string) (store.Room, bool) {
 	if !validate.RoomID(roomID) {
-		writeError(w, http.StatusNotFound, "Room not found")
+		writeError(w, http.StatusNotFound, "Call not found")
 		return store.Room{}, false
 	}
 	room, err := s.hub.CheckRoomAccess(r.Context(), userID, roomID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		writeError(w, http.StatusNotFound, "Room not found")
+		writeError(w, http.StatusNotFound, "Call not found")
 		return room, false
 	case errors.Is(err, realtime.ErrNoAccess):
-		writeError(w, http.StatusForbidden, "You are not allowed to join this room")
+		writeError(w, http.StatusForbidden, "You are not allowed to join this call")
 		return room, false
 	case err != nil:
 		s.internalError(w, "room access", err)
@@ -101,7 +101,7 @@ func (s *Server) handleLiveKitToken(w http.ResponseWriter, r *http.Request, u st
 	// The user must have joined the room over the realtime channel first; that
 	// is where membership and the key exchange are coordinated.
 	if !s.hub.UserInRoom(u.ID, room.ID) {
-		writeError(w, http.StatusConflict, "Join the room first")
+		writeError(w, http.StatusConflict, "Join the call first")
 		return
 	}
 	ttl := 6 * time.Hour

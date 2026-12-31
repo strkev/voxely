@@ -1,3 +1,4 @@
+import { hasKeyboard } from '@/lib/push-to-talk';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from '@/lib/router';
 import { useShallow } from '@/lib/store';
@@ -27,6 +28,8 @@ import { useUIStore } from '@/store/useUIStore';
 import { RoomModals } from '@/components/room/RoomModals';
 import { DevicesSource } from '@/hooks/useDevices';
 import { useRoomDevices } from '@/hooks/useRoomDevices';
+import { CallPeopleBridge } from '@/components/room/CallPeopleBridge';
+import { DirectChatPanel } from '@/components/direct/DirectChatPanel';
 import { RoomTopbar } from '@/components/room/RoomTopbar';
 import { VideoConferenceView } from '@/components/room/VideoConferenceView';
 import { RoomEffects } from '@/components/room/RoomEffects';
@@ -98,7 +101,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
         chatOpen, setChatOpen, chatSidebarWidth,
         e2eeOpen, setE2eeOpen,
         groupSettingsOpen, setGroupSettingsOpen,
-        effectsOpen,
+        effectsOpen, directPanelOpen,
         setUnread,
         friendsSidebarOpen, setFriendsSidebarOpen,
         isRoomOpen: uiIsRoomOpen, setIsRoomOpen: setUiIsRoomOpen,
@@ -113,6 +116,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
         groupSettingsOpen: s.groupSettingsOpen,
         setGroupSettingsOpen: s.setGroupSettingsOpen,
         effectsOpen: s.effectsOpen,
+        directPanelOpen: !!s.directChatId && s.directChatAt === 'panel',
         setUnread: s.setUnread,
         friendsSidebarOpen: s.friendsSidebarOpen,
         setFriendsSidebarOpen: s.setFriendsSidebarOpen,
@@ -148,7 +152,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry, connectFailed, rejoin } =
         useSecureRoom(roomId, mounted && hydrated && devicesReady && !!user, buildRoom);
     usePreventTabClose(!!livekitToken);
-    const humanReadableRoomName = roomName || 'Room';
+    const humanReadableRoomName = roomName || 'Call';
 
     const {
         roomKind, group, handleInviteFriend, handleCallFriend, callDisabledReason,
@@ -206,7 +210,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     // Chat, encryption details, group settings and camera effects share the right-hand panel
     // (one at a time). If the room would get too narrow next to it, the panel
     // covers the whole width and the room keeps its full size behind it.
-    const rightPanelOpen = chatOpen || e2eeOpen || groupSettingsOpen || effectsOpen;
+    const rightPanelOpen = chatOpen || e2eeOpen || groupSettingsOpen || effectsOpen || directPanelOpen;
     const rightPanel = useRightPanelLayout(chatSidebarWidth);
     const roomPadding = rightPanelOpen && !rightPanel.full ? rightPanel.width : 0;
     // Desktop: the friends sidebar sits at the left (collapsible, like on the dashboard).
@@ -311,6 +315,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                 room={room}
                 video={false}
                 audio={true}
+                startMuted={useSettingsStore.getState().pushToTalk && hasKeyboard()}
                 token={livekitToken || undefined}
                 serverUrl={serverUrl}
                 data-lk-theme="default"
@@ -342,6 +347,8 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
                     <VideoConferenceView />
                 </div>
                 <RoomAudioRenderer />
+                <CallPeopleBridge joined={!!livekitToken} roomId={roomId} onInvite={handleInviteFriend} onCall={handleCallFriend} disabledReason={callDisabledReason} />
+                {!mini && !isGuest && <DirectChatPanel at="panel" />}
                 {mini && <MiniCallChrome roomName={humanReadableRoomName} />}
 
                 {/* Full room view only. Kept mounted while minimised (chat, file transfers). */}

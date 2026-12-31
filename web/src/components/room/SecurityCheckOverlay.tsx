@@ -106,7 +106,7 @@ export function SecurityCheckOverlay({ onRetry, onLeave }: { onRetry: () => void
                                 <p className="text-sm text-text-main max-w-[300px]">
                                     {e2eeReady
                                         ? 'This takes longer than usual. Your network may be blocking the call.'
-                                        : 'This takes longer than usual. Still waiting for the encryption key from someone in the room.'}
+                                        : 'This takes longer than usual. Still waiting for the encryption key from someone in the call.'}
                                 </p>
                                 <div className="flex gap-3">
                                     <Button size="md" variant="secondary" onClick={onLeave}>Leave</Button>

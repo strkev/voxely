@@ -3,6 +3,7 @@ import type { ChatMessage } from '@/components/room/RoomTopbar';
 import { Copy, Pencil, Pin, PinOff, Reply, Trash2 } from '@/lib/icons';
 import type { LucideIcon } from '@/lib/icons';
 import { BubbleBody, bubbleClass } from './MessageBubble';
+import { ReactionBar } from './Reactions';
 
 const MARGIN = 12;
 const GAP = 8;
@@ -15,6 +16,8 @@ export interface MessageMenuActions {
     /** Pin or unpin (by the `pinned` flag). */
     onPin?: () => void;
     onDelete?: () => void;
+    /** Reacts with an emoji (null: takes it back). */
+    onReact?: (emoji: string | null) => void;
 }
 
 interface MessageMenuProps extends MessageMenuActions {
@@ -41,8 +44,8 @@ interface Item {
 
 /**
  * The actions of one message, as on iOS: the chat behind is blurred, the
- * message stays where it was and the menu opens below it (above, when there
- * is no room). Closes on a tap outside, on Escape, and after an action.
+ * message stays where it was, with the emojis above it and the menu below
+ * (moved up or down when there is no room). Closes on a tap outside, on Escape, and after an action.
  */
 export function MessageMenu({
     msg,
@@ -59,12 +62,16 @@ export function MessageMenu({
     onEdit,
     onPin,
     onDelete,
+    onReact,
 }: MessageMenuProps) {
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [shown, setShown] = useState(false);
     const bubbleRef = useRef<HTMLDivElement>(null);
     const menuRef = useRef<HTMLDivElement>(null);
-    const [layout, setLayout] = useState<{ bubbleTop: number; menuTop: number; maxBubble?: number } | null>(null);
+    const barRef = useRef<HTMLDivElement>(null);
+    /** All emojis to choose from, in place of the actions. */
+    const [more, setMore] = useState(false);
+    const [layout, setLayout] = useState<{ barTop: number; barLeft: number; bubbleTop: number; menuTop: number; maxBubble?: number } | null>(null);
 
     // Window or panel resized: the chat reflows, so keep the message in view
     // and measure it again (the copy and menu then follow it).
@@ -101,19 +108,23 @@ export function MessageMenu({
     // Place bubble and menu inside the panel, measured once they exist.
     useLayoutEffect(() => {
         const bubbleH = bubbleRef.current?.offsetHeight ?? anchor.height;
-        const menuH = menuRef.current?.offsetHeight ?? 0;
-        let bubbleTop = anchor.top - box.top;
+        const menuH = menuRef.current ? menuRef.current.offsetHeight + GAP : 0;
+        const barW = barRef.current?.offsetWidth ?? 0;
+        const barH = barRef.current ? barRef.current.offsetHeight + GAP : 0;
+        const first = MARGIN + barH;
+        let bubbleTop = Math.max(first, anchor.top - box.top);
         let maxBubble: number | undefined;
-        const overflow = bubbleTop + bubbleH + GAP + menuH - (box.height - MARGIN);
+        const overflow = bubbleTop + bubbleH + menuH - (box.height - MARGIN);
         if (overflow > 0) bubbleTop -= overflow;
-        if (bubbleTop < MARGIN) {
-            bubbleTop = MARGIN;
-            const room = box.height - 2 * MARGIN - GAP - menuH;
+        if (bubbleTop < first) {
+            bubbleTop = first;
+            const room = box.height - first - MARGIN - menuH;
             if (bubbleH > room) maxBubble = Math.max(room, 48);
         }
         const menuTop = bubbleTop + Math.min(bubbleH, maxBubble ?? bubbleH) + GAP;
-        setLayout({ bubbleTop, menuTop, maxBubble });
-    }, [confirmDelete, anchor, box.width, box.height]); // eslint-disable-line react-hooks/exhaustive-deps
+        const barLeft = Math.max(MARGIN, Math.min(isOwn ? left + width - barW : left, box.width - barW - MARGIN));
+        setLayout({ barTop: bubbleTop - barH, barLeft, bubbleTop, menuTop, maxBubble });
+    }, [confirmDelete, more, anchor, box.width, box.height]); // eslint-disable-line react-hooks/exhaustive-deps
 
     useEffect(() => {
         // Take the focus from the chat box, so typing or Enter don't go there.
@@ -166,6 +177,16 @@ export function MessageMenu({
                 className={`absolute inset-0 bg-black/30 backdrop-blur-md transition-opacity duration-200 ${shown ? 'opacity-100' : 'opacity-0'}`}
             />
 
+            {onReact && !confirmDelete && (
+                <div
+                    ref={barRef}
+                    className={`absolute z-10 transition-opacity duration-200 ${shown && layout ? 'opacity-100' : 'opacity-0'}`}
+                    style={{ top: layout?.barTop ?? 0, left: layout?.barLeft ?? MARGIN }}
+                >
+                    <ReactionBar mine={msg.reactions?.find(r => r.mine)?.emoji} onPick={emoji => act(() => onReact(emoji))()} more={more} onMore={() => setMore(true)} />
+                </div>
+            )}
+
             {/* The message, lifted above the blur */}
             <div
                 ref={bubbleRef}
@@ -183,7 +204,7 @@ export function MessageMenu({
             </div>
 
             {/* Actions */}
-            <div
+            {!more && <div
                 ref={menuRef}
                 className={`
                     absolute rounded-2xl overflow-hidden bg-surface/95 backdrop-blur-xl border border-line-subtle shadow-2xl
@@ -222,7 +243,10 @@ export function MessageMenu({
                         })}
                     </div>
                 ))}
-            </div>
+                {!confirmDelete && !!msg.receipt?.readBy.length && (
+                    <p className="px-4 py-2.5 border-t-[6px] border-tint-strong text-xs text-text-muted">Read by {msg.receipt.readBy.join(', ')}</p>
+                )}
+            </div>}
         </div>
     );
 }

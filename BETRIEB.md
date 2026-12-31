@@ -16,8 +16,11 @@ Alle Befehle als root bzw. mit `sudo` auf dem Server.
 | nginx-Site (nur hinter nginx) | `/etc/nginx/sites-available/voxely` |
 | Werkzeuge | `voxely-admin` (Benutzer), `voxely-update` (Updates) |
 
-In der Datenbank liegen nur Konten, Freundschaften, Anfragen und Sitzungen. Chat und Medien
-werden nie gespeichert.
+In der Datenbank liegen Konten, Freundschaften, Anfragen, Sitzungen, Gruppen und die Chats von
+Gruppen und Freunden, diese nur Ende-zu-Ende-verschlüsselt. In Chats mit Zero Knowledge liegen
+dort nur Nachrichten, die noch nicht alle empfangen haben, höchstens 30 Tage. Ein Chat belegt
+höchstens 100 MB; dann müssen seine Mitglieder Älteres löschen. Medien, Dateien und der Chat anderer
+Räume werden nie gespeichert.
 
 ---
 

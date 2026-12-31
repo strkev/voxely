@@ -1,3 +1,4 @@
+import { PushToTalkSetting } from '@/components/settings/PushToTalk';
 import React, { useState, useEffect, useRef } from 'react';
 import { useSettingsStore, type NoiseSuppressionMode } from '@/store/useSettingsStore';
 import { SettingsOptionButton } from '@/components/ui/SettingsOptionButton';
@@ -299,6 +300,8 @@ export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: D
                         </div>
                     </div>
 
+                    <PushToTalkSetting />
+
                     <div className="space-y-4">
                         <p className="text-xs font-bold text-text-muted uppercase tracking-wider">Noise Suppression</p>
                         <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
@@ -407,7 +410,7 @@ export function DevicesTab({ audioDevices, audioOutputDevices, videoDevices }: D
 
             {/* Camera */}
             <div className="space-y-6">
-                <SectionHeader icon={Video} title="Camera" subtitle="Quality and effects can be changed in the room" />
+                <SectionHeader icon={Video} title="Camera" subtitle="Quality and effects can be changed in the call" />
                 <div className="pl-1">
                     <SettingsSelect
                         value={videoDeviceId}

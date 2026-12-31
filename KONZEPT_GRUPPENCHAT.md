@@ -133,6 +133,12 @@ abholen, den ganzen Verlauf lesen (seit dem eigenen Beitritt zur Gruppe). Kein a
 * **Browserdaten gelöscht** ist kein Problem mehr: Nach dem nächsten Login sind die Schlüssel
   wieder da.
 
+## Nachtrag: Zero Knowledge
+
+Pro Chat lässt sich einstellen, dass der Server Nachrichten nur bis zur Zustellung an alle
+verschlüsselt aufbewahrt. Verfahren und Grenzen stehen in
+[ARCHITECTURE.md](ARCHITECTURE.md) unter „1:1-Chats und Zero Knowledge“.
+
 ## Datenmodell (neu)
 
 | Tabelle | Inhalt |
@@ -152,6 +158,6 @@ Alles hängt per `ON DELETE CASCADE` an der Gruppe. Optional pro Gruppe eine Auf
 1. ~~Epochen, Textnachrichten, Laden mit Seiten, Live-Zustellung. Gruppen-Chat im Raum ersetzt dort
    den flüchtigen Chat.~~ (umgesetzt; Dateien gehen in Gruppen weiter nur live)
 2. Chat direkt vom Dashboard öffnen (ohne Anruf), Push „Neue Nachricht in …“ ohne Inhalt.
-3. Sicherheitsnummern pro Konto, mit dem Tresorschlüssel über alle Geräte synchronisiert.
+3. ~~Sicherheitsnummern pro Freund~~ (umgesetzt, pro Gerät); offen: über alle Geräte synchronisieren.
 4. Optionaler Wiederherstellungsschlüssel.
-5. Reaktionen, Bearbeiten, Löschen, Aufbewahrungsdauer; danach Dateien.
+5. ~~Reaktionen, Bearbeiten, Löschen, Aufbewahrungsdauer~~ (umgesetzt); danach Dateien.

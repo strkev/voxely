@@ -1,6 +1,8 @@
 import React from 'react';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
-import type { DecryptedChatMessage } from '@/lib/e2ee/group-chat';
+import type { TimelineMessage } from '@/lib/e2ee/chat-timeline';
+import type { GroupMember } from '@/store/useGroupsStore';
+import { groupReactions, type Reactions } from '@/lib/reactions';
 import { CARD_LABEL, cleanChoice, mentionSpans, type CardResponses, type ChatCard, type ChatMention, type ChatPoll } from '@/lib/chat-message';
 
 /** A poll with its votes counted, as the poll card shows it. */
@@ -44,12 +46,27 @@ export function previewText(m: { text: string; poll?: unknown; card?: { card: Ch
 /** Responses to polls and cards, and who is who, for the bubbles. */
 export interface CardContext {
     responses: Record<string, CardResponses>;
+    reactions: Record<string, Reactions>;
     myId: string;
     nameOf: (id: string) => string;
+    /** Who has read how far (GroupMember.readSeq). */
+    members?: GroupMember[];
+}
+
+/**
+ * Whether the others have read an own message: everyone who was in the chat
+ * when it was sent and shares it. undefined: not our message.
+ */
+function receiptOf(m: TimelineMessage, { myId, members }: CardContext): ChatMessage['receipt'] {
+    if (m.senderId !== myId || m.imported || !members) return undefined;
+    const sent = new Date(m.createdAt).getTime();
+    const sharing = members.filter(x => x.id !== myId && x.readSeq !== undefined && new Date(x.addedAt).getTime() <= sent);
+    const readBy = sharing.filter(x => x.readSeq! >= m.seq).map(x => x.name);
+    return { readBy, all: sharing.length > 0 && readBy.length === sharing.length };
 }
 
 /** A stored group chat message as the chat panel shows it. */
-export function fromGroupMessage(m: DecryptedChatMessage & { history?: boolean }, cards?: CardContext): ChatMessage {
+export function fromGroupMessage(m: TimelineMessage, cards?: CardContext): ChatMessage {
     const undecryptable = m.text === null && !m.deleted;
     return {
         id: m.id,
@@ -67,6 +84,11 @@ export function fromGroupMessage(m: DecryptedChatMessage & { history?: boolean }
             : undefined,
         card: m.card && !m.deleted && !undecryptable ? { card: m.card, responses: cards?.responses[m.id] ?? {} } : undefined,
         mentions: m.deleted || undecryptable ? undefined : m.mentions,
+        reactions: cards && !m.deleted ? groupReactions(cards.reactions[m.id], cards.myId, cards.nameOf) : undefined,
+        receipt: cards && !m.deleted ? receiptOf(m, cards) : undefined,
+        expiresAt: m.expiresAt,
+        notice: m.notice,
+        imported: m.imported,
     };
 }
 

@@ -3,6 +3,9 @@ import { useTrackToggle, useMediaDeviceSelect } from '@/lib/livekit-react';
 import { Track } from 'livekit-client';
 import { ReactionButton } from './Reactions';
 import { Mic, MicOff, Video, VideoOff, MonitorUp, MonitorOff, ChevronDown, ChevronRight, Check, ImageIcon } from '@/lib/icons';
+import { PushToTalkSetting } from '@/components/settings/PushToTalk';
+import { useTalking } from '@/hooks/usePushToTalk';
+import { hasKeyboard, talkKeyName } from '@/lib/push-to-talk';
 import { useUIStore } from '@/store/useUIStore';
 import {
     useSettingsStore, SCREEN_FPS_OPTIONS, SCREEN_RES_OPTIONS, QUALITY_OPTIONS, screenShareCaptureResolution,
@@ -35,7 +38,7 @@ function DeviceMenu({
                 bg-raised border-line
             `}
         >
-            <div className={`py-1 overflow-y-auto scrollbar-hide ${isCamera ? 'max-h-[70vh]' : 'max-h-60'}`}>
+            <div className={`py-1 overflow-y-auto scrollbar-hide ${isCamera ? 'max-h-[70vh]' : 'max-h-80'}`}>
                 {isCamera && <div className={heading}>Camera</div>}
                 {devices.length === 0 ? (
                     <div className={`px-5 py-4 text-sm text-text-muted`}>No devices found</div>
@@ -61,6 +64,12 @@ function DeviceMenu({
                                 )}
                             </button>
                         ))}
+                    </>
+                )}
+                {!isCamera && hasKeyboard() && (
+                    <>
+                        <div className="my-1 h-px bg-line" />
+                        <PushToTalkSetting compact />
                     </>
                 )}
                 {isCamera && (
@@ -156,6 +165,9 @@ export function CustomControlBar({ showLabels = true }: { showLabels?: boolean }
     const containerRef = useRef<HTMLDivElement>(null);
 
     const { toggle: toggleMic, enabled: isMicEnabled } = useTrackToggle({ source: Track.Source.Microphone });
+    const talking = useTalking(t => t.talking);
+    const pushToTalk = useSettingsStore(t => t.pushToTalk) && hasKeyboard();
+    const talkKey = useSettingsStore(t => t.pushToTalkKey);
     const { toggle: toggleCam, enabled: isCamEnabled } = useTrackToggle({ source: Track.Source.Camera });
     const { toggle: toggleScreen, enabled: isScreenShareEnabled } = useTrackToggle({ source: Track.Source.ScreenShare, screenShareOptions });
 
@@ -180,7 +192,9 @@ export function CustomControlBar({ showLabels = true }: { showLabels?: boolean }
             <div className={`relative flex items-stretch border rounded-full transition-colors shadow-sm bg-surface border-line`}>
                 <button
                     onClick={() => toggleMic()}
-                    className={`flex items-center gap-2.5 p-3 text-sm font-medium rounded-l-full transition-colors text-text-main hover:bg-tint`}
+                    title={!pushToTalk ? undefined : talking ? 'You are talking' : isMicEnabled ? 'Your microphone is on. Mute it to use push-to-talk.' : `Hold ${talkKeyName(talkKey)} to talk`}
+                    data-talking={talking || undefined}
+                    className={`flex items-center gap-2.5 p-3 text-sm font-medium rounded-l-full transition-colors hover:bg-tint ${talking ? 'text-success' : 'text-text-main'}`}
                 >
                     {isMicEnabled ? <Mic className="w-5 h-5 shrink-0" /> : <MicOff className="w-5 h-5 shrink-0 text-danger" />}
                     {showLabels && <span>Microphone</span>}
@@ -188,6 +202,8 @@ export function CustomControlBar({ showLabels = true }: { showLabels?: boolean }
                 <div className={`w-[1px] my-1.5 bg-line`} /> {/* Trennlinie */}
                 <button
                     onClick={() => setOpenMenu(openMenu === 'mic' ? null : 'mic')}
+                    aria-label="Microphone options"
+                    aria-expanded={openMenu === 'mic'}
                     className={`px-3 rounded-r-full transition-colors flex items-center justify-center hover:bg-tint text-text-muted`}
                 >
                     <ChevronDown className={`w-4 h-4 transition-transform duration-200 shrink-0 ${openMenu === 'mic' ? 'rotate-180' : ''}`} />
@@ -210,6 +226,8 @@ export function CustomControlBar({ showLabels = true }: { showLabels?: boolean }
                 <div className={`w-[1px] my-1.5 bg-line`} /> {/* Trennlinie */}
                 <button
                     onClick={() => setOpenMenu(openMenu === 'cam' ? null : 'cam')}
+                    aria-label="Camera options"
+                    aria-expanded={openMenu === 'cam'}
                     className={`px-3 rounded-r-full transition-colors flex items-center justify-center hover:bg-tint text-text-muted`}
                 >
                     <ChevronDown className={`w-4 h-4 transition-transform duration-200 shrink-0 ${openMenu === 'cam' ? 'rotate-180' : ''}`} />

@@ -14,9 +14,12 @@ export interface Compose {
 }
 
 interface ChatInputProps {
+    /** Horizontal padding (the chat's column). */
+    className?: string;
     connected: boolean;
     isDark: boolean;
-    sendMessage: (text: string) => void;
+    /** Resolves to false if it could not be sent. */
+    sendMessage: (text: string) => Promise<boolean>;
     sendTyping?: (isTyping: boolean) => void;
     onSendFile?: (file: File) => void;
     maxFileSize: number;
@@ -27,7 +30,7 @@ interface ChatInputProps {
     onCreateCard?: (kind: 'poll' | CardKind, opts?: { title?: string; mode?: RandomMode }) => void;
     /** Cards that can be created here (polls always can). */
     cardKinds?: CardKind[];
-    /** No file sending here: why (shown greyed out in the + menu). */
+    /** No file sending here or now: why (shown greyed out in the + menu, and when pasting one). */
     fileUnavailable?: string;
     /** Who can be mentioned with @ (not the user). */
     mentionables?: ChatMention[];
@@ -71,6 +74,7 @@ const COMMANDS: { name: string; kind: 'poll' | CardKind; mode?: RandomMode; hint
 const COMMAND_RE = /^\/([a-z]+)(?:\s+([\s\S]*))?$/i;
 
 export function ChatInput({
+    className = 'px-3',
     connected,
     isDark,
     sendMessage,
@@ -156,7 +160,9 @@ export function ChatInput({
             runCommand(command, m[2]);
             return;
         }
-        sendMessage(text);
+        void sendMessage(text).then(sent => {
+            if (!sent) setDraft(d => d || text); // not lost; what was typed since stays
+        });
         if (sendTyping) sendTyping(false);
         setDraft('');
         if (typingTimeoutRef.current) {
@@ -310,6 +316,12 @@ export function ChatInput({
         }
 
         const pastedText = e.clipboardData?.getData('text') ?? '';
+        // Text copied from some programs comes with a picture of it: that is pasted as text.
+        if (!pastedText && !onSendFile && fileUnavailable && [...items].some(i => i.kind === 'file')) {
+            e.preventDefault();
+            toast.error(`File not sent. ${fileUnavailable}.`, { id: 'chat-file' });
+            return;
+        }
         if (draft.length + pastedText.length > 500) {
             toast.error('Message truncated to 500 characters', { id: 'chat-limit' });
         }
@@ -331,11 +343,11 @@ export function ChatInput({
             return;
         }
 
-        if (onSendFile) {
-            onSendFile(file);
-        }
+        if (onSendFile) onSendFile(file);
+        // The last one left while the file was being chosen.
+        else if (fileUnavailable) toast.error(`File not sent. ${fileUnavailable}.`, { id: 'chat-file' });
         e.currentTarget.value = '';
-    }, [maxFileSize, onSendFile]);
+    }, [maxFileSize, onSendFile, fileUnavailable]);
 
     // Cleanup typing timeout on unmount
     React.useEffect(() => {
@@ -348,12 +360,12 @@ export function ChatInput({
 
     return (
         <div className={`
-            relative shrink-0 border-t px-3 py-3
+            relative shrink-0 border-t py-3 ${className}
             bg-surface border-line-subtle
         `}>
             {/* Slash commands: above the box and any reply / edit banner */}
             {suggestions.length > 0 && (
-                <div className="absolute bottom-full left-3 right-3 mb-2 rounded-2xl overflow-hidden bg-surface border border-line-subtle shadow-xl z-20" role="listbox" aria-label="Commands">
+                <div className="absolute bottom-full left-3 right-3 max-w-3xl mx-auto mb-2 rounded-2xl overflow-hidden bg-surface border border-line-subtle shadow-xl z-20" role="listbox" aria-label="Commands">
                     {suggestions.map((c, i) => {
                         const meta = CARDS[c.kind];
                         const Icon = meta.icon;
@@ -382,7 +394,7 @@ export function ChatInput({
             )}
             {/* Members to mention */}
             {people.length > 0 && mention && (
-                <div className="absolute bottom-full left-3 right-3 mb-2 rounded-2xl overflow-hidden bg-surface border border-line-subtle shadow-xl z-20" role="listbox" aria-label="Mention someone">
+                <div className="absolute bottom-full left-3 right-3 max-w-3xl mx-auto mb-2 rounded-2xl overflow-hidden bg-surface border border-line-subtle shadow-xl z-20" role="listbox" aria-label="Mention someone">
                     {people.map((m, i) => (
                         <button
                             key={m.id}

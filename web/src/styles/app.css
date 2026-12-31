@@ -81,6 +81,9 @@
   --color-warning-line: #FDE68A;
 
   /* Data series in charts (admin panel); primary is the first series */
+  /* Chat storage: calm next to the brand red (the last step) */
+  --color-meter-blue: #5B8DEF;
+  --color-meter-amber: #F0A03C;
   --color-chart-blue: #3B82F6;
   --color-chart-green: #10B981;
   --color-chart-amber: #F59E0B;
@@ -89,10 +92,11 @@
   --color-scrollbar: rgba(0, 0, 0, 0.12);
   --color-scrollbar-hover: rgba(0, 0, 0, 0.22);
 
-  /* Presence: the same three colours everywhere a status is shown */
+  /* Presence: the same colours everywhere a status is shown */
   --color-status-online: #22C55E;
   --color-status-away: #F59E0B;
   --color-status-invisible: #9CA3AF;
+  --color-status-dnd: #DC2626;
 
   --font-sans: var(--font-inter);
 
@@ -139,4 +143,8 @@ body {
   background-color: var(--color-background);
   color: var(--color-text-main);
   font-family: var(--font-sans);
+}
+/* Own reaction below a message: tinted, but solid, as it lies over the bubble. */
+.chat-reaction--mine {
+  background-color: color-mix(in srgb, var(--color-primary) 14%, var(--color-raised));
 }

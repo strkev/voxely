@@ -95,13 +95,13 @@ export function EncryptionSidebar({ isOpen, onClose }: { isOpen: boolean; onClos
         >
             <p className="text-sm text-text-muted mb-4 leading-relaxed">
                 {state.ready
-                    ? 'Audio, video, screen sharing, chat and files in this room are encrypted on your device. The server only relays ciphertext and never sees the room key.'
-                    : 'Waiting for the room key…'}
+                    ? 'Audio, video, screen sharing, chat and files in this call are encrypted on your device. The server only relays ciphertext and never sees the key.'
+                    : 'Waiting for the key…'}
             </p>
 
             <h3 className="text-xs font-bold uppercase tracking-wider text-text-muted mb-2">Safety numbers</h3>
             {state.members.length === 0 ? (
-                <p className="text-sm text-text-muted">Nobody else is in the room yet.</p>
+                <p className="text-sm text-text-muted">Nobody else is in the call yet.</p>
             ) : (
                 <ul className="flex flex-col gap-3">
                     {state.members.map(m => {

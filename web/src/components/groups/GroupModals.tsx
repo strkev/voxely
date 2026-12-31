@@ -6,7 +6,8 @@ import { useFriendsStore } from '@/store/useFriendsStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { DEFAULT_AVATAR_COLOR, getContrastColor } from '@/lib/colors';
 import { toast } from '@/lib/toast';
-import { getPushState } from '@/lib/push';
+import { usePushEnabled } from '@/lib/push';
+import { ChatPrivacySection } from '@/components/chat/ChatPrivacy';
 import { X, Crown, ShieldCheck, ShieldOff, Bell, BellOff, Trash2, LogOut, Plus, Check, Pencil, UserMinus, UserPlus } from '@/lib/icons';
 import { Button, buttonClasses } from '@/components/ui/Button';
 
@@ -85,7 +86,7 @@ export function CreateGroupModal({ onClose, onCreated }: { onClose: () => void; 
         <Modal title="New group" onClose={onClose}>
             <form onSubmit={submit} className="flex flex-col gap-4">
                 <p className="text-sm text-text-muted">
-                    A group keeps its room and its members. Only members can join, and calls stay end-to-end encrypted.
+                    A group keeps its call, its chat and its members. Only members can join, and calls stay end-to-end encrypted.
                 </p>
                 <div>
                     <label htmlFor="group-name" className="block text-sm font-medium text-text-main mb-1.5">Name</label>
@@ -226,17 +227,6 @@ export function GroupSettingsModal({ groupId, onClose }: { groupId: string; onCl
     );
 }
 
-/** Push notifications are on for this device (Settings → Notifications). */
-function usePushEnabled(): boolean {
-    const [on, setOn] = useState(false);
-    useEffect(() => {
-        let alive = true;
-        void getPushState().then(st => { if (alive) setOn(st === 'on'); });
-        return () => { alive = false; };
-    }, []);
-    return on;
-}
-
 /** Rename, notifications, members, leave/delete: in the dashboard's modal and the room's side panel. */
 export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: () => void }) {
     const group = useGroupsStore(s => s.groups.find(g => g.id === groupId));
@@ -314,12 +304,18 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
                     {group.notify ? <Bell className="w-4 h-4 shrink-0 text-primary" /> : <BellOff className="w-4 h-4 shrink-0 text-text-muted" />}
                     <span className="flex flex-col min-w-0">
                         <span className="text-sm font-medium text-text-main">Notify me</span>
-                        <span className="text-xs text-text-muted">When someone writes or enters the voice room</span>
+                        <span className="text-xs text-text-muted">When someone writes or joins the call</span>
                     </span>
                 </span>
                 <input type="checkbox" className="accent-[var(--color-primary)] w-4 h-4 shrink-0" checked={group.notify}
                     onChange={e => run(() => setNotify(group.id, e.currentTarget.checked))} />
             </label>}
+
+            {/* Chat: zero knowledge, export and import */}
+            <section>
+                <h3 className={heading}>Chat</h3>
+                <ChatPrivacySection chat={group} />
+            </section>
 
             {/* Members */}
             <section>
@@ -382,7 +378,7 @@ export function GroupSettings({ groupId, onClose }: { groupId: string; onClose: 
                     <div className="p-3 rounded-xl bg-danger-soft border border-danger-line flex flex-col gap-3">
                         <p className="text-sm text-text-main">
                             {confirm === 'delete'
-                                ? 'Delete this group for everyone? Members are taken out of the room right away. This cannot be undone.'
+                                ? 'Delete this group for everyone? Members are taken out of the call right away. This cannot be undone.'
                                 : isOwner
                                     ? 'Leave this group? Ownership passes to an admin (or the longest member). If you are the last one, the group is deleted.'
                                     : 'Leave this group? You can only come back if an admin adds you again.'}

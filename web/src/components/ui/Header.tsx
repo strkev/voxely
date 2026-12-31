@@ -94,7 +94,7 @@ export function Header() {
                                         {initials}
                                     </div>
                                     <span
-                                        className={`friends-sidebar__status-dot ${myStatus === 'online' ? 'friends-sidebar__status-dot--online' : myStatus === 'away' ? 'friends-sidebar__status-dot--away' : 'friends-sidebar__status-dot--invisible'} group-hover:border-line-subtle`}
+                                        className={`friends-sidebar__status-dot ${myStatus === 'online' ? 'friends-sidebar__status-dot--online' : myStatus === 'away' ? 'friends-sidebar__status-dot--away' : myStatus === 'dnd' ? 'friends-sidebar__status-dot--dnd' : 'friends-sidebar__status-dot--invisible'} group-hover:border-line-subtle`}
                                         style={{
                                             position: 'absolute',
                                             bottom: 0,
@@ -118,18 +118,22 @@ export function Header() {
                                 <div className="absolute right-0 top-full mt-2 w-64 bg-raised border border-line-subtle rounded-2xl shadow-lg overflow-hidden z-50 animate-in fade-in slide-in-from-top-2 duration-150">
 
 
-                                    {/* Status selector – compact segmented control */}
+                                    {/* Status selector */}
                                     <div className="border-b border-line-subtle px-3 py-2.5">
-                                        <div className="flex items-center bg-surface-3 rounded-lg p-0.5 overflow-hidden">
+                                        <div role="radiogroup" aria-label="Status" className="grid grid-cols-[auto_1fr] gap-0.5 bg-surface-3 rounded-lg p-0.5">
                                             {[
                                                 { value: 'online' as UserStatus, label: 'Online', color: 'var(--color-status-online)' },
                                                 { value: 'away' as UserStatus, label: 'Away', color: 'var(--color-status-away)' },
                                                 { value: 'invisible' as UserStatus, label: 'Invisible', color: 'var(--color-status-invisible)' },
+                                                { value: 'dnd' as UserStatus, label: 'Do not disturb', color: 'var(--color-status-dnd)', title: 'Nothing rings and no notifications come' },
                                             ].map((option) => (
                                                 <button
                                                     key={option.value}
+                                                    role="radio"
+                                                    aria-checked={myStatus === option.value}
+                                                    title={'title' in option ? option.title : undefined}
                                                     onClick={() => setStatus(option.value)}
-                                                    className={`flex items-center justify-center gap-1.5 w-0 flex-1 px-1 py-1.5 rounded-md text-xs font-medium transition-all duration-150 ${myStatus === option.value
+                                                    className={`flex items-center gap-1.5 min-w-0 px-2 py-1.5 rounded-md text-xs font-medium transition-all duration-150 ${myStatus === option.value
                                                         ? 'bg-surface text-text-main shadow-sm'
                                                         : 'text-text-muted hover:text-text-main hover:bg-black/5'
                                                         }`}

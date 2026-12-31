@@ -258,7 +258,29 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u store.Public
 	if err != nil {
 		slog.Warn("admin flag", "err", err)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"user": u, "isAdmin": isAdmin})
+	receipts, err := s.store.ReadReceipts(r.Context(), u.ID)
+	if err != nil {
+		slog.Warn("read receipts", "err", err)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "isAdmin": isAdmin, "readReceipts": receipts})
+}
+
+// handleReadReceipts turns read receipts on or off. Off works both ways: the
+// user does not see what others have read either.
+func (s *Server) handleReadReceipts(w http.ResponseWriter, r *http.Request, u store.PublicUser, _ []byte) {
+	var req struct {
+		On bool `json:"on"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	affected, err := s.store.SetReadReceipts(r.Context(), u.ID, req.On)
+	if err != nil {
+		s.internalError(w, "set read receipts", err)
+		return
+	}
+	s.hub.GroupsChanged(affected...)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, u store.PublicUser, sessionHash []byte) {

@@ -37,10 +37,12 @@ const (
 	MaxChatResponse = 8 << 10
 	// MaxResponseCards is how many cards one responses request may ask for.
 	MaxResponseCards = 100
+	// MaxReaction is the largest encrypted emoji reaction.
+	MaxReaction = 256
 	// MaxReminderAhead is how far ahead a reminder may be set.
-	// MaxChatMentions is how many members one message can mention.
-	MaxChatMentions  = 20
 	MaxReminderAhead = 366 * 24 * time.Hour
+	// MaxChatMentions is how many members one message can mention.
+	MaxChatMentions = 20
 )
 
 var (
@@ -54,8 +56,13 @@ var (
 	ErrNotSender = errors.New("not the sender")
 	// ErrEditWindow: the message is too old to be edited.
 	ErrEditWindow = errors.New("edit window over")
+	// ErrMessageHeld: the message is about to leave the server (zero
+	// knowledge), so changes to it are sent as messages instead.
+	ErrMessageHeld = errors.New("message held")
 	// ErrMessageDeleted: a deleted message cannot be edited.
 	ErrMessageDeleted = errors.New("message deleted")
+	// ErrChatFull: the chat has reached MaxChatBytes.
+	ErrChatFull = errors.New("chat full")
 )
 
 // ChatMember is a member's public account keys (nil for legacy accounts).
@@ -93,11 +100,17 @@ type ChatMessage struct {
 	EditedAt   *time.Time `json:"editedAt,omitempty"`
 	DeletedAt  *time.Time `json:"deletedAt,omitempty"`
 	PinnedAt   *time.Time `json:"pinnedAt,omitempty"`
+	// Held: only here until every member has stored it (see heldchat.go).
+	Held bool `json:"held,omitempty"`
+	// Silent: a change to an earlier message or a notice, nothing to read.
+	Silent bool `json:"silent,omitempty"`
+	// ExpiresAt: deleted then, here and on the members' devices.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
 }
 
 // chatMessageColumns matches ChatMessage field by field (m = chat_messages,
 // u = users LEFT JOINed on the sender).
-const chatMessageColumns = `m.id::text, m.seq, m.epoch, m.sender_id::text, COALESCE(u.name, ''), m.created_at, m.ciphertext, m.edited_at, m.deleted_at, m.pinned_at`
+const chatMessageColumns = `m.id::text, m.seq, m.epoch, m.sender_id::text, COALESCE(u.name, ''), m.created_at, m.ciphertext, m.edited_at, m.deleted_at, m.pinned_at, m.held, m.silent, m.expires_at`
 
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
@@ -220,51 +233,71 @@ func (s *Store) CreateChatEpoch(ctx context.Context, roomID, creatorID string, e
 	})
 }
 
+// NewChatMessage is an encrypted message as its sender's browser made it.
+type NewChatMessage struct {
+	ID         string
+	Epoch      int
+	Ciphertext []byte
+	Silent     bool
+	// ExpiresAt, for a silent message: goes no later than the message it changes.
+	ExpiresAt *time.Time
+	// notice: tells the members that something about the chat changed. It stays
+	// when messages disappear, and fits into a full chat.
+	notice bool
+}
+
 // PostChatMessage stores a message in the current epoch. The sender must be
-// a member; ErrEpochStale if `epoch` is not the current, valid epoch,
+// a member; ErrEpochStale if the epoch is not the current, valid one,
 // ErrConflict if the id was used before.
-func (s *Store) PostChatMessage(ctx context.Context, roomID, senderID, id string, epoch int, ciphertext []byte) (ChatMessage, error) {
+func (s *Store) PostChatMessage(ctx context.Context, roomID, senderID string, n NewChatMessage) (ChatMessage, error) {
 	var m ChatMessage
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// Shared lock: no epoch is created while this message is checked.
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id = $1 FOR SHARE`, roomID); err != nil {
+		// No epoch is created while this message is checked, and messages of
+		// a chat get their seq one after the other: whoever has stored the
+		// chat up to seq n has not missed an earlier message still on its way.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id = $1 FOR UPDATE`, roomID); err != nil {
 			return err
 		}
-		var member bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2)`,
-			roomID, senderID).Scan(&member); err != nil {
+		if err := chatHasRoom(ctx, tx, roomID); err != nil {
 			return err
 		}
-		if !member {
-			return ErrNotFound
-		}
-		latest, current, err := chatState(ctx, tx, roomID)
-		if err != nil {
-			return err
-		}
-		if !current || epoch != latest {
-			return ErrEpochStale
-		}
-		err = tx.QueryRow(ctx, `
-			INSERT INTO chat_messages (room_id, id, epoch, sender_id, ciphertext) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (room_id, id) DO NOTHING
-			RETURNING seq, created_at`, roomID, id, epoch, senderID, ciphertext).Scan(&m.Seq, &m.CreatedAt)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrConflict
-		}
-		if err != nil {
-			return err
-		}
-		if err := tx.QueryRow(ctx, `SELECT name FROM users WHERE id = $1`, senderID).Scan(&m.SenderName); err != nil {
-			return err
-		}
-		return nil
+		var err error
+		m, err = insertChatMessage(ctx, tx, roomID, senderID, n)
+		return err
 	})
+	return m, err
+}
+
+// insertChatMessage needs the room's row lock.
+func insertChatMessage(ctx context.Context, tx pgx.Tx, roomID, senderID string, n NewChatMessage) (ChatMessage, error) {
+	var member bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM room_members WHERE room_id = $1 AND user_id = $2)`,
+		roomID, senderID).Scan(&member); err != nil {
+		return ChatMessage{}, err
+	}
+	if !member {
+		return ChatMessage{}, ErrNotFound
+	}
+	latest, current, err := chatState(ctx, tx, roomID)
 	if err != nil {
 		return ChatMessage{}, err
 	}
-	m.ID, m.Epoch, m.SenderID, m.Ciphertext = id, epoch, senderID, ciphertext
-	return m, nil
+	if !current || n.Epoch != latest {
+		return ChatMessage{}, ErrEpochStale
+	}
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO chat_messages (room_id, id, epoch, sender_id, ciphertext, silent, held, held_at, expires_at)
+		SELECT $1, $2, $3, $4, $5, $6, zero_knowledge OR $6, CASE WHEN zero_knowledge OR $6 THEN now() END,
+		       CASE WHEN NOT $7 THEN LEAST(now() + make_interval(secs => expire_after), CASE WHEN $6 THEN $8::timestamptz END) END
+		FROM rooms WHERE id = $1
+		ON CONFLICT (room_id, id) DO NOTHING`, roomID, n.ID, n.Epoch, senderID, n.Ciphertext, n.Silent, n.notice, n.ExpiresAt)
+	if err != nil {
+		return ChatMessage{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return ChatMessage{}, ErrConflict
+	}
+	return chatMessage(ctx, tx, roomID, n.ID)
 }
 
 // ChatMessages returns up to `limit` messages before seq `before` (0 = the
@@ -295,8 +328,8 @@ func (s *Store) ChatMessages(ctx context.Context, roomID, userID string, before 
 func (s *Store) EditChatMessage(ctx context.Context, roomID, senderID, id string, ciphertext []byte) (ChatMessage, error) {
 	var m ChatMessage
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// Shared lock: no epoch is created while this edit is checked.
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id = $1 FOR SHARE`, roomID); err != nil {
+		// No epoch is created while this edit is checked.
+		if err := lockRoom(ctx, tx, roomID); err != nil {
 			return err
 		}
 		var (
@@ -304,11 +337,12 @@ func (s *Store) EditChatMessage(ctx context.Context, roomID, senderID, id string
 			epoch   int
 			expired bool
 			deleted bool
+			held    bool
 		)
 		// The database clock decides, the same one that set created_at.
 		err := tx.QueryRow(ctx, `
-			SELECT sender_id::text, epoch, created_at < now() - make_interval(secs => $3), deleted_at IS NOT NULL
-			FROM chat_messages WHERE room_id = $1 AND id = $2 FOR UPDATE`, roomID, id, ChatEditWindow.Seconds()).Scan(&sender, &epoch, &expired, &deleted)
+			SELECT sender_id::text, epoch, created_at < now() - make_interval(secs => $3), deleted_at IS NOT NULL, held
+			FROM chat_messages WHERE room_id = $1 AND id = $2 FOR UPDATE`, roomID, id, ChatEditWindow.Seconds()).Scan(&sender, &epoch, &expired, &deleted, &held)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -322,6 +356,8 @@ func (s *Store) EditChatMessage(ctx context.Context, roomID, senderID, id string
 			return ErrMessageDeleted
 		case expired:
 			return ErrEditWindow
+		case held:
+			return ErrMessageHeld
 		}
 		latest, current, err := chatState(ctx, tx, roomID)
 		if err != nil {
@@ -329,6 +365,9 @@ func (s *Store) EditChatMessage(ctx context.Context, roomID, senderID, id string
 		}
 		if !current || epoch != latest {
 			return ErrEpochStale
+		}
+		if err := chatHasRoom(ctx, tx, roomID); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE chat_messages SET ciphertext = $3, edited_at = now() WHERE room_id = $1 AND id = $2`,
 			roomID, id, ciphertext); err != nil {
@@ -345,6 +384,9 @@ func (s *Store) EditChatMessage(ctx context.Context, roomID, senderID, id string
 // wasPinned tells the caller to announce the changed pins.
 func (s *Store) DeleteChatMessage(ctx context.Context, roomID, senderID, id string) (m ChatMessage, wasPinned bool, err error) {
 	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if err := lockRoom(ctx, tx, roomID); err != nil {
+			return err
+		}
 		var sender string
 		err := tx.QueryRow(ctx, `SELECT sender_id::text, pinned_at IS NOT NULL FROM chat_messages WHERE room_id = $1 AND id = $2 FOR UPDATE`,
 			roomID, id).Scan(&sender, &wasPinned)
@@ -383,16 +425,19 @@ func (s *Store) PinChatMessage(ctx context.Context, roomID, userID, id string, p
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id = $1 FOR UPDATE`, roomID); err != nil {
 			return err
 		}
-		var deleted bool
+		var deleted, held bool
 		err := tx.QueryRow(ctx, `
-			SELECT m.deleted_at IS NOT NULL FROM chat_messages m
+			SELECT m.deleted_at IS NOT NULL, m.held FROM chat_messages m
 			JOIN chat_epoch_keys k ON k.room_id = m.room_id AND k.epoch = m.epoch AND k.user_id = $3
-			WHERE m.room_id = $1 AND m.id = $2`, roomID, id, userID).Scan(&deleted)
+			WHERE m.room_id = $1 AND m.id = $2`, roomID, id, userID).Scan(&deleted, &held)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		if held {
+			return ErrMessageHeld
 		}
 		if !pin {
 			_, err := tx.Exec(ctx, `UPDATE chat_messages SET pinned_at = NULL, pinned_by = NULL WHERE room_id = $1 AND id = $2`, roomID, id)
@@ -415,32 +460,35 @@ func (s *Store) PinChatMessage(ctx context.Context, roomID, userID, id string, p
 }
 
 // ChatResponse is one member's encrypted response to a card (a vote, an
-// RSVP, ticked items, a random seed). Nil ciphertext: taken back.
+// RSVP, ticked items, a random seed), or their emoji reaction to any message.
+// Nil ciphertext: taken back.
 type ChatResponse struct {
 	MessageID  string    `json:"messageId"`
 	UserID     string    `json:"userId"`
 	Epoch      int       `json:"epoch"`
 	Ciphertext []byte    `json:"ciphertext"`
 	UpdatedAt  time.Time `json:"updatedAt"`
+	Reaction   bool      `json:"reaction,omitempty"`
 }
 
 // RespondToCard stores (or with nil ciphertext, takes back) userID's
 // response to a card. It is encrypted in the current epoch, so members
 // removed since the card was sent cannot read it; the member must be able to
 // read the card itself. The server cannot tell a card from another message:
-// responses to anything else are simply ignored by the browsers.
-func (s *Store) RespondToCard(ctx context.Context, roomID, userID, messageID string, epoch int, ciphertext []byte) (ChatResponse, error) {
-	v := ChatResponse{MessageID: messageID, UserID: userID, Epoch: epoch, Ciphertext: ciphertext}
+// responses to anything else are simply ignored by the browsers. With
+// reaction, it is their emoji reaction to the message instead.
+func (s *Store) RespondToCard(ctx context.Context, roomID, userID, messageID string, epoch int, ciphertext []byte, reaction bool) (ChatResponse, error) {
+	v := ChatResponse{MessageID: messageID, UserID: userID, Epoch: epoch, Ciphertext: ciphertext, Reaction: reaction}
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
-		// Shared lock: no epoch is created while this response is checked.
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM rooms WHERE id = $1 FOR SHARE`, roomID); err != nil {
+		// No epoch is created while this response is checked.
+		if err := lockRoom(ctx, tx, roomID); err != nil {
 			return err
 		}
 		if err := readableMessage(ctx, tx, roomID, userID, messageID); err != nil {
 			return err
 		}
 		if ciphertext == nil {
-			_, err := tx.Exec(ctx, `DELETE FROM chat_card_responses WHERE room_id = $1 AND message_id = $2 AND user_id = $3`, roomID, messageID, userID)
+			_, err := tx.Exec(ctx, `DELETE FROM chat_card_responses WHERE room_id = $1 AND message_id = $2 AND user_id = $3 AND reaction = $4`, roomID, messageID, userID, reaction)
 			v.UpdatedAt = time.Now()
 			return err
 		}
@@ -451,39 +499,46 @@ func (s *Store) RespondToCard(ctx context.Context, roomID, userID, messageID str
 		if !current || epoch != latest {
 			return ErrEpochStale
 		}
+		if err := chatHasRoom(ctx, tx, roomID); err != nil {
+			return err
+		}
 		return tx.QueryRow(ctx, `
-			INSERT INTO chat_card_responses (room_id, message_id, user_id, epoch, ciphertext) VALUES ($1, $2, $3, $4, $5)
-			ON CONFLICT (room_id, message_id, user_id) DO UPDATE SET epoch = $4, ciphertext = $5, updated_at = now()
-			RETURNING updated_at`, roomID, messageID, userID, epoch, ciphertext).Scan(&v.UpdatedAt)
+			INSERT INTO chat_card_responses (room_id, message_id, user_id, epoch, ciphertext, reaction) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT (room_id, message_id, user_id, reaction) DO UPDATE SET epoch = $4, ciphertext = $5, updated_at = now()
+			RETURNING updated_at`, roomID, messageID, userID, epoch, ciphertext, reaction).Scan(&v.UpdatedAt)
 	})
 	return v, err
 }
 
-// readableMessage: the message exists, is not deleted, and userID holds the
-// key of its epoch (ErrNotFound / ErrMessageDeleted otherwise).
+// readableMessage: the message exists and stays here, is not deleted, and
+// userID holds the key of its epoch (ErrNotFound, ErrMessageHeld or
+// ErrMessageDeleted otherwise).
 func readableMessage(ctx context.Context, tx pgx.Tx, roomID, userID, messageID string) error {
-	var deleted bool
+	var deleted, held bool
 	err := tx.QueryRow(ctx, `
-		SELECT m.deleted_at IS NOT NULL FROM chat_messages m
+		SELECT m.deleted_at IS NOT NULL, m.held FROM chat_messages m
 		JOIN chat_epoch_keys k ON k.room_id = m.room_id AND k.epoch = m.epoch AND k.user_id = $3
-		WHERE m.room_id = $1 AND m.id = $2`, roomID, messageID, userID).Scan(&deleted)
+		WHERE m.room_id = $1 AND m.id = $2`, roomID, messageID, userID).Scan(&deleted, &held)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if deleted {
+	switch {
+	case deleted:
 		return ErrMessageDeleted
+	case held:
+		return ErrMessageHeld
 	}
 	return nil
 }
 
-// CardResponses returns the responses to the given cards that userID can
-// read: the card and the response both in epochs whose key they hold.
+// CardResponses returns the responses and reactions to the given messages that
+// userID can read: the message and the response both in epochs whose key they hold.
 func (s *Store) CardResponses(ctx context.Context, roomID, userID string, messageIDs []string) ([]ChatResponse, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT v.message_id::text, v.user_id::text, v.epoch, v.ciphertext, v.updated_at
+		SELECT v.message_id::text, v.user_id::text, v.epoch, v.ciphertext, v.updated_at, v.reaction
 		FROM chat_card_responses v
 		JOIN chat_messages m ON m.room_id = v.room_id AND m.id = v.message_id
 		JOIN chat_epoch_keys km ON km.room_id = m.room_id AND km.epoch = m.epoch AND km.user_id = $2
@@ -565,7 +620,9 @@ func (s *Store) TakeDueReminders(ctx context.Context, limit int) ([]DueReminder,
 		UPDATE chat_reminders r SET sent_at = now()
 		FROM due, rooms ro
 		WHERE r.room_id = due.room_id AND r.message_id = due.message_id AND r.user_id = due.user_id AND ro.id = r.room_id
-		RETURNING r.room_id, ro.name, r.message_id::text, r.user_id::text, r.kind`, limit)
+		RETURNING r.room_id, CASE WHEN ro.kind = 'direct' THEN COALESCE((
+				SELECT u.name FROM room_members o JOIN users u ON u.id = o.user_id
+				WHERE o.room_id = ro.id AND o.user_id <> r.user_id), '') ELSE ro.name END, r.message_id::text, r.user_id::text, r.kind`, limit)
 	if err != nil {
 		return nil, err
 	}

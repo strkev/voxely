@@ -40,6 +40,8 @@
   --color-warning-soft: rgba(245, 158, 11, 0.12);
   --color-warning-line: rgba(245, 158, 11, 0.30);
 
+  --color-meter-blue: #6C9BF2;
+  --color-meter-amber: #EFA54A;
   --color-chart-blue: #60A5FA;
   --color-chart-green: #34D399;
   --color-chart-amber: #FBBF24;

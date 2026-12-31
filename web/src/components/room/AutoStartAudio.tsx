@@ -72,7 +72,7 @@ export function AutoStartAudio() {
             <div>
                 <h2 id="audio-required-title" className="text-2xl font-bold text-text-main mb-2">Audio Required</h2>
                 <p className="text-text-muted text-sm leading-relaxed">
-                    To hear others in the room, please click the button below to activate audio.
+                    To hear others in the call, please click the button below to activate audio.
                 </p>
             </div>
             <Button

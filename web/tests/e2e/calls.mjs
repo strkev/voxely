@@ -13,7 +13,7 @@ import { launch, sleep } from './browser.mjs';
 const { ORIGIN, INVITE_CODE, WORK_DIR, LIVEKIT_PID, VOXELY_BIN } = process.env;
 const PASSWORD = 'e2e-Pass-83!x-long';
 const run = Date.now().toString(36).slice(-5);
-let browser, ann, ben, guest, group;
+let browser, ann, ben, guest, group, direct;
 
 const api = (page, method, url, body) => page.eval(`fetch(${JSON.stringify(url)}, { method: '${method}', headers: { 'Content-Type': 'application/json' },
     body: ${body ? JSON.stringify(JSON.stringify(body)) : 'undefined'} }).then(async r => ({ status: r.status, data: await r.json().catch(() => null) }))`);
@@ -35,19 +35,55 @@ async function hears(page) {
     await page.shot('failed');
     assert.fail(`${page.name} hears nothing`);
 }
+/** The box to write in of the chat on screen (a room's own chat stays in the page when closed). */
+const BOX = `[...document.querySelectorAll('textarea')].find(t => t.offsetParent)`;
 const openChat = async page => {
-    if (!await page.eval(`!!document.querySelector('textarea')?.offsetParent`)) await page.click(/^Chat/);
-    await page.until(`!!document.querySelector('textarea') && !document.querySelector('textarea').disabled`, 'the chat');
+    if (!await page.eval(`!!${BOX}`)) await page.click(/^Chat/);
+    await page.until(`${BOX}?.disabled === false`, 'the chat');
 };
 const say = async (page, text) => {
     await openChat(page);
     await page.type('textarea', text);
     await page.press('Enter', 13);
 };
+/** The "File" entry of the + menu: its hint, and whether it can be used. */
+const fileEntry = async page => {
+    await openChat(page);
+    const plus = `[...document.querySelectorAll('[aria-label="Add a poll, card or file"]')].find(e => e.offsetParent)`;
+    await page.eval(`${plus}.click()`);
+    const item = `[...document.querySelectorAll('[role=menuitem]')].find(e => e.innerText.startsWith('File'))`;
+    await page.until(`!!${item}`, 'the + menu');
+    const entry = await page.eval(`({ on: !${item}.disabled, hint: ${item}.innerText.split('\\n').at(-1) })`);
+    await page.eval(`${plus}.click()`);
+    return entry;
+};
+const pasteFile = page => page.eval(`(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'pasted.png', { type: 'image/png' }));
+    ${BOX}.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })()`);
 const leave = async page => {
     await page.click(/^Leave$/);
     await page.until(`!!document.querySelector('[role=dialog]')`, 'the leave dialog');
     await page.eval(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.innerText.trim() === 'Leave').click()`);
+};
+
+const friend = name => `[aria-label^="Open chat with ${name}${run}"]`;
+/** Opens the 1:1 chat (`button`: which one to click) and waits for it. */
+const openDirect = async (page, name, button = friend(name)) => {
+    await page.click(button);
+    await page.until(`!!document.querySelector('[aria-label="Call ${name}${run}"]') && ${BOX}?.disabled === false`, `the chat with ${name}`);
+};
+const zeroKnowledge = async (page, button) => {
+    await page.click('[role=switch][aria-label="Zero knowledge"]');
+    await page.shot(`zero-knowledge-${button.source.replace(/\W/g, '')}`);
+    await page.eval(`[...document.querySelectorAll('[role=dialog] button')].find(b => ${button}.test(b.innerText)).click()`);
+};
+/** What the server has of a chat. */
+const stored = async (page, id) => (await api(page, 'GET', `/api/groups/${id}/chat/messages`)).data.messages.length;
+const eventually = async (check, what) => {
+    for (let i = 0; i < 100; i++) {
+        if (await check()) return;
+        await sleep(100);
+    }
+    assert.fail(what);
 };
 
 /** How loud the voices are that reach the speakers (loudest moment in 3 s). */
@@ -92,12 +128,107 @@ test('sign up, become friends, share a group', async () => {
     assert.ok((await api(ann, 'POST', `/api/groups/${group}/members`, { userId: benId })).status < 300);
 });
 
+test('a chat with a friend: from the friends list, with an unread badge', async () => {
+    await Promise.all([ann, ben].map(p => p.goto(`${ORIGIN}/dashboard`)));
+    await openDirect(ann, 'ben');
+    await say(ann, 'hi ben');
+    await ann.text('hi ben');
+    for (const label of ['Chat settings', `Call ben${run}`, `Invite ben${run}`]) {
+        assert.ok(await ann.eval(`!!document.querySelector('[aria-label="${label}"]')`), label);
+    }
+    await ben.until(`document.querySelector('.friends-sidebar__unread')?.innerText === '1'`, 'the unread badge');
+    await ben.shot('direct-unread');
+    await openDirect(ben, 'ann');
+    await ben.text('hi ben');
+    await ben.until(`!document.querySelector('.friends-sidebar__unread')`, 'no badge once read');
+    await say(ben, 'hi ann');
+    await ann.text('hi ann');
+    await ann.shot('direct-chat');
+    direct = (await api(ann, 'GET', '/api/groups')).data.directs[0].id;
+    assert.equal(await stored(ann, direct), 2);
+});
+
+test('zero knowledge: a message waits for someone offline, then leaves the server', async () => {
+    await ann.click('[aria-label="Chat settings"]');
+    assert.ok(await ann.eval(`!!document.querySelector('aside[aria-label="Chat settings"] [aria-label="Remove ben${run}"]')`), 'removing the friend');
+    await ann.shot('direct-settings');
+    await zeroKnowledge(ann, /^Turn on$/);
+    await Promise.all([ann.text('You turned zero knowledge on'), ben.text(`ann${run} turned zero knowledge on`)]);
+    const held = async () => (await api(ann, 'GET', `/api/groups/${direct}/chat/held?after=0`)).data.messages.length;
+    const empty = async () => await stored(ann, direct) + await held() === 0;
+    await eventually(empty, 'the server still has messages both have received');
+
+    await ben.goto('about:blank');
+    await ann.click('[aria-label="Close chat settings"]');
+    await say(ann, 'only for our devices');
+    await eventually(async () => await held() === 1, 'the message does not wait for ben');
+    await ben.goto(`${ORIGIN}/dashboard`);
+    await ben.until(`document.querySelector('.friends-sidebar__unread')?.innerText === '1'`, 'the unread badge');
+    await eventually(empty, 'the message is still on the server');
+    await openDirect(ben, 'ann');
+    for (const text of ['hi ben', 'hi ann', 'only for our devices']) await ben.text(text);
+    await ann.goto(`${ORIGIN}/dashboard`);
+    await openDirect(ann, 'ben');
+    for (const text of ['hi ben', 'hi ann', 'only for our devices']) await ann.text(text);
+    await ann.shot('zero-knowledge-chat');
+});
+
+test('a chat is exported, and imported on a device that has nothing', async () => {
+    await ann.eval(`(() => { const make = URL.createObjectURL; URL.createObjectURL = b => { window.__saved = b; return make.call(URL, b) } })()`);
+    const exported = async () => {
+        await ann.click(/^Export$/);
+        await ann.until(`!!window.__saved`, 'the exported file');
+        const text = await ann.eval(`window.__saved.text().finally(() => { window.__saved = null })`);
+        await ann.until(`!document.querySelector('[role=dialog]')`, 'the export dialog to close');
+        return text;
+    };
+    await ann.click('[aria-label="Chat settings"]');
+    await ann.click(/^Export chat/);
+    await ann.type('[role=dialog] input[type=password]', 'file-Password-1');
+    await ann.shot('export');
+    const sealed = await exported();
+    assert.equal(sealed.includes('only for our devices'), false);
+    await ann.click(/^Export chat/);
+    await ann.eval(`document.querySelectorAll('[role=dialog] input[type=radio]')[1].click()`);
+    assert.match(await exported(), /hi ben[\s\S]*only for our devices/);
+
+    // Ben's browser data is gone.
+    await ben.goto(`${ORIGIN}/robots.txt`);
+    await ben.eval(`new Promise(r => { const q = indexedDB.deleteDatabase('voxely-chats'); q.onsuccess = q.onerror = r })`);
+    await ben.goto(`${ORIGIN}/dashboard`);
+    await openDirect(ben, 'ann');
+    assert.equal(await ben.has('only for our devices'), false);
+    const file = path.join(WORK_DIR, 'backup.json');
+    writeFileSync(file, sealed);
+    await ben.click('[aria-label="Chat settings"]');
+    await ben.chooseFile(file, '[aria-label="Chat backup file"]');
+    await ben.type('[role=dialog] input[type=password]', 'file-Password-1');
+    await ben.eval(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.innerText.trim() === 'Import').click()`);
+    await ben.text('only for our devices');
+    await ben.text('imported ·');
+    await ben.shot('imported');
+
+    await zeroKnowledge(ann, /^Turn off$/);
+    await ben.text('turned zero knowledge off');
+    await ann.click('[aria-label="Close chat settings"]');
+    await say(ann, 'stored again');
+    await ben.text('stored again');
+    await eventually(async () => await stored(ann, direct) >= 1, 'the message is not stored');
+});
+
 test('two people join and hear each other', async () => {
     await ann.goto(`${ORIGIN}/room/${group}`);
     await joined(ann);
+    assert.deepEqual(await fileEntry(ann), { on: false, hint: 'Nobody else is in the call yet' });
+    await pasteFile(ann);
+    await ann.text('File not sent. Nobody else is in the call yet.');
+    await ann.shot('file-alone');
     await ben.goto(`${ORIGIN}/room/${group}`);
     await joined(ben);
     await Promise.all([tiles(ann, 2), tiles(ben, 2)]);
+    await ann.until(`!document.body.innerText.includes('File not sent')`, 'the notice gone');
+    assert.equal((await fileEntry(ann)).on, true, 'a file can be sent now');
+    await ann.click('[aria-label="Close chat"]'); // the call's buttons have no labels next to it
     await Promise.all([hears(ann), hears(ben)]);
 });
 
@@ -119,12 +250,80 @@ test('someone can be turned up above 100 %, also in Firefox', async () => {
     assert.deepEqual(await ben.eval(`[${speaker}.paused, ${speaker}.muted, ${speaker}.volume]`), [false, false, 1]);
 });
 
+test('push-to-talk: muted, heard only while the key is held', async () => {
+    const space = (page, type) => page.cdp('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', windowsVirtualKeyCode: 32 });
+    // A muted microphone still sends packets, with silence in them: listen.
+    const quiet = async page => {
+        await sleep(300);
+        return await loudness(page) < 0.001;
+    };
+    await ann.click('[aria-label="Microphone options"]');
+    await ann.click('[role=switch][aria-label="Push-to-talk"]');
+    await ann.shot('push-to-talk');
+    await ann.click('[aria-label="Microphone options"]');
+    assert.ok(await quiet(ben), 'heard without the key');
+    assert.equal(await ann.eval(`document.activeElement?.tagName`), 'BODY');
+    await space(ann, 'rawKeyDown');
+    await ann.until(`!!document.querySelector('[data-talking]')`, 'the microphone to show it');
+    assert.equal(await quiet(ben), false, 'not heard with the key held');
+    await space(ann, 'keyUp');
+    await ann.until(`!document.querySelector('[data-talking]')`, 'muted again');
+    assert.ok(await quiet(ben), 'still heard after letting go');
+    await ann.click('[aria-label="Microphone options"]');
+    await ann.click('[role=switch][aria-label="Push-to-talk"]');
+    await ann.click('[aria-label="Microphone options"]');
+    await ann.click(/^Microphone$/);
+    assert.equal(await quiet(ben), false, 'not heard after switching it off');
+});
+
 test('group chat reaches the other side, both ways', async () => {
     await say(ann, 'hello from ann');
     await openChat(ben);
     await ben.text('hello from ann');
     await say(ben, 'hello from ben');
     await ann.text('hello from ben');
+});
+
+test('chatting with a friend during a call, next to it and with the call minimised', async () => {
+    await openDirect(ann, 'ben', `[aria-label="Message ben${run}"]`);
+    await say(ann, 'psst');
+    await ann.shot('direct-in-call');
+    assert.equal(await ann.eval('location.pathname'), `/room/${group}`);
+    await ben.until(`document.querySelector('.friends-sidebar__unread')?.innerText === '1'`, 'the unread badge');
+    await openDirect(ben, 'ann');
+    await ben.until(`location.pathname === '/dashboard' && !!document.querySelector('[data-mini-call]')`, 'the minimised call');
+    await ben.text('psst');
+    await ben.until(`document.querySelector('[aria-label="Invite ann${run} to this call"]')?.disabled`, 'ann is in the call already');
+    await ben.shot('direct-minimised');
+    await pasteFile(ben);
+    await ben.text('File not sent. Only in a call');
+    await hears(ben);
+    await ben.goto(`${ORIGIN}/room/${group}`);
+    await joined(ben);
+    await Promise.all([tiles(ann, 2), tiles(ben, 2)]);
+});
+
+test('zero knowledge works in groups too', async () => {
+    await ann.click('[aria-label="Close chat"]');
+    await openChat(ann);
+    const count = await stored(ann, group);
+    assert.ok(count >= 2);
+    await ann.click('[aria-expanded].rounded-2xl[title*="settings"]');
+    await zeroKnowledge(ann, /^Turn on$/);
+    await openChat(ben);
+    await ben.text(`ann${run} turned zero knowledge on`);
+    await eventually(async () => await stored(ann, group) === 0, 'the server still has the group chat');
+    await say(ben, 'just us');
+    await openChat(ann);
+    await ann.text('just us');
+    await ann.text('hello from ann');
+    await ann.shot('group-zero-knowledge');
+    await ann.click('[aria-expanded].rounded-2xl[title*="settings"]');
+    await zeroKnowledge(ann, /^Turn off$/);
+    await ben.text('turned zero knowledge off');
+    await say(ben, 'and back');
+    await openChat(ann);
+    await ann.text('and back');
 });
 
 test('a guest joins the call by link, once, and sees no group chat', async () => {

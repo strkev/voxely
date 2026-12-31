@@ -1,7 +1,8 @@
 import { create } from '@/lib/store';
 import { api } from '@/lib/api';
 
-export type UserStatus = 'online' | 'away' | 'invisible';
+/** dnd: do not disturb – nothing rings and no push comes. */
+export type UserStatus = 'online' | 'away' | 'dnd' | 'invisible';
 
 export interface Friend {
     id: string;
