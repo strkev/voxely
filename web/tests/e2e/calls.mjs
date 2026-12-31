@@ -46,6 +46,19 @@ const say = async (page, text) => {
     await page.type('textarea', text);
     await page.press('Enter', 13);
 };
+/** The "File" entry of the + menu: its hint, and whether it can be used. */
+const fileEntry = async page => {
+    await openChat(page);
+    const plus = `[...document.querySelectorAll('[aria-label="Add a poll, card or file"]')].find(e => e.offsetParent)`;
+    await page.eval(`${plus}.click()`);
+    const item = `[...document.querySelectorAll('[role=menuitem]')].find(e => e.innerText.startsWith('File'))`;
+    await page.until(`!!${item}`, 'the + menu');
+    const entry = await page.eval(`({ on: !${item}.disabled, hint: ${item}.innerText.split('\\n').at(-1) })`);
+    await page.eval(`${plus}.click()`);
+    return entry;
+};
+const pasteFile = page => page.eval(`(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'pasted.png', { type: 'image/png' }));
+    ${BOX}.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })()`);
 const leave = async page => {
     await page.click(/^Leave$/);
     await page.until(`!!document.querySelector('[role=dialog]')`, 'the leave dialog');
@@ -206,9 +219,16 @@ test('a chat is exported, and imported on a device that has nothing', async () =
 test('two people join and hear each other', async () => {
     await ann.goto(`${ORIGIN}/room/${group}`);
     await joined(ann);
+    assert.deepEqual(await fileEntry(ann), { on: false, hint: 'Nobody else is in the call yet' });
+    await pasteFile(ann);
+    await ann.text('File not sent. Nobody else is in the call yet.');
+    await ann.shot('file-alone');
     await ben.goto(`${ORIGIN}/room/${group}`);
     await joined(ben);
     await Promise.all([tiles(ann, 2), tiles(ben, 2)]);
+    await ann.until(`!document.body.innerText.includes('File not sent')`, 'the notice gone');
+    assert.equal((await fileEntry(ann)).on, true, 'a file can be sent now');
+    await ann.click('[aria-label="Close chat"]'); // the call's buttons have no labels next to it
     await Promise.all([hears(ann), hears(ben)]);
 });
 
@@ -275,6 +295,8 @@ test('chatting with a friend during a call, next to it and with the call minimis
     await ben.text('psst');
     await ben.until(`document.querySelector('[aria-label="Invite ann${run} to this call"]')?.disabled`, 'ann is in the call already');
     await ben.shot('direct-minimised');
+    await pasteFile(ben);
+    await ben.text('File not sent. Only in a call');
     await hears(ben);
     await ben.goto(`${ORIGIN}/room/${group}`);
     await joined(ben);

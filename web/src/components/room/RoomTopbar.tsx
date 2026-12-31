@@ -2,8 +2,8 @@ import { badgeCount } from '@/lib/badge';
 import { CallTimer } from '@/components/call/CallTimer';
 import React, { useCallback, useEffect } from 'react';
 import { Users, Unlock, Lock, LogOut, ImageIcon, Settings } from '@/lib/icons';
-import { EncryptionSidebar, useKeyWarnings } from '@/components/room/EncryptionSidebar';
-import { useLocalParticipant, useChat, useConnectionState, useParticipants } from '@/lib/livekit-react';
+import { EncryptionSidebar, useKeyState, useKeyWarnings } from '@/components/room/EncryptionSidebar';
+import { useLocalParticipant, useChat, useConnectionState, useKeyManager, useParticipants } from '@/lib/livekit-react';
 import { ConnectionState } from 'livekit-client';
 import { ChatSidebar } from '@/components/ChatSidebar';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
@@ -287,8 +287,15 @@ export function RoomTopbar({
     });
 
     const handleSendFile = useCallback((file: File) => {
-        sendFile(file, user?.name ?? 'Anonymous', user?.id ?? '');
+        sendFile(file, user?.name ?? 'Anonymous', user?.id ?? '').catch(err => toast.error((err as Error).message, { id: 'chat-file' }));
     }, [sendFile, user?.name, user?.id]);
+
+    // Files only reach who is here now: not offered while that is nobody
+    // (guests of a group call do not get them).
+    const { members: inCall } = useKeyState(useKeyManager());
+    const fileUnavailable = participants.some(p => !p.isLocal && (!isGroup || inCall.some(m => m.userId === p.identity && !m.guest)))
+        ? undefined
+        : isGroup && participants.length > 1 ? 'No group member is in the call yet' : 'Nobody else is in the call yet';
 
     return (
         <>
@@ -406,7 +413,8 @@ export function RoomTopbar({
                 forceCompact={isCompact}
                 isDark={isDark}
                 fileTransfers={transfers}
-                onSendFile={handleSendFile}
+                onSendFile={fileUnavailable ? undefined : handleSendFile}
+                fileUnavailable={fileUnavailable}
                 maxFileSize={maxFileSize}
                 title={isGroup ? 'Group Chat' : undefined}
                 persistent={isGroup}

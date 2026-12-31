@@ -30,7 +30,7 @@ interface ChatInputProps {
     onCreateCard?: (kind: 'poll' | CardKind, opts?: { title?: string; mode?: RandomMode }) => void;
     /** Cards that can be created here (polls always can). */
     cardKinds?: CardKind[];
-    /** No file sending here: why (shown greyed out in the + menu). */
+    /** No file sending here or now: why (shown greyed out in the + menu, and when pasting one). */
     fileUnavailable?: string;
     /** Who can be mentioned with @ (not the user). */
     mentionables?: ChatMention[];
@@ -316,6 +316,12 @@ export function ChatInput({
         }
 
         const pastedText = e.clipboardData?.getData('text') ?? '';
+        // Text copied from some programs comes with a picture of it: that is pasted as text.
+        if (!pastedText && !onSendFile && fileUnavailable && [...items].some(i => i.kind === 'file')) {
+            e.preventDefault();
+            toast.error(`File not sent. ${fileUnavailable}.`, { id: 'chat-file' });
+            return;
+        }
         if (draft.length + pastedText.length > 500) {
             toast.error('Message truncated to 500 characters', { id: 'chat-limit' });
         }
@@ -337,11 +343,11 @@ export function ChatInput({
             return;
         }
 
-        if (onSendFile) {
-            onSendFile(file);
-        }
+        if (onSendFile) onSendFile(file);
+        // The last one left while the file was being chosen.
+        else if (fileUnavailable) toast.error(`File not sent. ${fileUnavailable}.`, { id: 'chat-file' });
         e.currentTarget.value = '';
-    }, [maxFileSize, onSendFile]);
+    }, [maxFileSize, onSendFile, fileUnavailable]);
 
     // Cleanup typing timeout on unmount
     React.useEffect(() => {
