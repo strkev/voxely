@@ -70,6 +70,36 @@ export function usePreventTabClose(isActive: boolean) {
 const TOUCH_QUERY = '(hover: none) and (pointer: coarse)';
 
 /**
+ * Keeps a phone's or tablet's screen on during a call: once it goes dark, the
+ * system may slow down or cut the connection. The browser lets go whenever the
+ * page is hidden (another app, screen locked by hand), so ask again after that.
+ */
+export function useKeepScreenOn(isActive: boolean) {
+    useEffect(() => {
+        if (!isActive || !('wakeLock' in navigator) || !window.matchMedia(TOUCH_QUERY).matches) return;
+        let lock: WakeLockSentinel | null = null;
+        let stopped = false;
+        const ask = async () => {
+            if (document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+            try {
+                const got = await navigator.wakeLock.request('screen');
+                if (stopped) void got.release();
+                else lock = got;
+            } catch {
+                /* e.g. battery saver: the screen goes off as usual */
+            }
+        };
+        void ask();
+        document.addEventListener('visibilitychange', ask);
+        return () => {
+            stopped = true;
+            document.removeEventListener('visibilitychange', ask);
+            void lock?.release();
+        };
+    }, [isActive]);
+}
+
+/**
  * Phone-style controls: on touch screens (no hover) and in narrow windows.
  * Controls are then always visible, bigger and fewer.
  */

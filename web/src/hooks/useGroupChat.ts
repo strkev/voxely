@@ -29,9 +29,21 @@ const EMPTY: TimelineView = { messages: [], pins: [], responses: {}, reactions: 
 /** The server does not have the message (any more): change this device's and the others' copies instead. */
 const onlyOnDevices = (err: unknown) => err instanceof ChatError && (err.code === 'held' || err.code === 'gone');
 
+/** Whether the page is in view (not a background tab, a minimised window or a locked phone). */
+function usePageVisible(): boolean {
+    const [visible, setVisible] = useState(() => document.visibilityState === 'visible');
+    useEffect(() => {
+        const on = () => setVisible(document.visibilityState === 'visible');
+        document.addEventListener('visibilitychange', on);
+        return () => document.removeEventListener('visibilitychange', on);
+    }, []);
+    return visible;
+}
+
 /**
  * active: the chat is on screen. New messages then count as read (badge and
- * server read position); otherwise they raise the chat's unread badge.
+ * server read position) while the page is in view; otherwise they raise the
+ * chat's unread badge.
  */
 export function useGroupChat(groupId: string | null, userId: string | undefined, active = false) {
     const [status, setStatus] = useState<GroupChatStatus>('off');
@@ -247,16 +259,17 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
     }, [groupId, userId, reopen, publish, loadPins, loadReminders]);
 
     // On screen: this chat's messages don't raise the badge, and what is
-    // shown is marked read.
+    // shown is marked read. Not in a background tab: nobody sees them there.
+    const seen = usePageVisible() && active;
     useEffect(() => {
-        if (!active || !groupId) return;
+        if (!seen || !groupId) return;
         const store = useGroupsStore.getState();
         store.setViewingChat(groupId);
         store.clearUnread(groupId);
         return () => {
             if (useGroupsStore.getState().viewingChat === groupId) useGroupsStore.getState().setViewingChat(null);
         };
-    }, [active, groupId]);
+    }, [seen, groupId]);
 
     // "New messages": the read position when the chat comes on screen (before
     // it is marked read), and the first message from others after it. Decided
@@ -280,10 +293,10 @@ export function useGroupChat(groupId: string | null, userId: string | undefined,
     let latestSeq = 0;
     for (const m of messages) if (!m.imported && m.seq > latestSeq) latestSeq = m.seq;
     useEffect(() => {
-        if (!active || !groupId || status !== 'ready' || latestSeq <= lastMarkedRef.current) return;
+        if (!seen || !groupId || status !== 'ready' || latestSeq <= lastMarkedRef.current) return;
         lastMarkedRef.current = latestSeq;
         useGroupsStore.getState().markRead(groupId, latestSeq);
-    }, [active, groupId, status, latestSeq]);
+    }, [seen, groupId, status, latestSeq]);
 
     /** Shows older messages, from here or with the server's next page. */
     const stepBack = useCallback(async (): Promise<boolean> => {

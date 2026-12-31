@@ -4,7 +4,7 @@ import { useRouter } from '@/lib/router';
 import { useShallow } from '@/lib/store';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
-import { useWindowWidth, useThemeBackground, usePreventTabClose, useRightPanelLayout } from '@/hooks/useRoomHooks';
+import { useWindowWidth, useThemeBackground, usePreventTabClose, useKeepScreenOn, useRightPanelLayout } from '@/hooks/useRoomHooks';
 import { useSecureRoom } from '@/hooks/useSecureRoom';
 import { useParams } from '@/lib/router';
 import { DisconnectReason } from 'livekit-client';
@@ -152,6 +152,7 @@ export default function RoomPage({ mini = false }: { mini?: boolean }) {
     const { room, keyManager, livekitToken, serverUrl, roomName, error: roomError, retry, connectFailed, rejoin } =
         useSecureRoom(roomId, mounted && hydrated && devicesReady && !!user, buildRoom);
     usePreventTabClose(!!livekitToken);
+    useKeepScreenOn(!!livekitToken);
     const humanReadableRoomName = roomName || 'Call';
 
     const {

@@ -229,3 +229,14 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-card-pop, .animate-card-tumble, .animate-card-flip, .animate-card-slide { animation: none; }
 }
+
+/* Something that is usually gone before anyone could read it */
+.appear-late {
+  animation: appear-late 0.2s ease 0.5s both;
+}
+
+@keyframes appear-late {
+  from {
+    opacity: 0;
+  }
+}

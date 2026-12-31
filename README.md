@@ -23,7 +23,8 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
   (1:1) und Gruppen haben einen dauerhaften Chat, den der Server nur Ende-zu-Ende-verschlüsselt
   speichert, mit Karten wie Umfrage, Terminfindung (`/when`), Event und Checkliste. Dazu
   Emoji-Reaktionen, Tipp-Anzeige, Lesebestätigungen (abschaltbar) und selbstlöschende Nachrichten
-  (pro Chat: 24 Stunden, 7, 30 oder 90 Tage). Jeder Chat darf auf dem Server 100 MB belegen; die
+  (pro Chat: 24 Stunden, 7, 30 oder 90 Tage). Angefangener Text bleibt beim Wechsel des Chats stehen
+  (nur im Speicher, bis Voxely neu geladen wird). Jeder Chat darf auf dem Server 100 MB belegen; die
   Einstellungen zeigen, wie voll er ist, und löschen auf Wunsch Älteres.
 * **Sicherheitsnummern pro Freund:** Einmal verglichen, warnt die App, wenn sich der Schlüssel des
   Freundes ändert, und sendet bis zur Prüfung nichts.
@@ -39,7 +40,9 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
   gilt für eine Person, einmal und nur während des Anrufs. Gäste geben nur einen Namen an, auf dem
   Server wird nichts über sie gespeichert. In Gruppen sind sie nur im Anruf, nicht im Gruppenchat. Das Admin-Panel zeigt nur die Anzahl pro Tag.
 * **Push-Benachrichtigungen (Web Push):** Anrufe, Raumeinladungen und Freundschaftsanfragen
-  erreichen das Gerät auch bei geschlossener App. Der Inhalt wird für das Gerät verschlüsselt
+  erreichen das Gerät auch bei geschlossener App. Anrufe lassen sich direkt in der Benachrichtigung
+  annehmen oder ablehnen, wo der Browser Knöpfe zeigt (nicht auf dem iPhone). Ungelesene Nachrichten stehen als Zahl im
+  Tab-Titel und am Icon der installierten App, soweit das System es kann. Der Inhalt wird für das Gerät verschlüsselt
   (RFC 8291), kein Fremddienst außer dem Push-Dienst des Browsers. Auf dem iPhone/iPad nur,
   wenn Voxely zum Home-Bildschirm hinzugefügt wurde (iOS 16.4+).
 * **Konto:** Passwort ändern (beendet alle anderen Sitzungen), angemeldete Geräte sehen und
@@ -55,7 +58,8 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
 * **Push-to-Talk:** Mikrofon nur an, solange eine frei wählbare Taste (Standard: Leertaste) gedrückt
   ist. Standardmäßig aus; einstellbar unter Devices → Microphone und im Mikrofon-Menü im Anruf.
   Wirkt nur, solange das Voxely-Fenster den Fokus hat.
-* **PWA:** installierbar auf Desktop und Mobilgeräten.
+* **PWA:** installierbar auf Desktop und Mobilgeräten. Im Anruf bleibt der Bildschirm von Handys und
+  Tablets an, solange Voxely im Vordergrund ist.
 * **Interne Administration:** `voxely-admin` auf dem Server (Benutzer auflisten, exportieren,
   löschen, abmelden, Einladungsrecht und Admin-Recht vergeben).
 * **Admin-Panel:** Für freigeschaltete Nutzer (`voxely-admin admins allow <name>`) zeigt `/admin`
@@ -223,7 +227,7 @@ Beim ersten Start wird `.env.development` angelegt – dort ggf. `DATABASE_URL` 
 | `make` | Frontend + Binary für diesen Rechner (`bin/voxely`) |
 | `make test` | Go-Tests; Integrationstest mit `VOXELY_TEST_DATABASE_URL=postgres://…` (löscht diese DB!) |
 | `make test-web` | Frontend-Tests in Node: Verschlüsselung (Konto, Gruppenchat, Anruf-Schlüssel) gegen einen nachgebauten, auch böswilligen Server, Lautstärke-Ausgleich |
-| `make test-e2e` | Ganze Anrufe in echten Browsern: Ton, Gruppen- und 1:1-Chat, Zero Knowledge, Export und Import, Reaktionen, Lesebestätigungen, Speicheranzeige, Push-to-Talk, Dateien, Gäste, eingefrorener Tab, Lautstärke, Passwort-Reset, Medienserver weg. Braucht Chrome, `livekit-server` und `VOXELY_E2E_DATABASE_URL=postgres://…` (eigene Test-DB) |
+| `make test-e2e` | Ganze Anrufe in echten Browsern: Ton, Gruppen- und 1:1-Chat, Zero Knowledge, Export und Import, Reaktionen, Lesebestätigungen, Entwürfe, Chatwechsel, Ungelesen-Zähler, Benachrichtigungsknöpfe, Speicheranzeige, Push-to-Talk, Dateien, Gäste, eingefrorener Tab, Lautstärke, Passwort-Reset, Medienserver weg. Braucht Chrome, `livekit-server` und `VOXELY_E2E_DATABASE_URL=postgres://…` (eigene Test-DB) |
 | `make check` | `go vet`, staticcheck, govulncheck, TypeScript-Typprüfung |
 | `make release` | Linux amd64/arm64-Binaries + `SHA256SUMS` in `bin/` |
 

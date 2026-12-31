@@ -50,7 +50,7 @@ func (h *Hub) dispatch(ctx context.Context, c *Conn, msg inbound) {
 			Accepted bool
 		}
 		if json.Unmarshal(msg.D, &d) == nil {
-			h.onCallResponse(ctx, c, d.CallerID, d.Accepted)
+			h.AnswerCall(ctx, c.userID, c, d.CallerID, d.Accepted)
 		}
 	case "call:terminate":
 		var d struct{ FriendID string }
@@ -240,7 +240,7 @@ func (h *Hub) onCallInitiate(ctx context.Context, c *Conn, friendID string) {
 		if !connected {
 			devices = h.notify(friendID, push.Message{
 				Type: "call", Title: callerName, Body: "Incoming call",
-				Tag: "call-" + c.userID, URL: "/dashboard",
+				Tag: "call-" + c.userID, URL: "/dashboard", CallerID: c.userID,
 				TTL: callRingTimeout, Urgency: "high",
 			})
 			pc.pushed = devices > 0
@@ -394,43 +394,47 @@ func (h *Hub) takePendingCall(caller, callee string) (pendingCall, bool) {
 	return pc, true
 }
 
-func (h *Hub) onCallResponse(ctx context.Context, c *Conn, callerID string, accepted bool) {
+// AnswerCall accepts or declines the call from callerID that rings for userID:
+// from an open app (c), or from the buttons of the push notification, without
+// a connection (c is nil). It returns the room to join, "" when declined, and
+// false if nothing rings (any more).
+func (h *Hub) AnswerCall(ctx context.Context, userID string, c *Conn, callerID string, accepted bool) (string, bool) {
 	// Only a call that is actually ringing for this user can be answered –
 	// otherwise any friend could pull the caller into a call or learn the
 	// id of the room the caller is currently in.
 	if !validate.UUID(callerID) {
-		return
+		return "", false
 	}
-	pc, ok := h.takePendingCall(callerID, c.userID)
+	pc, ok := h.takePendingCall(callerID, userID)
 	if !ok {
-		return
+		return "", false
 	}
 	outcome := store.CallDeclined
 	if accepted {
 		outcome = store.CallAnswered
 	}
-	h.finishCall(callerID, c.userID, pc, outcome)
-	if !h.areFriends(ctx, c.userID, callerID) {
-		return
+	h.finishCall(callerID, userID, pc, outcome)
+	if !h.areFriends(ctx, userID, callerID) {
+		return "", false
 	}
 	if accepted {
 		// Both called each other: the other call is settled, too.
-		if back, ok := h.takePendingCall(c.userID, callerID); ok {
-			h.finishCall(c.userID, callerID, back, store.CallAnswered)
+		if back, ok := h.takePendingCall(userID, callerID); ok {
+			h.finishCall(userID, callerID, back, store.CallAnswered)
 		}
 	}
 	// The call rang on all of the callee's devices: stop it on the others.
-	h.emitToUserExcept(c.userID, c, "call:handled", map[string]any{"callerId": callerID, "accepted": accepted})
+	h.emitToUserExcept(userID, c, "call:handled", map[string]any{"callerId": callerID, "accepted": accepted})
 	if !accepted {
-		h.EmitToUser(callerID, "call:rejected", map[string]any{"fromUserId": c.userID})
-		return
+		h.EmitToUser(callerID, "call:rejected", map[string]any{"fromUserId": userID})
+		return "", true
 	}
 	var roomID string
 	if lr := h.currentRoom(callerID); lr != nil {
 		id, _, kind, _ := h.roomSnapshot(lr)
 		if kind != "group" {
-			if err := h.store.GrantRoomAccess(ctx, id, c.userID); err != nil {
-				return
+			if err := h.store.GrantRoomAccess(ctx, id, userID); err != nil {
+				return "", false
 			}
 		}
 		roomID = id
@@ -440,14 +444,17 @@ func (h *Hub) onCallResponse(ctx context.Context, c *Conn, callerID string, acce
 		creator := callerID
 		if err := h.store.CreateRoom(ctx, store.Room{
 			ID: roomID, Name: "Call", Kind: "call", CreatedBy: &creator,
-		}, []string{callerID, c.userID}); err != nil {
+		}, []string{callerID, userID}); err != nil {
 			slog.Error("create call room", "err", err)
-			return
+			return "", false
 		}
 	}
 	payload := map[string]any{"roomId": roomID}
 	h.EmitToUser(callerID, "call:accepted", payload)
-	c.emit("call:accepted", payload)
+	if c != nil {
+		c.emit("call:accepted", payload)
+	}
+	return roomID, true
 }
 
 func (h *Hub) onCallTerminate(ctx context.Context, c *Conn, friendID string) {

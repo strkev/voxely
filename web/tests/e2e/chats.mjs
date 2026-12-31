@@ -29,6 +29,18 @@ const openWith = async (page, name) => {
 const message = text => `[...document.querySelectorAll('[id^="chat-msg-"]')].find(e => e.innerText.includes(${JSON.stringify(text)}))`;
 const receipt = (page, text, state) => page.until(`!!${message(text)}?.querySelector('[data-receipt="${state}"]')`, `"${text}" ${state}`);
 
+const signUp = async page => {
+    await page.goto(`${ORIGIN}/register`);
+    for (const [i, value] of [page.name + run, PASSWORD, PASSWORD, INVITE_CODE].entries()) await page.type('form input', value, i);
+    await page.click('button[type=submit]');
+    await page.until(`location.pathname === '/dashboard'`, 'the dashboard', 30_000);
+};
+const befriend = async (a, b) => {
+    assert.ok((await api(a, 'POST', '/api/friends/request', { name: b.name + run })).status < 300);
+    const id = JSON.stringify((await api(b, 'GET', '/api/friends/requests')).data).match(/"id":"?([\w-]+)"?/)[1];
+    assert.ok((await api(b, 'POST', `/api/friends/requests/${id}/accept`)).status < 300);
+};
+
 before(async () => {
     browser = await launch({ shots: path.join(WORK_DIR, 'shots'), net: '198.51.100' });
     [dora, emil] = await Promise.all(['dora', 'emil'].map(n => browser.newPage(n)));
@@ -36,15 +48,8 @@ before(async () => {
 after(() => browser?.close());
 
 test('two friends open their chat', async () => {
-    await Promise.all([dora, emil].map(async page => {
-        await page.goto(`${ORIGIN}/register`);
-        for (const [i, value] of [page.name + run, PASSWORD, PASSWORD, INVITE_CODE].entries()) await page.type('form input', value, i);
-        await page.click('button[type=submit]');
-        await page.until(`location.pathname === '/dashboard'`, 'the dashboard', 30_000);
-    }));
-    assert.ok((await api(dora, 'POST', '/api/friends/request', { name: 'emil' + run })).status < 300);
-    const id = JSON.stringify((await api(emil, 'GET', '/api/friends/requests')).data).match(/"id":"?([\w-]+)"?/)[1];
-    assert.ok((await api(emil, 'POST', `/api/friends/requests/${id}/accept`)).status < 300);
+    await Promise.all([dora, emil].map(signUp));
+    await befriend(dora, emil);
     await Promise.all([dora, emil].map(p => p.goto(`${ORIGIN}/dashboard`)));
     await openWith(dora, 'emil');
     await say(dora, 'ok');
@@ -135,6 +140,102 @@ test('disappearing messages: both are told, and new messages carry the time', as
     assert.ok(Math.abs(new Date(last.expiresAt) - Date.now() - 86_400_000) < 60_000);
     await dora.shot('disappearing');
     await dora.click('[aria-label="Close chat settings"]');
+});
+
+test('switching chats: straight to the other one, and what was typed stays with its chat', async () => {
+    const finn = await browser.newPage('finn');
+    await signUp(finn);
+    await befriend(dora, finn);
+    await dora.goto(`${ORIGIN}/dashboard`);
+    await openWith(dora, 'emil');
+    // Counts the moments without any chat on the page: then the dashboard shows.
+    await dora.eval(`window.__gaps = 0; new MutationObserver(() => { if (!document.querySelector('[data-chat-scroll]')) window.__gaps++ }).observe(document.body, { childList: true, subtree: true })`);
+    await dora.type('textarea', 'for emil, not finished');
+    await openWith(dora, 'finn');
+    await dora.until(`${BOX}?.value === ''`, 'the box with ""');
+    await dora.type('textarea', 'for finn');
+    await openWith(dora, 'emil');
+    await dora.until(`${BOX}?.value === 'for emil, not finished'`, 'the box with "for emil, not finished"');
+    // Editing a message does not cost the draft.
+    await dora.eval(`${message('ok')}.querySelector('[class*="max-w-"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }))`);
+    await dora.click(/^Edit$/);
+    await dora.until(`${BOX}.value === 'ok'`, 'the message to edit');
+    await dora.press('Escape', 27);
+    await dora.until(`${BOX}.value === 'for emil, not finished'`, 'the draft again');
+    await dora.press('Enter', 13);
+    await emil.text('for emil, not finished');
+    await openWith(dora, 'finn');
+    await dora.until(`${BOX}?.value === 'for finn'`, 'the box with "for finn"');
+    await openWith(dora, 'emil');
+    await dora.until(`${BOX}?.value === ''`, 'the box with ""');
+    assert.equal(await dora.eval('window.__gaps'), 0, 'the dashboard showed in between');
+});
+
+test('unread messages show in the tab\'s title and on the app\'s icon', async () => {
+    const { identifier } = await emil.cdp('Page.addScriptToEvaluateOnNewDocument', {
+        source: `navigator.setAppBadge = async n => { window.__badge = n }; navigator.clearAppBadge = async () => { window.__badge = 0 };`,
+    });
+    await emil.goto(`${ORIGIN}/dashboard`);
+    await emil.until(`document.title === 'Voxely' && window.__badge === 0`, 'nothing unread');
+    await say(dora, 'one');
+    await say(dora, 'two');
+    await emil.until(`document.title === '(2) Voxely' && window.__badge === 2`, 'two unread');
+    await openWith(emil, 'dora');
+    await emil.until(`document.title === 'Voxely' && window.__badge === 0`, 'nothing unread');
+    // The chat is open, but in a background tab: not read until it is in view again.
+    const show = state => emil.eval(`Object.defineProperty(document, 'visibilityState', { value: '${state}', configurable: true }); document.dispatchEvent(new Event('visibilitychange'))`);
+    await show('hidden');
+    await say(dora, 'three');
+    await emil.until(`document.title === '(1) Voxely'`, 'one unread');
+    await receipt(dora, 'three', 'sent');
+    await show('visible');
+    await emil.until(`document.title === 'Voxely'`, 'nothing unread');
+    await receipt(dora, 'three', 'read');
+    await emil.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+});
+
+test('a call is declined and accepted with the notification\'s buttons; a phone\'s screen stays on', async () => {
+    // A phone, as far as the call can tell.
+    const { identifier } = await emil.cdp('Page.addScriptToEvaluateOnNewDocument', {
+        source: `{ const mm = window.matchMedia.bind(window); window.matchMedia = q => (q === '(hover: none) and (pointer: coarse)' ? mm('all') : mm(q));
+            window.__locks = 0; navigator.wakeLock.request = async () => { window.__locks++; return { released: false, release: async () => { window.__locks-- } } }; }`,
+    });
+    await emil.goto(`${ORIGIN}/dashboard`);
+    const worker = await emil.serviceWorker();
+    const doraId = (await api(dora, 'GET', '/api/auth/me')).data.user.id;
+    // As the browser does it; events of our own can't wait by themselves.
+    const fire = (type, init) => `(async () => {
+        const jobs = [], e = new ${type}(${init});
+        Object.defineProperty(e, 'waitUntil', { value: p => jobs.push(p) });
+        self.dispatchEvent(e);
+        await Promise.all(jobs);
+    })()`;
+    const push = { type: 'call', title: 'dora', body: 'Incoming call', tag: `call-${doraId}`, url: '/dashboard', callerId: doraId };
+    const ring = async button => {
+        await dora.click(`[aria-label="Call emil${run}"]`);
+        await emil.until(`!!document.querySelector('[aria-label="Incoming call"]')`, 'the call');
+        await worker(fire('PushEvent', `'push', { data: ${JSON.stringify(JSON.stringify(push))} }`));
+        assert.equal(await worker(`self.registration.getNotifications().then(l => l.map(n => n.actions.map(a => a.title).join()).join('|'))`), 'Accept,Decline');
+        await worker(`self.registration.getNotifications().then(([notification]) => ${fire('NotificationEvent', `'notificationclick', { notification, action: '${button}' }`)})`);
+        assert.equal(await worker('self.registration.getNotifications().then(l => l.length)'), 0);
+    };
+    await ring('decline');
+    await dora.text('declined the call');
+    await emil.until(`!document.querySelector('[aria-label="Incoming call"]')`, 'it stopped ringing');
+    assert.equal(await emil.eval('location.pathname'), '/dashboard');
+
+    await ring('accept');
+    await Promise.all([dora, emil].map(p => p.until(`location.pathname.startsWith('/room/')`, 'the call')));
+    assert.equal(await emil.eval('location.pathname'), await dora.eval('location.pathname'));
+    await emil.until('window.__locks === 1', 'the screen is kept on');
+    await emil.click(/^Leave$/);
+    await emil.until(`!!document.querySelector('[role=dialog]')`, 'the leave dialog');
+    await emil.eval(`[...document.querySelectorAll('[role=dialog] button')].find(b => b.innerText.trim() === 'Leave').click()`);
+    await emil.until('window.__locks === 0', 'the screen may go off again');
+    await emil.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+    await Promise.all([dora, emil].map(p => p.goto(`${ORIGIN}/dashboard`)));
+    await openWith(dora, 'emil');
+    await openWith(emil, 'dora');
 });
 
 test('without read receipts neither side sees them', async () => {

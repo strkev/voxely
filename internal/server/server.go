@@ -123,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/friends/{friendId}", s.requireAuth(s.handleRemoveFriend))
 	mux.Handle("POST /api/friends/request", s.requireAuth(s.handleSendRequest))
 	mux.Handle("GET /api/calls", s.requireAuth(s.handleCalls))
+	mux.Handle("POST /api/calls/answer", s.requireAuth(s.handleCallAnswer))
 	mux.Handle("POST /api/calls/seen", s.requireAuth(s.handleCallsSeen))
 	mux.Handle("DELETE /api/calls", s.requireAuth(s.handleClearCalls))
 	mux.Handle("GET /api/friends/requests", s.requireAuth(s.handleRequests))
