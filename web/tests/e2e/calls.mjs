@@ -35,6 +35,21 @@ async function hears(page) {
     await page.shot('failed');
     assert.fail(`${page.name} hears nothing`);
 }
+/** Codec and size of the video that `page` receives from others and really decodes (more than `n` frames in 10 s). */
+async function sees(page, codec, n = 20) {
+    const frames = () => page.eval(`(async () => { const out = {}; for (const pc of window.__pcs) { const r = await pc.getStats(); r.forEach(s => {
+        if (s.type === 'inbound-rtp' && s.kind === 'video') out[s.id + s.ssrc] = { n: s.framesDecoded || 0, codec: r.get(s.codecId)?.mimeType, width: s.frameWidth } }) } return out })()`);
+    const start = await frames();
+    let now;
+    for (const end = Date.now() + 10_000; Date.now() < end;) {
+        await sleep(300);
+        now = await frames();
+        const good = Object.entries(now).find(([id, v]) => v.codec === codec && v.n - (start[id]?.n ?? 0) > n);
+        if (good) return good[1];
+    }
+    await page.shot('failed');
+    assert.fail(`${page.name} sees no ${codec} video: ${JSON.stringify(now)}`);
+}
 /** The box to write in of the chat on screen (a room's own chat stays in the page when closed). */
 const BOX = `[...document.querySelectorAll('textarea')].find(t => t.offsetParent)`;
 const openChat = async page => {
@@ -230,6 +245,15 @@ test('two people join and hear each other', async () => {
     assert.equal((await fileEntry(ann)).on, true, 'a file can be sent now');
     await ann.click('[aria-label="Close chat"]'); // the call's buttons have no labels next to it
     await Promise.all([hears(ann), hears(ben)]);
+});
+
+test('a shared screen arrives, and ends', async () => {
+    await ann.click('button:has(+ div + [title="Screen share quality"])');
+    await ben.until(`!!document.querySelector('[data-lk-source=screen_share] video')`, 'the shared screen');
+    await sees(ben, 'video/VP9');
+    await ann.shot('screen-share');
+    await ann.click('button:has(+ div + [title="Screen share quality"])');
+    await ben.until(`!document.querySelector('[data-lk-source=screen_share]')`, 'the end of the share');
 });
 
 test('someone can be turned up above 100 %, also in Firefox', async () => {
