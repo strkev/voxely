@@ -126,6 +126,19 @@ export async function launch({ shots, net = '192.0.2' }) {
                 const { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector });
                 await cdp('DOM.setFileInputFiles', { nodeId, files: [file] });
             },
+            /** Allows notifications, and returns an eval() for the page's service worker. */
+            async serviceWorker() {
+                await send('Browser.grantPermissions', { permissions: ['notifications'], browserContextId });
+                await page.until('navigator.serviceWorker.ready.then(r => !!r.active)', 'the service worker');
+                const { targetInfos } = await send('Target.getTargets', { filter: [{ type: 'service_worker' }] });
+                const worker = targetInfos.find(t => t.browserContextId === browserContextId && t.url.endsWith('/sw.js')); // Chrome has some of its own
+                const { sessionId: id } = await send('Target.attachToTarget', { targetId: worker.targetId, flatten: true });
+                return async expression => {
+                    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, id);
+                    if (r.exceptionDetails) throw new Error(`${name}, service worker: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
+                    return r.result.value;
+                };
+            },
             /** Stops the page's JavaScript; its connections stay open, as in a frozen tab. */
             async freeze() {
                 await cdp('Debugger.enable');

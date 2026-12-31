@@ -1,5 +1,6 @@
 import React, { useRef, useState, useCallback, KeyboardEvent, ClipboardEvent } from 'react';
 import { Send, Paperclip, Check, Pencil, Plus, Reply, X, ChartColumn, CalendarDays, CalendarSearch, ListChecks, Dices, Timer } from '@/lib/icons';
+import { draftOf, keepDraft } from '@/lib/drafts';
 import type { CardKind, ChatMention } from '@/lib/chat-message';
 import type { RandomMode } from './cards/CardComposer';
 import type { ChatMessage } from '@/components/room/RoomTopbar';
@@ -14,6 +15,8 @@ export interface Compose {
 }
 
 interface ChatInputProps {
+    /** Whose draft this is. */
+    chatId: string;
     /** Horizontal padding (the chat's column). */
     className?: string;
     connected: boolean;
@@ -74,6 +77,7 @@ const COMMANDS: { name: string; kind: 'poll' | CardKind; mode?: RandomMode; hint
 const COMMAND_RE = /^\/([a-z]+)(?:\s+([\s\S]*))?$/i;
 
 export function ChatInput({
+    chatId,
     className = 'px-3',
     connected,
     isDark,
@@ -91,10 +95,15 @@ export function ChatInput({
 }: ChatInputProps) {
     const available = (kind: 'poll' | CardKind) => !!onCreateCard && (kind === 'poll' || cardKinds.includes(kind));
     const [selected, setSelected] = useState(0);
-    const [draft, setDraft] = useState('');
+    const [draft, setText] = useState(() => draftOf(chatId));
     const [plusOpen, setPlusOpen] = useState(false);
     const plusRef = useRef<HTMLDivElement>(null);
     const editing = compose?.mode === 'edit';
+    // What is typed stays with the chat; a text being edited is not a draft.
+    const setDraft = (text: string) => {
+        setText(text);
+        if (!editing) keepDraft(chatId, text);
+    };
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -106,6 +115,11 @@ export function ChatInput({
         el.style.height = 'auto';
         el.style.height = Math.min(el.scrollHeight, MAX_HEIGHT_PX) + 'px';
     };
+
+    // A draft may have several lines.
+    React.useLayoutEffect(() => {
+        if (textareaRef.current?.value) resizeTextarea(textareaRef.current);
+    }, []);
 
     const resetBox = () => {
         setDraft('');
@@ -161,7 +175,10 @@ export function ChatInput({
             return;
         }
         void sendMessage(text).then(sent => {
-            if (!sent) setDraft(d => d || text); // not lost; what was typed since stays
+            if (sent) return;
+            // Not lost, even if another chat is open by now; what was typed since stays.
+            if (!editing && !draftOf(chatId)) keepDraft(chatId, text);
+            setText(d => d || text);
         });
         if (sendTyping) sendTyping(false);
         setDraft('');
@@ -176,18 +193,19 @@ export function ChatInput({
         }
     };
 
-    // Editing puts the old text in the box; leaving edit mode clears it again.
+    // Editing puts the old text in the box; leaving edit mode brings the draft back.
     // Replying keeps the draft. Both move the focus to the box.
     const composeKey = compose ? `${compose.mode}:${compose.msg.id}` : '';
     const wasEditing = useRef(false);
     React.useLayoutEffect(() => {
         const el = textareaRef.current;
         if (compose?.mode === 'edit') {
-            setDraft(compose.msg.text);
+            setText(compose.msg.text);
             wasEditing.current = true;
         } else if (wasEditing.current) {
-            setDraft('');
+            setText(draftOf(chatId));
             wasEditing.current = false;
+            if (el) requestAnimationFrame(() => resizeTextarea(el));
         }
         if (compose && el) {
             el.focus();

@@ -137,6 +137,7 @@ const NO_MENTIONABLES: ChatMention[] = [];
 
 // ── ChatSidebar ───────────────────────────────────────────────────────────────
 export function ChatSidebar({
+    roomId,
     currentUserId,
     messages,
     typingUsers = [],
@@ -188,13 +189,7 @@ export function ChatSidebar({
     onShowEncryption,
     encryptionWarning = false,
 }: ChatSidebarProps) {
-    const [mounted, setMounted] = useState(false);
     const mentionables = React.useMemo(() => allMentionables.filter(m => m.id !== currentUserId), [allMentionables, currentUserId]);
-
-    useEffect(() => {
-        const t = setTimeout(() => setMounted(true), 0);
-        return () => clearTimeout(t);
-    }, []);
 
     const bottomRef = useRef<HTMLDivElement>(null);
     const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -354,7 +349,7 @@ export function ChatSidebar({
         };
         panel.addEventListener('wheel', onWheel, { passive: false });
         return () => panel.removeEventListener('wheel', onWheel);
-    }, [isOpen, mounted]);
+    }, [isOpen]);
 
     // Mark as read when panel opens
     useEffect(() => {
@@ -620,7 +615,7 @@ export function ChatSidebar({
             </button>}
 
             {/* ── Sidebar panel ─────────────────────────────────────────────── */}
-            {mounted && typeof document !== 'undefined' ? createPortal(
+            {createPortal(
                 <CardActionsProvider value={cardActions}>
                     <div
                         ref={panelRef}
@@ -758,7 +753,8 @@ export function ChatSidebar({
                                     <p className="text-xs opacity-80 mt-1">{unavailableText}</p>
                                 </div>
                             ) : !connected ? (
-                                <div className="h-full flex flex-col items-center justify-center text-center text-text-muted">
+                                // Usually over in a moment: only shown when it takes longer.
+                                <div className="appear-late h-full flex flex-col items-center justify-center text-center text-text-muted">
                                     <div className="h-40 flex items-center justify-center">
                                         <Mascot
                                             state="locking"
@@ -934,6 +930,8 @@ export function ChatSidebar({
 
                         {/* Input area — extracted component */}
                         <ChatInput
+                            key={roomId}
+                            chatId={roomId}
                             className={column}
                             connected={connected}
                             isDark={isDark}
@@ -954,7 +952,7 @@ export function ChatSidebar({
                     </div>
                 </CardActionsProvider>,
                 document.body
-            ) : null}
+            )}
         </>
     );
 }

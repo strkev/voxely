@@ -212,6 +212,17 @@ Zeit, bekommt er `call:incoming` beim Verbinden erneut. Danach erhält der Anruf
 `call:unanswered` und die Benachrichtigung wird durch „Verpasster Anruf“ ersetzt. Ohne Abo
 meldet der Server `via: none` und der Anruf klingelt gar nicht erst.
 
+Die Benachrichtigung hat die Knöpfe „Accept“ und „Decline“. Der Service Worker (`web/public/sw.js`)
+antwortet damit selbst über `POST /api/calls/answer`, ohne dass die App offen ist. Beim Annehmen
+nennt der Server den Raum, und erst dann öffnet sich `/room/{id}`. Bewusst gibt es keinen Link, der
+einen Anruf annimmt: Den könnte ein Freund verschicken, während er anruft. Ist der Anruf schon
+vorbei (410), öffnet sich das Dashboard. Browser ohne Knöpfe ignorieren sie; dort öffnet ein Tippen die App.
+
+**Ungelesen-Zähler:** Die offene App zählt selbst (Tab-Titel und `setAppBadge`). Bei geschlossener App
+setzt der Service Worker nur einen Punkt, denn den genauen Stand kennt er nicht (Pushes sind
+gedrosselt, Zero-Knowledge-Chats zählt nur das Gerät). In einem Tab im Hintergrund gilt nichts als gelesen,
+auch nicht im geöffneten Chat.
+
 **Anrufliste:** Jeder Anruf wird mit seinem Ausgang gespeichert, auch wenn er gar nicht klingeln
 konnte; der Angerufene sieht ihn dann als verpasst. Nicht angenommen, abgebrochen und nicht
 erreichbar zählen alle als `missed`, der Anrufer kann „unsichtbar“ also auch hier nicht von
@@ -467,6 +478,7 @@ Alle Antworten JSON; Fehler als `{"error": "..."}`.
 | `GET /api/push`, `POST`, `DELETE /api/push/subscription` | VAPID-Schlüssel / Push-Abo dieses Geräts |
 | `GET /api/friends`, `DELETE /api/friends/{friendId}` | Freunde |
 | `POST /api/friends/{friendId}/chat` | 1:1-Chat öffnen (legt ihn beim ersten Mal an) |
+| `POST /api/calls/answer` | Klingelnden Anruf annehmen (`accept`, liefert `roomId`) oder ablehnen; 410, wenn er vorbei ist |
 | `GET /api/calls`, `POST /api/calls/seen`, `DELETE /api/calls` | Anrufliste lesen / verpasste als gesehen markieren / eigene Liste leeren |
 | `POST /api/friends/request`, `GET /api/friends/requests` | Anfrage senden / offene Anfragen |
 | `POST /api/friends/requests/{id}/accept`, `DELETE /api/friends/requests/{id}` | annehmen / ablehnen |

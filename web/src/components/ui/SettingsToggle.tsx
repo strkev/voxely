@@ -7,7 +7,7 @@ interface SettingsToggleProps {
     onChange: () => void;
     icon?: React.ElementType;
     disabled?: boolean;
-    /** Long description: over the whole width, below label and switch. */
+    /** Long description: over the whole width, below label and switch. No hover effect. */
     stacked?: boolean;
 }
 
@@ -21,7 +21,7 @@ export const SettingsToggle: React.FC<SettingsToggleProps> = ({
     stacked = false,
 }) => {
     return (
-        <div className="p-4 bg-surface-2 rounded-2xl border border-line-subtle transition-all hover:bg-surface-3/20">
+        <div className={`p-4 bg-surface-2 rounded-2xl border border-line-subtle ${stacked ? '' : 'transition-all hover:bg-surface-3/20'}`}>
         <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
                 {Icon && (

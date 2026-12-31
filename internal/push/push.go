@@ -177,6 +177,8 @@ type Message struct {
 	Body  string `json:"body"`
 	Tag   string `json:"tag"` // notifications with the same tag replace each other
 	URL   string `json:"url"` // opened on click (same origin, path only)
+	// Type "call": who calls, for the notification's Accept and Decline buttons.
+	CallerID string `json:"callerId,omitempty"`
 
 	TTL     time.Duration `json:"-"` // how long the push service keeps it for an offline device
 	Urgency string        `json:"-"` // very-low | low | normal | high

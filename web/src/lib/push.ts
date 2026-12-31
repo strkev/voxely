@@ -8,6 +8,8 @@ import { api } from '@/lib/api';
 import { logger } from '@/lib/log';
 import { IS_IOS } from '@/lib/browser';
 
+const ROOM_RE = /^\/room\/[A-Za-z0-9_-]{22}$/;
+
 const log = logger('push');
 
 export type PushState = 'on' | 'off' | 'denied' | 'needs-install' | 'unsupported' | 'unavailable';
@@ -101,6 +103,17 @@ export async function syncPush(): Promise<void> {
     } catch {
         /* best effort */
     }
+}
+
+/** A call accepted in a notification while another one was open here (sw.js). */
+export function onCallAccepted(open: (path: string) => void): () => void {
+    if (!('serviceWorker' in navigator)) return () => undefined;
+    const on = (e: MessageEvent) => {
+        const d = e.data as { type?: unknown; path?: unknown } | null;
+        if (d?.type === 'open-call' && typeof d.path === 'string' && ROOM_RE.test(d.path)) open(d.path);
+    };
+    navigator.serviceWorker.addEventListener('message', on);
+    return () => navigator.serviceWorker.removeEventListener('message', on);
 }
 
 /** Push notifications are on for this device (Settings → Notifications). */

@@ -303,6 +303,45 @@ func TestCallOfflineFriend(t *testing.T) {
 	wb.expect("call:accepted")
 	wb.ws.CloseNow()
 
+	// The notification's buttons answer without opening the app first.
+	waitOffline(t, e, bobID)
+	answer := func(c *client, accept bool) (int, map[string]any) {
+		return c.do("POST", "/api/calls/answer", map[string]any{"callerId": aliceID, "accept": accept})
+	}
+	if code, _ := answer(bob, true); code != http.StatusGone {
+		t.Fatalf("answered although nothing rings: %d", code)
+	}
+	wa.send("call:initiate", map[string]string{"friendId": bobID})
+	wa.expect("call:ringing")
+	fake.mu.Lock()
+	if last := fake.got[len(fake.got)-1]; last.Type != "call" || last.CallerID != aliceID {
+		t.Fatalf("pushed: %+v", last)
+	}
+	fake.mu.Unlock()
+	if code, _ := answer(alice, true); code != http.StatusGone {
+		t.Fatalf("the caller answered their own call: %d", code)
+	}
+	if code, _ := answer(e.client(), true); code != http.StatusUnauthorized {
+		t.Fatalf("answered without an account: %d", code)
+	}
+	code, got := answer(bob, true)
+	if acc := wa.expect("call:accepted"); code != 200 || got["roomId"] == "" || acc["roomId"] != got["roomId"] {
+		t.Fatalf("accept: %d %v, caller got %v", code, got, acc)
+	}
+	if _, err := e.hub.CheckRoomAccess(ctx, bobID, got["roomId"].(string)); err != nil {
+		t.Fatalf("bob can't join: %v", err)
+	}
+	wa.send("call:initiate", map[string]string{"friendId": bobID})
+	wa.expect("call:ringing")
+	pushed := len(fake.sent())
+	if code, got = answer(bob, false); code != 200 || got["roomId"] != "" {
+		t.Fatalf("decline: %d %v", code, got)
+	}
+	wa.expect("call:rejected")
+	if len(fake.sent()) != pushed {
+		t.Fatalf("a declined call was reported as missed: %v", fake.sent())
+	}
+
 	// Cancelling a pushed call turns the notification into "missed call".
 	waitOffline(t, e, bobID)
 	wa.send("call:initiate", map[string]string{"friendId": bobID})

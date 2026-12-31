@@ -244,5 +244,8 @@ export const useGroupsStore = create<GroupsState>((set, get) => ({
     },
 }));
 
+/** Unread messages in all chats; null: not known yet. */
+export const useAllUnread = () => useGroupsStore(s => (s.loaded ? [...s.groups, ...s.directs].reduce((n, g) => n + g.unread, 0) : null));
+
 /** Unread messages in all 1:1 chats (badge on the closed friends list). */
 export const useDirectUnread = () => useGroupsStore(s => s.directs.reduce((n, d) => n + d.unread, 0));
