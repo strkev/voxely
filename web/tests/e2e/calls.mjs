@@ -35,13 +35,13 @@ async function hears(page) {
     await page.shot('failed');
     assert.fail(`${page.name} hears nothing`);
 }
-/** Codec and size of the video that `page` receives from others and really decodes (more than `n` frames in 10 s). */
-async function sees(page, codec, n = 20) {
+/** Codec and size of the video that `page` receives from others and really decodes (more than `n` frames within `ms`). */
+async function sees(page, codec, n = 20, ms = 10_000) {
     const frames = () => page.eval(`(async () => { const out = {}; for (const pc of window.__pcs) { const r = await pc.getStats(); r.forEach(s => {
         if (s.type === 'inbound-rtp' && s.kind === 'video') out[s.id + s.ssrc] = { n: s.framesDecoded || 0, codec: r.get(s.codecId)?.mimeType, width: s.frameWidth } }) } return out })()`);
     const start = await frames();
     let now;
-    for (const end = Date.now() + 10_000; Date.now() < end;) {
+    for (const end = Date.now() + ms; Date.now() < end;) {
         await sleep(300);
         now = await frames();
         const good = Object.entries(now).find(([id, v]) => v.codec === codec && v.n - (start[id]?.n ?? 0) > n);
@@ -327,6 +327,11 @@ test('background effects are loaded when chosen, and gone without one', async ()
     const loaded = `performance.getEntriesByType('resource').some(r => r.name.includes('/mediapipe-'))`;
     // The camera itself has the name of a device, the processor's picture has none.
     const sends = (what, direct) => ann.until(`window.__pcs.flatMap(pc => pc.getSenders()).some(s => s.track?.kind === 'video' && s.track.readyState === 'live' && /fake/.test(s.track.label) === ${direct})`, what, 30_000);
+    // A small picture: a CI machine has no graphics card, and its processor hardly manages large ones.
+    await ann.click('[aria-label="Camera options"]');
+    await ann.click(/^360p$/);
+    await ann.click('[aria-label="Camera options"]');
+    await sleep(500);
     await ann.eval(`${camera}.click()`);
     await sends('the plain camera', true);
     await sees(ben, 'video/VP9');
@@ -336,7 +341,7 @@ test('background effects are loaded when chosen, and gone without one', async ()
     await ann.click(/^Blur$/);
     await sends('the camera with the effect', false);
     assert.equal(await ann.eval(loaded), true);
-    await sees(ben, 'video/VP9', 5);
+    await sees(ben, 'video/VP9', 5, 45_000); // starting takes long there, too
     await ann.shot('blur');
     // Chosen while the camera is off, it is there when the camera comes on.
     await ann.click(/^None$/);
