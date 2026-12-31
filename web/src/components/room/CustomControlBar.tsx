@@ -8,9 +8,10 @@ import { useTalking } from '@/hooks/usePushToTalk';
 import { hasKeyboard, talkKeyName } from '@/lib/push-to-talk';
 import { useUIStore } from '@/store/useUIStore';
 import {
-    useSettingsStore, SCREEN_FPS_OPTIONS, SCREEN_RES_OPTIONS, QUALITY_OPTIONS, screenShareCaptureResolution,
-    type ScreenShareFps, type ScreenShareResolution, type VideoQuality,
+    useSettingsStore, SCREEN_FPS_OPTIONS, SCREEN_RES_OPTIONS, QUALITY_OPTIONS,
+    type ScreenShareFps, type ScreenShareMode, type ScreenShareResolution, type VideoQuality,
 } from '@/store/useSettingsStore';
+import { screenShareOptions } from '@/lib/screen-share';
 
 function DeviceMenu({
     kind,
@@ -104,8 +105,15 @@ const MENU_CLASS = `
     sm:absolute sm:bottom-full sm:left-auto sm:right-0 sm:translate-x-0 sm:mb-2 sm:w-60 sm:max-w-none
 `;
 
-/** Frame rate and resolution for screen sharing; applies live to a running share. */
+const SCREEN_MODES: { id: ScreenShareMode; label: string; hint: string }[] = [
+    { id: 'detail', label: 'Text and details', hint: 'Sharpest picture' },
+    { id: 'games', label: 'Games and video', hint: 'Smooth, 1080p at 60 fps' },
+];
+
+/** What a shared screen is optimised for, frame rate and resolution; applies live to a running share. */
 function ScreenShareMenu() {
+    const screenShareMode = useSettingsStore(s => s.screenShareMode);
+    const setScreenShareMode = useSettingsStore(s => s.setScreenShareMode);
     const screenShareFps = useSettingsStore(s => s.screenShareFps);
     const screenShareResolution = useSettingsStore(s => s.screenShareResolution);
     const setScreenShareFps = useSettingsStore(s => s.setScreenShareFps);
@@ -129,33 +137,39 @@ function ScreenShareMenu() {
                     Also tick “Share audio” in the browser's picker (Chrome/Edge).
                 </p>
                 <div className={`my-1 h-px bg-line`} />
-                <div className={heading}>Frame rate</div>
-                {SCREEN_FPS_OPTIONS.map((f: ScreenShareFps) => (
-                    <button key={f} onClick={() => setScreenShareFps(f)} className={item}>
-                        <span>{f} fps</span>
-                        {screenShareFps === f && <Check className="w-5 h-5 text-primary shrink-0" />}
+                <div className={heading}>Optimise for</div>
+                {SCREEN_MODES.map(m => (
+                    <button key={m.id} onClick={() => setScreenShareMode(m.id)} aria-pressed={screenShareMode === m.id} className={item}>
+                        <span>
+                            {m.label}
+                            <span className="block text-xs text-text-faint">{m.hint}</span>
+                        </span>
+                        {screenShareMode === m.id && <Check className="w-5 h-5 text-primary shrink-0" />}
                     </button>
                 ))}
-                <div className={`my-1 h-px bg-line`} />
-                <div className={heading}>Resolution</div>
-                {SCREEN_RES_OPTIONS.map((r: ScreenShareResolution) => (
-                    <button key={r} onClick={() => setScreenShareResolution(r)} className={item}>
-                        <span>{r === 'Source' ? 'Source (native)' : r}</span>
-                        {screenShareResolution === r && <Check className="w-5 h-5 text-primary shrink-0" />}
-                    </button>
-                ))}
+                {screenShareMode === 'detail' && (
+                    <>
+                        <div className={`my-1 h-px bg-line`} />
+                        <div className={heading}>Frame rate</div>
+                        {SCREEN_FPS_OPTIONS.map((f: ScreenShareFps) => (
+                            <button key={f} onClick={() => setScreenShareFps(f)} className={item}>
+                                <span>{f} fps</span>
+                                {screenShareFps === f && <Check className="w-5 h-5 text-primary shrink-0" />}
+                            </button>
+                        ))}
+                        <div className={`my-1 h-px bg-line`} />
+                        <div className={heading}>Resolution</div>
+                        {SCREEN_RES_OPTIONS.map((r: ScreenShareResolution) => (
+                            <button key={r} onClick={() => setScreenShareResolution(r)} className={item}>
+                                <span>{r === 'Source' ? 'Source (native)' : r}</span>
+                                {screenShareResolution === r && <Check className="w-5 h-5 text-primary shrink-0" />}
+                            </button>
+                        ))}
+                    </>
+                )}
             </div>
         </div>
     );
-}
-
-/** Capture and publish options for a new screen share, from the current settings. */
-function screenShareOptions() {
-    const { screenShareFps, screenShareResolution } = useSettingsStore.getState();
-    return {
-        capture: { audio: true, resolution: screenShareCaptureResolution(screenShareResolution, screenShareFps) },
-        publish: { screenShareEncoding: { maxBitrate: 50_000_000, maxFramerate: screenShareFps } },
-    };
 }
 
 // --- Hauptkomponente ---

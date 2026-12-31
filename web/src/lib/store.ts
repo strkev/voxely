@@ -85,27 +85,42 @@ interface PersistOptions<T> {
     onRehydrateStorage?: () => ((state: T | undefined) => void) | void;
 }
 
+/** A dragged slider changes state many times a second; writing it all each time makes it stutter. */
+const SAVE_DELAY = 300;
+
 /**
  * Persists all non-function fields to localStorage (client-side preferences
- * only – never secrets).
+ * only – never secrets), shortly after a change and at once when the page goes
+ * away.
  */
 export function persist<T>(init: StateCreator<T>, options: PersistOptions<T>): StateCreator<T> {
     return (set, get, api) => {
+        let timer: ReturnType<typeof setTimeout> | undefined;
         const initial = init(
             (partial, replace) => {
                 set(partial, replace);
-                save();
+                timer ??= setTimeout(save, SAVE_DELAY);
             },
             get,
             api,
         );
         function save() {
+            clearTimeout(timer);
+            timer = undefined;
             try {
                 const state = get() as Record<string, unknown>;
                 const data: Record<string, unknown> = {};
                 for (const [k, v] of Object.entries(state)) if (typeof v !== 'function') data[k] = v;
                 localStorage.setItem(options.name, JSON.stringify({ state: data, version: options.version ?? 0 }));
             } catch { /* storage may be unavailable */ }
+        }
+        if (typeof document !== 'undefined') {
+            const flush = () => {
+                if (timer !== undefined) save();
+            };
+            window.addEventListener('pagehide', flush);
+            // A phone may end a page in the background without another event.
+            document.addEventListener('visibilitychange', () => document.hidden && flush());
         }
         const after = options.onRehydrateStorage?.();
         queueMicrotask(() => {

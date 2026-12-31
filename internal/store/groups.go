@@ -132,17 +132,26 @@ func (s *Store) CreateGroup(ctx context.Context, id, name, ownerID string, membe
 	})
 }
 
-func (s *Store) groupMembers(ctx context.Context, roomID, viewerID string) ([]GroupMember, error) {
+// groupMembers returns the members of several rooms as viewerID sees them, by
+// room. One query for all: the dashboard and every reconnect load all chats.
+func (s *Store) groupMembers(ctx context.Context, roomIDs []string, viewerID string) (map[string][]GroupMember, error) {
 	rows, err := s.db.Query(ctx, `
-		SELECT u.id::text, u.name, u.avatar_color, m.role, m.added_at,
+		SELECT m.room_id, u.id::text, u.name, u.avatar_color, m.role, m.added_at,
 		       CASE WHEN u.read_receipts AND (SELECT read_receipts FROM users WHERE id = $2) THEN m.last_read_seq END
 		FROM room_members m JOIN users u ON u.id = m.user_id
-		WHERE m.room_id = $1
-		ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, lower(u.name)`, roomID, viewerID)
+		WHERE m.room_id = ANY($1::text[])
+		ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END, lower(u.name)`, roomIDs, viewerID)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[GroupMember])
+	members := make(map[string][]GroupMember, len(roomIDs))
+	var room string
+	var m GroupMember
+	_, err = pgx.ForEachRow(rows, []any{&room, &m.ID, &m.Name, &m.AvatarColor, &m.Role, &m.AddedAt, &m.ReadSeq}, func() error {
+		members[room] = append(members[room], m)
+		return nil
+	})
+	return members, err
 }
 
 // GroupsForUser lists the groups a user belongs to, with all members.
@@ -162,10 +171,19 @@ func (s *Store) chatsForUser(ctx context.Context, where string, args ...any) ([]
 	if err != nil {
 		return nil, err
 	}
+	if len(groups) == 0 {
+		return groups, nil
+	}
+	ids := make([]string, len(groups))
 	for i := range groups {
-		if groups[i].Members, err = s.groupMembers(ctx, groups[i].ID, groups[i].viewer); err != nil {
-			return nil, err
-		}
+		ids[i] = groups[i].ID
+	}
+	members, err := s.groupMembers(ctx, ids, groups[0].viewer) // where picks the rooms of one user
+	if err != nil {
+		return nil, err
+	}
+	for i := range groups {
+		groups[i].Members = members[groups[i].ID]
 	}
 	return groups, nil
 }

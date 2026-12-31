@@ -6,14 +6,17 @@ import { DEFAULT_TALK_KEY, type TalkKey } from '@/lib/push-to-talk';
 export type VideoQuality = '360p' | '720p' | '1080p' | '1440p' | '4K';
 export type ScreenShareResolution = '720p' | '1080p' | '1440p' | '4K' | 'Source';
 export type ScreenShareFps = 5 | 15 | 30 | 60;
+/** What a shared screen is optimised for (lib/screen-share.ts). */
+export type ScreenShareMode = 'detail' | 'games';
 export type NoiseSuppressionMode = 'off' | 'rnnoise' | 'native' | 'filter';
 
+// 30 fps as in other call apps: 60 is about twice the work, for faces that hardly move.
 export const VIDEO_PRESETS: Record<VideoQuality, { width: number; height: number; frameRate: number; maxBitrate: number }> = {
     '360p': { width: 640, height: 360, frameRate: 24, maxBitrate: 600_000 },
     '720p': { width: 1280, height: 720, frameRate: 30, maxBitrate: 1_500_000 },
-    '1080p': { width: 1920, height: 1080, frameRate: 60, maxBitrate: 4_000_000 },
-    '1440p': { width: 2560, height: 1440, frameRate: 60, maxBitrate: 8_000_000 },
-    '4K': { width: 3840, height: 2160, frameRate: 60, maxBitrate: 16_000_000 },
+    '1080p': { width: 1920, height: 1080, frameRate: 30, maxBitrate: 4_000_000 },
+    '1440p': { width: 2560, height: 1440, frameRate: 30, maxBitrate: 8_000_000 },
+    '4K': { width: 3840, height: 2160, frameRate: 30, maxBitrate: 16_000_000 },
 };
 
 export const SCREEN_SHARE_RESOLUTIONS: Record<Exclude<ScreenShareResolution, 'Source'>, { width: number; height: number }> = {
@@ -44,6 +47,8 @@ export function screenShareCaptureResolution(res: ScreenShareResolution, fps: Sc
 interface SettingsState {
     soundsEnabled: boolean;
     videoQuality: VideoQuality;
+    screenShareMode: ScreenShareMode;
+    /** Resolution and frame rate of the mode 'detail'; 'games' has its own. */
     screenShareResolution: ScreenShareResolution;
     screenShareFps: ScreenShareFps;
     /** Transmit the shared tab's/system audio (if the browser captured it). */
@@ -81,6 +86,7 @@ interface SettingsState {
     setHydrated: (v: boolean) => void;
     setSoundsEnabled: (v: boolean) => void;
     setVideoQuality: (v: VideoQuality) => void;
+    setScreenShareMode: (v: ScreenShareMode) => void;
     setScreenShareResolution: (v: ScreenShareResolution) => void;
     setScreenShareFps: (v: ScreenShareFps) => void;
     setScreenShareAudio: (v: boolean) => void;
@@ -108,6 +114,7 @@ export const useSettingsStore = create<SettingsState>()(
         (set) => ({
             soundsEnabled: true,
             videoQuality: '1080p',
+            screenShareMode: 'detail',
             screenShareResolution: 'Source',
             screenShareFps: 60,
             screenShareAudio: true,
@@ -139,6 +146,7 @@ export const useSettingsStore = create<SettingsState>()(
             setHydrated: (v) => set({ hydrated: v }),
             setSoundsEnabled: (v) => set({ soundsEnabled: v }),
             setVideoQuality: (v) => set({ videoQuality: v }),
+            setScreenShareMode: (v) => set({ screenShareMode: v }),
             setScreenShareResolution: (v) => set({ screenShareResolution: v }),
             setScreenShareFps: (v) => set({ screenShareFps: v }),
             setScreenShareAudio: (v) => set({ screenShareAudio: v }),

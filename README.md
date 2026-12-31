@@ -55,6 +55,9 @@ Betrieb und Wartung: [BETRIEB.md](./BETRIEB.md)
   Raumklang (Stimmen kommen aus der Richtung der Kachel) und Lautstärke-Ausgleich (leise und laute
   Personen gleich laut; der Lautstärkeregler gilt dann für alle, pro Person bleibt „Mute for me“); beides unter
   Einstellungen → Devices → Speaker → Advanced.
+* **Bildschirmfreigabe:** Im Menü neben „Share screen“ steht, worauf es ankommt: „Text and details“
+  (Standard, möglichst scharf, Bildrate und Auflösung wählbar) oder „Games and video“ (1080p mit
+  60 fps in H.264, das Grafikkarten selbst kodieren können; bei Engpässen wird das Bild weicher statt ruckelig).
 * **Push-to-Talk:** Mikrofon nur an, solange eine frei wählbare Taste (Standard: Leertaste) gedrückt
   ist. Standardmäßig aus; einstellbar unter Devices → Microphone und im Mikrofon-Menü im Anruf.
   Wirkt nur, solange das Voxely-Fenster den Fokus hat.
