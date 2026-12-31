@@ -10,12 +10,13 @@ export type ScreenShareFps = 5 | 15 | 30 | 60;
 export type ScreenShareMode = 'detail' | 'games';
 export type NoiseSuppressionMode = 'off' | 'rnnoise' | 'native' | 'filter';
 
+// 30 fps as in other call apps: 60 is about twice the work, for faces that hardly move.
 export const VIDEO_PRESETS: Record<VideoQuality, { width: number; height: number; frameRate: number; maxBitrate: number }> = {
     '360p': { width: 640, height: 360, frameRate: 24, maxBitrate: 600_000 },
     '720p': { width: 1280, height: 720, frameRate: 30, maxBitrate: 1_500_000 },
-    '1080p': { width: 1920, height: 1080, frameRate: 60, maxBitrate: 4_000_000 },
-    '1440p': { width: 2560, height: 1440, frameRate: 60, maxBitrate: 8_000_000 },
-    '4K': { width: 3840, height: 2160, frameRate: 60, maxBitrate: 16_000_000 },
+    '1080p': { width: 1920, height: 1080, frameRate: 30, maxBitrate: 4_000_000 },
+    '1440p': { width: 2560, height: 1440, frameRate: 30, maxBitrate: 8_000_000 },
+    '4K': { width: 3840, height: 2160, frameRate: 30, maxBitrate: 16_000_000 },
 };
 
 export const SCREEN_SHARE_RESOLUTIONS: Record<Exclude<ScreenShareResolution, 'Source'>, { width: number; height: number }> = {

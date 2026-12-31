@@ -281,6 +281,47 @@ test('a shared screen arrives, and ends', async () => {
     await ann.click('[aria-label="Close stats"]');
 });
 
+test('the camera follows its quality setting: running, switched off, and before the first time', async () => {
+    const camera = `[...document.querySelectorAll('button')].find(b => b.nextElementSibling?.nextElementSibling?.getAttribute('aria-label') === 'Camera options')`;
+    const quality = async q => {
+        await ann.click('[aria-label="Camera options"]');
+        await ann.click(new RegExp(`^${q}$`));
+        await ann.click('[aria-label="Camera options"]');
+    };
+    // What the encoder is set to, and whether a camera is open.
+    const sends = (maxBitrate, width) => ann.until(`window.__pcs.flatMap(pc => pc.getSenders()).some(s => s.track?.kind === 'video' && s.track.readyState === 'live'
+        && s.track.getSettings().width === ${width} && s.getParameters().encodings.some(e => e.maxBitrate === ${maxBitrate} && e.maxFramerate === 30))`, `the camera at ${width}, ${maxBitrate} bit/s`);
+    const open = `window.__cameras.filter(t => t.readyState === 'live').length`;
+    await ann.eval(`(() => { const ask = navigator.mediaDevices.getUserMedia; window.__cameras = []; window.__asked = [];
+        navigator.mediaDevices.getUserMedia = async function (c) { if (c.video) window.__asked.push(c.video.deviceId); const s = await ask.call(this, c); window.__cameras.push(...s.getVideoTracks()); return s } })()`);
+    await quality('720p');
+    await sleep(500); // clicked faster than the page draws, the camera would start with 1080p and be restarted
+    await ann.eval(`${camera}.click()`);
+    await sends(1_500_000, 1280);
+    await sees(ben, 'video/VP9');
+    assert.equal(await ann.eval('window.__asked.length'), 1, 'restarted for nothing');
+    await ann.click('[aria-label="Camera options"]');
+    await ann.click(/^fake_device_0$/); // closes the menu
+    await ann.until('window.__asked.length === 2', 'the chosen camera');
+    await quality('1080p');
+    await sends(4_000_000, 1920);
+    assert.equal(await ann.eval(open), 1);
+    await ann.eval(`${camera}.click()`);
+    await ann.until(`${open} === 0`, 'the camera off');
+    await quality('720p');
+    await sleep(1000);
+    assert.equal(await ann.eval(open), 0, 'the camera was opened again');
+    await ann.eval(`${camera}.click()`);
+    await sends(1_500_000, 1280);
+    await sees(ben, 'video/VP9');
+    const devices = (await ann.eval('window.__asked')).slice(1).map(d => JSON.stringify(d));
+    assert.deepEqual(devices, devices.map(() => devices[0]), 'another camera');
+    await quality('1080p');
+    await sends(4_000_000, 1920);
+    await ann.eval(`${camera}.click()`);
+    await ann.until(`${open} === 0`, 'the camera off again');
+});
+
 test('someone can be turned up above 100 %, also in Firefox', async () => {
     const volume = async percent => {
         await ben.eval(`(() => { const s = document.querySelector('input[type=range][aria-label^="Volume of"]');
