@@ -322,6 +322,39 @@ test('the camera follows its quality setting: running, switched off, and before 
     await ann.until(`${open} === 0`, 'the camera off again');
 });
 
+test('background effects are loaded when chosen, and gone without one', async () => {
+    const camera = `[...document.querySelectorAll('button')].find(b => b.nextElementSibling?.nextElementSibling?.getAttribute('aria-label') === 'Camera options')`;
+    const loaded = `performance.getEntriesByType('resource').some(r => r.name.includes('/mediapipe-'))`;
+    // The camera itself has the name of a device, the processor's picture has none.
+    const sends = (what, direct) => ann.until(`window.__pcs.flatMap(pc => pc.getSenders()).some(s => s.track?.kind === 'video' && s.track.readyState === 'live' && /fake/.test(s.track.label) === ${direct})`, what, 30_000);
+    await ann.eval(`${camera}.click()`);
+    await sends('the plain camera', true);
+    await sees(ben, 'video/VP9');
+    assert.equal(await ann.eval(loaded), false, 'loaded without an effect');
+    await ann.click('[aria-label="Camera options"]');
+    await ann.click(/^Background effects$/);
+    await ann.click(/^Blur$/);
+    await sends('the camera with the effect', false);
+    assert.equal(await ann.eval(loaded), true);
+    await sees(ben, 'video/VP9', 5);
+    await ann.shot('blur');
+    // Chosen while the camera is off, it is there when the camera comes on.
+    await ann.click(/^None$/);
+    await sends('the plain camera again', true);
+    await sees(ben, 'video/VP9');
+    await ann.eval(`${camera}.click()`);
+    await sleep(500);
+    await ann.click(/^Blur$/);
+    await ann.eval(`${camera}.click()`);
+    await sends('the effect after switching on', false);
+    // Fast changes end with the last one.
+    for (const effect of [/^None$/, /^Blur$/, /^None$/]) await ann.click(effect);
+    await sends('the plain camera at the end', true);
+    await sees(ben, 'video/VP9');
+    await ann.eval(`${camera}.click()`);
+    await ann.click('[aria-label="Close camera effects"]');
+});
+
 test('someone can be turned up above 100 %, also in Firefox', async () => {
     const volume = async percent => {
         await ben.eval(`(() => { const s = document.querySelector('input[type=range][aria-label^="Volume of"]');
